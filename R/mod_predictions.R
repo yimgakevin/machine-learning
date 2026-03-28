@@ -118,7 +118,10 @@ mod_predictions_server <- function(id, df) {
       n_obs       = NULL,
       trained     = FALSE,
       training    = FALSE,
-      error_msg   = NULL
+      error_msg      = NULL,
+      residuals_df   = NULL,   # data.frame résidus (scatter, Q-Q, histo, Loess)
+      roc_df         = NULL,   # courbe ROC (binarisation seuil épidémique 75e pct)
+      learning_curve = NULL    # RMSE train/test vs taille d'entraînement
     )
 
     # ── Statut d'entraînement (réactif au lieu d'impératif) ───────────────────
@@ -212,6 +215,85 @@ mod_predictions_server <- function(id, df) {
             )
           )
         ),
+        # ── Scatter Réel vs Prédit + Diagnostics résidus ───────────────────
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::bs4Card(
+              title       = shiny::tagList(
+                shiny::icon("microscope"), " Diagnostic des Résidus du Modèle"
+              ),
+              status      = "warning", solidHeader = TRUE,
+              width       = 12, collapsible = TRUE, collapsed = FALSE,
+              shiny::p(
+                class = "text-muted small",
+                shiny::icon("info-circle"),
+                " Quatre diagnostics standards pour valider les hypothèses du modèle."
+              ),
+              shiny::fluidRow(
+                shiny::column(6,
+                  shiny::h6(shiny::icon("bullseye"), " Réel vs Prédit",
+                             class = "text-muted"),
+                  plotly::plotlyOutput(ns("plot_scatter"), height = "260px")
+                ),
+                shiny::column(6,
+                  shiny::h6(shiny::icon("wave-square"), " Résidus vs Valeurs ajustées",
+                             class = "text-muted"),
+                  plotly::plotlyOutput(ns("plot_resid_fitted"), height = "260px")
+                )
+              ),
+              shiny::fluidRow(
+                shiny::column(6,
+                  shiny::h6(shiny::icon("chart-bar"), " Distribution des résidus",
+                             class = "text-muted"),
+                  plotly::plotlyOutput(ns("plot_resid_hist"), height = "260px")
+                ),
+                shiny::column(6,
+                  shiny::h6(shiny::icon("chart-line"), " Q-Q Plot des résidus",
+                             class = "text-muted"),
+                  plotly::plotlyOutput(ns("plot_qq"), height = "260px")
+                )
+              )
+            )
+          )
+        ),
+
+        # ── Courbe ROC + Courbe d'apprentissage ────────────────────────────
+        shiny::fluidRow(
+          shiny::column(6,
+            bs4Dash::bs4Card(
+              title  = shiny::tagList(shiny::icon("chart-area"), " Courbe ROC"),
+              status = "danger", solidHeader = TRUE, width = 12,
+              collapsible = TRUE, collapsed = FALSE,
+              shiny::p(
+                class = "text-muted small",
+                shiny::icon("info-circle"),
+                " La variable cible est binarisée au ",
+                shiny::strong("75e percentile"),
+                " : détection des épisodes épidémiques élevés.",
+                " L'AUC mesure la capacité discriminante du modèle (1 = parfait, 0.5 = aléatoire)."
+              ),
+              plotly::plotlyOutput(ns("plot_roc"), height = "280px"),
+              shiny::uiOutput(ns("roc_auc_badge"))
+            )
+          ),
+          shiny::column(6,
+            bs4Dash::bs4Card(
+              title  = shiny::tagList(
+                shiny::icon("graduation-cap"), " Courbe d'Apprentissage"
+              ),
+              status = "info", solidHeader = TRUE, width = 12,
+              collapsible = TRUE, collapsed = FALSE,
+              shiny::p(
+                class = "text-muted small",
+                shiny::icon("info-circle"),
+                " RMSE sur entraînement et test en fonction de la taille de l'ensemble",
+                " d'entraînement (split temporel). Diagnostic du biais/variance."
+              ),
+              plotly::plotlyOutput(ns("plot_learning_curve"), height = "280px")
+            )
+          )
+        ),
+
         # ── Tableau complet des métriques ──────────────────────────────────
         shiny::fluidRow(
           shiny::column(12,
@@ -344,6 +426,26 @@ mod_predictions_server <- function(id, df) {
           preds_futur <- .predict_future_rf(model, d_model, features, horizon)
           importance  <- sort(model$variable.importance, decreasing = TRUE)
 
+          # ── Courbe d'apprentissage (RF léger, 6 tailles) ──────────────────
+          learning_curve <- {
+            sizes_lc <- unique(floor(seq(0.4, 1.0, length.out = 6) * n_train))
+            lc_rows  <- lapply(sizes_lc[sizes_lc >= 5L], function(sz) {
+              X_s <- X_train[seq_len(sz), , drop = FALSE]
+              y_s <- y_train[seq_len(sz)]
+              tryCatch({
+                df_s <- as.data.frame(X_s); df_s$y <- y_s
+                m_lc <- ranger::ranger(y ~ ., data = df_s,
+                                       num.trees = 80, min.node.size = 3)
+                p_tr <- predict(m_lc, data = as.data.frame(X_s))$predictions
+                p_te <- predict(m_lc, data = as.data.frame(X_test))$predictions
+                data.frame(n_train = sz,
+                           rmse_tr = sqrt(mean((y_s - p_tr)^2)),
+                           rmse_te = sqrt(mean((y_test - p_te)^2)))
+              }, error = function(e) NULL)
+            })
+            do.call(rbind, Filter(Negate(is.null), lc_rows))
+          }
+
         } else {
           dtrain <- xgboost::xgb.DMatrix(X_train, label = y_train)
           dtest  <- xgboost::xgb.DMatrix(X_test,  label = y_test)
@@ -360,7 +462,50 @@ mod_predictions_server <- function(id, df) {
           preds_futur <- .predict_future_xgb(model, d_model, features, horizon)
           imp_mat     <- xgboost::xgb.importance(feature_names = features, model = model)
           importance  <- setNames(imp_mat$Gain, imp_mat$Feature)
+
+          # ── Courbe d'apprentissage (XGBoost léger, 6 tailles) ────────────
+          learning_curve <- {
+            sizes_lc <- unique(floor(seq(0.4, 1.0, length.out = 6) * n_train))
+            lc_rows  <- lapply(sizes_lc[sizes_lc >= 5L], function(sz) {
+              X_s <- X_train[seq_len(sz), , drop = FALSE]
+              y_s <- y_train[seq_len(sz)]
+              tryCatch({
+                dm_s <- xgboost::xgb.DMatrix(X_s, label = y_s)
+                m_lc <- xgboost::xgb.train(
+                  params = list(objective = "reg:squarederror",
+                                eta = 0.1, max_depth = 4, nthread = 1),
+                  data = dm_s, nrounds = 60, verbose = 0
+                )
+                p_tr <- predict(m_lc, xgboost::xgb.DMatrix(X_s))
+                p_te <- predict(m_lc, dtest)
+                data.frame(n_train = sz,
+                           rmse_tr = sqrt(mean((y_s - p_tr)^2)),
+                           rmse_te = sqrt(mean((y_test - p_te)^2)))
+              }, error = function(e) NULL)
+            })
+            do.call(rbind, Filter(Negate(is.null), lc_rows))
+          }
         }
+
+        # ── Résidus du modèle ─────────────────────────────────────────────
+        residuals_vec <- y_test - preds_test
+        sigma_r       <- max(sd(residuals_vec), 1e-9)
+        residuals_df  <- data.frame(
+          date      = d_model$date[idx_te],
+          actual    = y_test,
+          fitted    = preds_test,
+          residuals = residuals_vec,
+          std_res   = residuals_vec / sigma_r
+        )
+
+        # ── Courbe ROC — binarisation au 75e percentile (épisode élevé) ────
+        # Justification épidémiologique : Q75 ≈ seuil d'alerte épidémique.
+        # Un score de probabilité est obtenu en normalisant les prédictions.
+        q75     <- stats::quantile(y_test, 0.75)
+        y_bin   <- as.integer(y_test > q75)
+        mn_p    <- min(preds_test); mx_p <- max(preds_test)
+        y_score <- (preds_test - mn_p) / max(mx_p - mn_p, 1e-9)
+        roc_df  <- .compute_roc_df(y_bin, y_score)
 
         # ── Métriques complètes (toutes les métriques ML standard) ─────────
         metrics_df <- calculer_metriques(
@@ -381,18 +526,21 @@ mod_predictions_server <- function(id, df) {
 
         # ── Retourner les résultats comme une liste R ordinaire ─────────────
         list(
-          model         = model,
-          metrics       = metrics_summary,
-          metrics_df    = metrics_df,
-          importance    = importance,
-          preds_test    = data.frame(
+          model          = model,
+          metrics        = metrics_summary,
+          metrics_df     = metrics_df,
+          importance     = importance,
+          preds_test     = data.frame(
             date   = d_model$date[idx_te],
             reel   = y_test,
             predit = preds_test
           ),
-          preds_futur   = preds_futur,
-          cible         = cible,
-          n_obs         = nrow(d_model)
+          preds_futur    = preds_futur,
+          cible          = cible,
+          n_obs          = nrow(d_model),
+          residuals_df   = residuals_df,
+          roc_df         = roc_df,
+          learning_curve = learning_curve
         )
 
       }, seed = TRUE) |>   # seed = TRUE : reproductibilité RNG dans les workers
@@ -400,16 +548,19 @@ mod_predictions_server <- function(id, df) {
       # ── 5. Quand le worker a terminé avec succès ────────────────────────────
       promises::then(
         onFulfilled = function(result) {
-          rv$model       <- result$model
-          rv$metrics     <- result$metrics
-          rv$metrics_df  <- result$metrics_df
-          rv$importance  <- result$importance
-          rv$preds_test  <- result$preds_test
-          rv$preds_futur <- result$preds_futur
-          rv$cible       <- result$cible
-          rv$n_obs       <- result$n_obs
-          rv$trained     <- TRUE
-          rv$training    <- FALSE
+          rv$model          <- result$model
+          rv$metrics        <- result$metrics
+          rv$metrics_df     <- result$metrics_df
+          rv$importance     <- result$importance
+          rv$preds_test     <- result$preds_test
+          rv$preds_futur    <- result$preds_futur
+          rv$cible          <- result$cible
+          rv$n_obs          <- result$n_obs
+          rv$residuals_df   <- result$residuals_df
+          rv$roc_df         <- result$roc_df
+          rv$learning_curve <- result$learning_curve
+          rv$trained        <- TRUE
+          rv$training       <- FALSE
           w_predit$hide(); w_futur$hide(); w_imp$hide()
           shinyjs::enable("btn_train")
           mape_val <- result$metrics_df$valeur[result$metrics_df$metrique == "MAPE"]
@@ -510,6 +661,144 @@ mod_predictions_server <- function(id, df) {
         )
     })
 
+    # =========================================================================
+    # Graphiques de diagnostic (nouveaux)
+    # =========================================================================
+
+    # ── Scatter Réel vs Prédit (ligne identité 1:1) ────────────────────────
+    output$plot_scatter <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$residuals_df))
+      d   <- rv$residuals_df
+      lim <- range(c(d$actual, d$fitted), na.rm = TRUE)
+
+      plotly::plot_ly() |>
+        plotly::add_markers(
+          data = d, x = ~actual, y = ~fitted,
+          marker = list(color = "#3498db", size = 7, opacity = 0.7),
+          name   = "Observations",
+          hovertemplate = "R\u00e9el\u202f: %{x:.1f}<br>Pr\u00e9dit\u202f: %{y:.1f}<extra></extra>"
+        ) |>
+        # Ligne 1:1 (prédiction parfaite)
+        plotly::add_lines(
+          x = lim, y = lim,
+          line = list(color = "#e74c3c", dash = "dash", width = 1.5),
+          name = "Ligne 1\u202f:\u202f1"
+        ) |>
+        plotly::layout(
+          xaxis  = list(title = paste0("R\u00e9el (", rv$cible, ")")),
+          yaxis  = list(title = "Pr\u00e9dit"),
+          legend = list(orientation = "h"),
+          margin = list(t = 15)
+        )
+    })
+
+    # ── Résidus vs Valeurs ajustées ────────────────────────────────────────
+    output$plot_resid_fitted <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$residuals_df))
+      d <- rv$residuals_df
+      plot_resid_fitted_plotly(d$fitted, d$residuals)
+    })
+
+    # ── Q-Q Plot des résidus ───────────────────────────────────────────────
+    output$plot_qq <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$residuals_df))
+      plot_qq_plotly(rv$residuals_df$residuals)
+    })
+
+    # ── Distribution des résidus ───────────────────────────────────────────
+    output$plot_resid_hist <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$residuals_df))
+      plot_resid_hist_plotly(rv$residuals_df$residuals)
+    })
+
+    # ── Courbe ROC ────────────────────────────────────────────────────────
+    output$plot_roc <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$roc_df))
+      roc <- rv$roc_df
+      auc <- round(roc$auc[1], 3)
+
+      plotly::plot_ly() |>
+        plotly::add_lines(
+          data = roc, x = ~fpr, y = ~tpr,
+          line = list(color = "#e74c3c", width = 2.5),
+          name = paste0("ROC (AUC\u202f=\u202f", auc, ")"),
+          hovertemplate = "FPR\u202f: %{x:.2f}<br>TPR\u202f: %{y:.2f}<extra></extra>"
+        ) |>
+        # Diagonale : modèle aléatoire
+        plotly::add_lines(
+          x = c(0, 1), y = c(0, 1),
+          line = list(color = "grey", dash = "dot", width = 1.5),
+          name = "Al\u00e9atoire"
+        ) |>
+        # Zone sous la courbe (ombre)
+        plotly::add_ribbons(
+          data = roc, x = ~fpr, ymin = 0, ymax = ~tpr,
+          fillcolor = "rgba(231,76,60,0.12)",
+          line = list(width = 0), showlegend = FALSE
+        ) |>
+        plotly::layout(
+          xaxis  = list(title = "Taux de faux positifs (1 - Sp\u00e9cificit\u00e9)",
+                        range = c(0, 1)),
+          yaxis  = list(title = "Taux de vrais positifs (Sensibilit\u00e9)",
+                        range = c(0, 1)),
+          legend = list(orientation = "h"),
+          margin = list(t = 15)
+        )
+    })
+
+    output$roc_auc_badge <- shiny::renderUI({
+      shiny::req(rv$trained, !is.null(rv$roc_df))
+      auc <- round(rv$roc_df$auc[1], 3)
+      cls <- if (auc >= 0.80) "success" else if (auc >= 0.65) "warning" else "danger"
+      interp <- if (auc >= 0.90) "Excellent"
+                else if (auc >= 0.80) "Tr\u00e8s bon"
+                else if (auc >= 0.70) "Acceptable"
+                else if (auc >= 0.60) "Faible"
+                else "Non discriminant"
+      shiny::div(
+        class = paste0("alert alert-", cls, " mt-2 text-center"),
+        shiny::strong(paste0("AUC\u202f=\u202f", auc)),
+        " \u2014 ",
+        shiny::em(interp)
+      )
+    })
+
+    # ── Courbe d'apprentissage ─────────────────────────────────────────────
+    output$plot_learning_curve <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$learning_curve))
+      lc <- rv$learning_curve
+
+      plotly::plot_ly(lc, x = ~n_train) |>
+        plotly::add_lines(
+          y    = ~rmse_tr,
+          line = list(color = "#27ae60", width = 2),
+          name = "RMSE entra\u00eenement",
+          hovertemplate = "n\u202f=\u202f%{x}<br>RMSE entr.\u202f: %{y:.2f}<extra></extra>"
+        ) |>
+        plotly::add_markers(
+          y      = ~rmse_tr,
+          marker = list(color = "#27ae60", size = 7),
+          showlegend = FALSE
+        ) |>
+        plotly::add_lines(
+          y    = ~rmse_te,
+          line = list(color = "#e74c3c", width = 2, dash = "dash"),
+          name = "RMSE test",
+          hovertemplate = "n\u202f=\u202f%{x}<br>RMSE test\u202f: %{y:.2f}<extra></extra>"
+        ) |>
+        plotly::add_markers(
+          y      = ~rmse_te,
+          marker = list(color = "#e74c3c", size = 7),
+          showlegend = FALSE
+        ) |>
+        plotly::layout(
+          xaxis  = list(title = "Taille de l\u2019ensemble d\u2019entra\u00eenement"),
+          yaxis  = list(title = "RMSE", rangemode = "tozero"),
+          legend = list(orientation = "h"),
+          margin = list(t = 15)
+        )
+    })
+
     # ── Prévisions futures ────────────────────────────────────────────────────
     output$plot_futur <- plotly::renderPlotly({
       shiny::req(rv$trained, !is.null(rv$preds_futur))
@@ -588,4 +877,36 @@ mod_predictions_server <- function(id, df) {
     last_vals <- c(last_vals[-1], p)
   }
   do.call(rbind, rows)
+}
+
+
+# =============================================================================
+# .compute_roc_df — Courbe ROC par méthode trapèze
+# =============================================================================
+# Utilisé dans le worker pour calculer la ROC sur la binarisation de y_test.
+# Retourne un data.frame(fpr, tpr, auc) avec les coordonnées complètes.
+.compute_roc_df <- function(y_bin, y_score) {
+  n_pos <- sum(y_bin)
+  n_neg <- length(y_bin) - n_pos
+  if (n_pos == 0 || n_neg == 0) {
+    # ROC non définie si une seule classe
+    return(data.frame(fpr = c(0, 1), tpr = c(0, 1), auc = 0.5))
+  }
+  # Trier par score décroissant
+  ord       <- order(y_score, decreasing = TRUE)
+  y_bin_s   <- y_bin[ord]
+  cum_tp    <- cumsum(y_bin_s)
+  cum_fp    <- cumsum(1L - y_bin_s)
+  tpr_vec   <- cum_tp  / n_pos
+  fpr_vec   <- cum_fp  / n_neg
+
+  # Ajouter les points de départ et d'arrivée
+  fpr_full  <- c(0, fpr_vec, 1)
+  tpr_full  <- c(0, tpr_vec, 1)
+
+  # AUC par règle des trapèzes
+  auc_val <- sum(diff(fpr_full) *
+                   (tpr_full[-length(tpr_full)] + tpr_full[-1]) / 2)
+
+  data.frame(fpr = fpr_full, tpr = tpr_full, auc = round(auc_val, 4))
 }

@@ -246,6 +246,84 @@ mod_forecast_ui <- function(id) {
       )
     ),
 
+    # ── Analyse préliminaire de la série (ACF, PACF, décomposition, tests) ──
+    shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("magnifying-glass-chart"),
+            " Analyse Préliminaire de la Série Temporelle"
+          ),
+          status = "primary", solidHeader = FALSE, width = 12,
+          collapsible = TRUE, collapsed = FALSE,
+          shiny::p(
+            class = "text-muted small mb-2",
+            shiny::icon("info-circle"),
+            " Ces diagnostics se mettent à jour automatiquement dès que la série change.",
+            " Ils guident le choix du modèle et valident ses hypothèses."
+          ),
+          bs4Dash::bs4TabCard(
+            id = "tab_ts_analyse", width = 12, side = "left",
+            status = "primary", solidHeader = FALSE,
+
+            # ── Onglet 1 : ACF ─────────────────────────────────────────────
+            shiny::tabPanel(
+              shiny::tagList(shiny::icon("signal"), " ACF"),
+              shiny::p(
+                class = "text-muted small",
+                "L\u2019ACF (Autocorrélation Function) révèle les corrélations avec les lags.",
+                " Des pics significatifs au-delà des IC (rouge) indiquent une structure temporelle exploitable."
+              ),
+              plotly::plotlyOutput(ns("plot_acf_ts"), height = "280px")
+            ),
+
+            # ── Onglet 2 : PACF ────────────────────────────────────────────
+            shiny::tabPanel(
+              shiny::tagList(shiny::icon("signal"), " PACF"),
+              shiny::p(
+                class = "text-muted small",
+                "La PACF (Partial ACF) isole l\u2019effet direct de chaque lag.",
+                " Elle aide à identifier l\u2019ordre AR (p) d\u2019un modèle ARIMA."
+              ),
+              plotly::plotlyOutput(ns("plot_pacf_ts"), height = "280px")
+            ),
+
+            # ── Onglet 3 : Décomposition STL ───────────────────────────────
+            shiny::tabPanel(
+              shiny::tagList(shiny::icon("layer-group"), " Décomposition STL"),
+              shiny::p(
+                class = "text-muted small",
+                "Décomposition STL robuste : tendance + saisonnalité + résidus.",
+                " La composante résiduelle doit être sans structure pour un bon modèle."
+              ),
+              plotly::plotlyOutput(ns("plot_stl_ts"), height = "400px")
+            ),
+
+            # ── Onglet 4 : Saisonnalité ────────────────────────────────────
+            shiny::tabPanel(
+              shiny::tagList(shiny::icon("calendar-alt"), " Saisonnalité"),
+              shiny::p(
+                class = "text-muted small",
+                "Profil saisonnier superposé par cycle (année). La courbe noire pointillée est la moyenne."
+              ),
+              plotly::plotlyOutput(ns("plot_seasonal_ts"), height = "320px")
+            ),
+
+            # ── Onglet 5 : Tests statistiques ──────────────────────────────
+            shiny::tabPanel(
+              shiny::tagList(shiny::icon("vial"), " Tests Statistiques"),
+              shiny::p(
+                class = "text-muted small",
+                "Batterie de tests\u202f: stationnarité (ADF, KPSS), autocorrélation (Ljung-Box),",
+                " saisonnalité (Friedman), normalité des résidus STL (Shapiro-Wilk)."
+              ),
+              DT::DTOutput(ns("tests_stat_ts"))
+            )
+          )
+        )
+      )
+    ),
+
     shiny::fluidRow(
       shiny::column(9,
         bs4Dash::bs4Card(
@@ -325,6 +403,44 @@ mod_forecast_ui <- function(id) {
       )
     ),
 
+    # ── Diagnostics des résidus du modèle ajusté ─────────────────────────────
+    shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("stethoscope"), " Diagnostics des Résidus du Modèle"
+          ),
+          status = "secondary", solidHeader = FALSE,
+          width = 12, collapsible = TRUE, collapsed = FALSE,
+          shiny::uiOutput(ns("resid_model_header")),
+          shiny::fluidRow(
+            shiny::column(6,
+              shiny::h6(shiny::icon("clock-rotate-left"),
+                        " Résidus dans le temps", class = "text-muted"),
+              plotly::plotlyOutput(ns("plot_resid_ts_time"), height = "240px")
+            ),
+            shiny::column(6,
+              shiny::h6(shiny::icon("signal"),
+                        " ACF des résidus", class = "text-muted"),
+              plotly::plotlyOutput(ns("plot_resid_ts_acf"), height = "240px")
+            )
+          ),
+          shiny::fluidRow(
+            shiny::column(6,
+              shiny::h6(shiny::icon("chart-bar"),
+                        " Distribution des résidus", class = "text-muted"),
+              plotly::plotlyOutput(ns("plot_resid_ts_hist"), height = "240px")
+            ),
+            shiny::column(6,
+              shiny::h6(shiny::icon("chart-line"),
+                        " Q-Q Plot des résidus", class = "text-muted"),
+              plotly::plotlyOutput(ns("plot_resid_ts_qq"), height = "240px")
+            )
+          )
+        )
+      )
+    ),
+
     shiny::fluidRow(
       shiny::column(12,
         bs4Dash::bs4Card(
@@ -357,6 +473,7 @@ mod_forecast_server <- function(id, df, rv_global) {
     rv <- shiny::reactiveValues(
       forecast_result = NULL,   # résultat de la dernière prévision réussie
       backtest_result = NULL,   # résultat du backtesting (même worker)
+      diag_resid      = NULL,   # diagnostics résidus du modèle ajusté (in-sample)
       forecasting     = FALSE,  # TRUE pendant le calcul async
       error_msg       = NULL
     )
@@ -516,6 +633,13 @@ mod_forecast_server <- function(id, df, rv_global) {
           error = function(e) NULL
         )
 
+        # Diagnostics résidus in-sample (on utilise l'ARIMA pour l'ensemble)
+        methode_resid <- if (methode == "ensemble") "arima" else methode
+        diag_resid <- tryCatch(
+          ts_model_residuals(serie$ts_obj, methode_resid),
+          error = function(e) NULL
+        )
+
         # Retour : tout comme liste R ordinaire
         list(
           forecast = c(
@@ -528,7 +652,8 @@ mod_forecast_server <- function(id, df, rv_global) {
               variable          = variable
             )
           ),
-          backtest = bt
+          backtest   = bt,
+          diag_resid = diag_resid
         )
 
       }, seed = TRUE,
@@ -540,6 +665,7 @@ mod_forecast_server <- function(id, df, rv_global) {
         onFulfilled = function(result) {
           rv$forecast_result <- result$forecast
           rv$backtest_result <- result$backtest
+          rv$diag_resid      <- result$diag_resid
           rv$forecasting     <- FALSE
           rv$error_msg       <- NULL
           shinyjs::enable("btn_prevision")
@@ -721,6 +847,157 @@ mod_forecast_server <- function(id, df, rv_global) {
         ), file)
       }
     )
+
+    # =========================================================================
+    # Analyse préliminaire de la série (réactive, synchrone)
+    # =========================================================================
+
+    # Calcule tous les diagnostics TS dès que la série change
+    ts_diag <- shiny::reactive({
+      s <- tryCatch(serie_ts(), error = function(e) NULL)
+      shiny::req(!is.null(s), length(s$ts_obj) >= 8)
+      ts_d <- s$ts_obj
+      list(
+        acf_df      = tryCatch(ts_acf_df(ts_d),             error = function(e) NULL),
+        pacf_df     = tryCatch(ts_pacf_df(ts_d),            error = function(e) NULL),
+        stl_res     = tryCatch(ts_stl_decomp(ts_d),         error = function(e) NULL),
+        seasonal_df = tryCatch(ts_seasonal_df(ts_d),        error = function(e) NULL),
+        tests_df    = tryCatch(ts_stationarity_tests(ts_d), error = function(e) NULL),
+        dates       = s$data$periode,
+        freq        = s$freq
+      )
+    })
+
+    # ── ACF ──────────────────────────────────────────────────────────────────
+    output$plot_acf_ts <- plotly::renderPlotly({
+      d <- ts_diag()
+      shiny::req(!is.null(d$acf_df))
+      plot_correlogram_plotly(d$acf_df, type = "ACF", col = "#3498db")
+    })
+
+    # ── PACF ─────────────────────────────────────────────────────────────────
+    output$plot_pacf_ts <- plotly::renderPlotly({
+      d <- ts_diag()
+      shiny::req(!is.null(d$pacf_df))
+      plot_correlogram_plotly(d$pacf_df, type = "PACF", col = "#e67e22")
+    })
+
+    # ── Décomposition STL ─────────────────────────────────────────────────────
+    output$plot_stl_ts <- plotly::renderPlotly({
+      d <- ts_diag()
+      if (is.null(d$stl_res)) {
+        return(plotly::plot_ly() |>
+          plotly::layout(title = "S\u00e9rie trop courte pour la d\u00e9composition STL"))
+      }
+      dates <- if (!is.null(d$dates) && length(d$dates) == length(d$stl_res$t)) {
+        d$dates
+      } else NULL
+      plot_stl_plotly(d$stl_res, dates = dates)
+    })
+
+    # ── Saisonnalité ──────────────────────────────────────────────────────────
+    output$plot_seasonal_ts <- plotly::renderPlotly({
+      d <- ts_diag()
+      if (is.null(d$seasonal_df)) {
+        return(plotly::plot_ly() |>
+          plotly::layout(title = "Donn\u00e9es insuffisantes pour le profil saisonnier"))
+      }
+      plot_seasonal_plotly(d$seasonal_df, freq = d$freq)
+    })
+
+    # ── Tests statistiques ────────────────────────────────────────────────────
+    output$tests_stat_ts <- DT::renderDT({
+      d <- ts_diag()
+      if (is.null(d$tests_df)) {
+        return(DT::datatable(data.frame(
+          Message = "Tests non disponibles (donn\u00e9es insuffisantes)"
+        )))
+      }
+      df <- d$tests_df
+
+      DT::datatable(
+        df[, c("test", "statistique", "p_valeur", "conclusion", "interpretation")],
+        colnames  = c("Test", "Statistique", "p-valeur", "Conclusion", "Interpr\u00e9tation"),
+        rownames  = FALSE,
+        options   = list(
+          dom        = "t",
+          pageLength = nrow(df),
+          ordering   = FALSE,
+          columnDefs = list(
+            list(width = "25%", targets = 0),
+            list(className = "dt-center", targets = c(1, 2)),
+            list(width = "12%", targets = 3),
+            list(width = "35%", targets = 4)
+          )
+        ),
+        escape = FALSE
+      ) |>
+        DT::formatRound("statistique", 3) |>
+        DT::formatRound("p_valeur", 4) |>
+        DT::formatStyle(
+          "p_valeur",
+          backgroundColor = DT::styleInterval(
+            c(0.01, 0.05),
+            c("#f8d7da", "#fff3cd", "#d4edda")
+          )
+        )
+    })
+
+    # =========================================================================
+    # Diagnostics des résidus du modèle ajusté
+    # =========================================================================
+
+    output$resid_model_header <- shiny::renderUI({
+      shiny::req(!is.null(rv$diag_resid))
+      shiny::div(
+        class = "alert alert-secondary",
+        shiny::icon("robot"), " Mod\u00e8le\u202f: ",
+        shiny::strong(rv$diag_resid$model_name),
+        # Ljung-Box résidu
+        if (!is.null(rv$diag_resid$ljung_box)) {
+          lb <- rv$diag_resid$ljung_box
+          cls <- if (lb$p.value >= 0.05) "text-success" else "text-danger"
+          shiny::span(
+            class = cls,
+            " \u2014 Ljung-Box r\u00e9sidus\u202f: p\u202f=\u202f",
+            round(lb$p.value, 3),
+            if (lb$p.value >= 0.05) " \u2705 R\u00e9sidus non autocorr\u00e9l\u00e9s"
+            else " \u26a0\ufe0f Autocorr\u00e9lation r\u00e9siduelle d\u00e9tect\u00e9e"
+          )
+        },
+        # Shapiro-Wilk résidu
+        if (!is.null(rv$diag_resid$shapiro)) {
+          sw  <- rv$diag_resid$shapiro
+          cls <- if (sw$p.value >= 0.05) "text-success" else "text-warning"
+          shiny::span(
+            class = cls,
+            " \u2014 Shapiro\u202f: p\u202f=\u202f",
+            round(sw$p.value, 3),
+            if (sw$p.value >= 0.05) " \u2705 Normaux" else " \u26a0\ufe0f Non-normaux"
+          )
+        }
+      )
+    })
+
+    output$plot_resid_ts_time <- plotly::renderPlotly({
+      shiny::req(!is.null(rv$diag_resid))
+      plot_resid_time_plotly(rv$diag_resid$residuals_df)
+    })
+
+    output$plot_resid_ts_acf <- plotly::renderPlotly({
+      shiny::req(!is.null(rv$diag_resid), !is.null(rv$diag_resid$acf_resid))
+      plot_correlogram_plotly(rv$diag_resid$acf_resid, type = "ACF", col = "#8e44ad")
+    })
+
+    output$plot_resid_ts_hist <- plotly::renderPlotly({
+      shiny::req(!is.null(rv$diag_resid))
+      plot_resid_hist_plotly(rv$diag_resid$residuals_df$residuals)
+    })
+
+    output$plot_resid_ts_qq <- plotly::renderPlotly({
+      shiny::req(!is.null(rv$diag_resid))
+      plot_qq_plotly(rv$diag_resid$residuals_df$residuals)
+    })
 
     # =========================================================================
     # Scénarios d'intervention
