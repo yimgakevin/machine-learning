@@ -38,7 +38,7 @@ L'application est testée sur :
 ### 1. Cloner le repository
 
 ```bash
-git clone https://github.com/votre-org/malariaAISystem.git
+git clone https://github.com/yimgakevin/malariaAISystem.git
 cd malariaAISystem
 ```
 
@@ -149,4 +149,4 @@ malariaAISystem::run_app(options = list(port = 3839))
 
 - Lire le [User Guide](user-guide.html)
 - Consulter la [référence API](api-reference.html)
-- Explorer les [exemples](https://github.com/votre-org/malariaAISystem/tree/main/examples)
+- Explorer les [exemples](https://github.com/yimgakevin/malariaAISystem/tree/main/examples)

@@ -4,7 +4,7 @@
 # Malaria AI Decision System
 # =============================================================================
 
-title: Malaria AI Decision System
+title: "Malaria AI Decision System — DSAMID"
 template:
   bootstrap: 5
   params:
@@ -41,7 +41,7 @@ navbar:
           href: articles/admin-guide.html
     github:
       icon: fa-github
-      href: https://github.com/votre-org/malariaAISystem
+      href: https://github.com/yimgakevin/malariaAISystem
 
 reference:
   - title: Application Core

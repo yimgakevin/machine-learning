@@ -1,14 +1,19 @@
 Package: malariaAISystem
-Title: Malaria AI Decision System
+Title: Malaria AI Decision System — DSAMID
 Version: 1.0.0
 Authors@R: 
-    person("Votre", "Nom", , "vous@email.com", role = c("aut", "cre"))
-Description: Système décisionnel IA pour la surveillance du paludisme.
-    Dashboard épidémiologique complet avec analyses temporelles, 
-    cartographie interactive, prédictions ML, et gestion des alertes.
+    person("Yimga Wandji", "Kevin",
+           email   = "yimgakevin@users.noreply.github.com",
+           role    = c("aut", "cre"),
+           comment = c(ORCID = "", organisation = "DSAMID Data Science & Analysis"))
+Description: Système décisionnel IA pour la surveillance du paludisme en Afrique
+    francophone. Dashboard épidémiologique complet avec analyses de séries
+    temporelles, cartographie interactive, prédictions ML (Random Forest / XGBoost),
+    prévisions ARIMA/ETS/Holt-Winters, diagnostics statistiques avancés et
+    gestion automatisée des alertes. Développé par DSAMID Data Science & Analysis.
 License: MIT + file LICENSE
-URL: https://github.com/votre-org/malariaAISystem
-BugReports: https://github.com/votre-org/malariaAISystem/issues
+URL: https://github.com/yimgakevin/malariaAISystem
+BugReports: https://github.com/yimgakevin/malariaAISystem/issues
 Encoding: UTF-8
 LazyData: true
 RoxygenNote: 7.3.1

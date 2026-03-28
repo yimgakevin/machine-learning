@@ -1,76 +1,74 @@
 # Malaria AI Decision System
 
-Système décisionnel IA pour la surveillance du paludisme.
+> **Auteur :** Yimga Wandji Kevin — [github.com/yimgakevin](https://github.com/yimgakevin)  
+> **Organisation :** DSAMID Data Science & Analysis  
+> **Dépôt :** [github.com/yimgakevin/malariaAISystem](https://github.com/yimgakevin/malariaAISystem)
+
+Système décisionnel IA de niveau professionnel pour la **surveillance épidémiologique du paludisme en Afrique francophone**.  
+Développé par **DSAMID Data Science & Analysis**.
+
+---
 
 ## 🎯 Objectifs
 
 Ce système permet de :
 - **Surveiller** l'épidémiologie du paludisme en temps réel
-- **Prédire** les risques épidémiques avec l'intelligence artificielle
+- **Prédire** les risques épidémiques avec l'intelligence artificielle (RF, XGBoost)
+- **Prévoir** les tendances avec des modèles de séries temporelles (ARIMA, ETS, Holt-Winters)
 - **Détecter** les anomalies et hotspots spatiaux
-- **Simuler** l'impact des interventions
-- **Générer** des rapports automatisés
+- **Simuler** l'impact des interventions sanitaires
+- **Générer** des rapports automatisés (PDF, HTML, Word)
+
+---
 
 ## 🏗️ Architecture
 
 ```
 malariaAISystem/
-├── R/                          # Code R (frontend Shiny)
-│   ├── app_ui.R               # Interface utilisateur
+├── R/                          # Code R (40+ modules Shiny)
+│   ├── app_ui.R               # Interface utilisateur (bs4Dash)
 │   ├── app_server.R           # Serveur principal
 │   ├── app_config.R           # Configuration
-│   ├── run_app.R              # Point d'entrée
+│   ├── run_app.R              # Point d'entrée (future::plan multisession)
 │   ├── utils.R                # Fonctions utilitaires
-│   ├── db_utils.R             # Fonctions de base de données
-│   ├── api_client.R           # Client API Python
+│   ├── utils_metrics.R        # 18 métriques ML standard
+│   ├── utils_ts_analysis.R    # Analyse TS : ACF/PACF/STL/tests
+│   ├── db_utils.R             # DuckDB
 │   ├── mod_dashboard.R        # Module Dashboard
-│   ├── mod_tendances.R        # Module Tendances
-│   ├── mod_stats_descriptives.R
-│   ├── mod_tests_statistiques.R
+│   ├── mod_predictions.R      # ML asynchrone (RF/XGBoost)
+│   ├── mod_forecast.R         # Prévisions TS asynchrones
 │   ├── mod_carte_interactive.R
-│   ├── mod_carte_statique.R
 │   ├── mod_hotspots.R
-│   ├── mod_predictions.R
-│   ├── mod_risque.R
-│   ├── mod_anomalies.R
-│   ├── mod_survie.R
-│   ├── mod_cox.R
-│   ├── mod_climat.R
+│   ├── mod_survie.R / mod_cox.R
 │   ├── mod_simulation.R
-│   ├── mod_alertes.R
-│   ├── mod_import.R
-│   ├── mod_qualite.R
-│   ├── mod_audit.R
-│   └── mod_rapports.R
-├── app/                        # Configuration golem
-│   └── www/                   # Ressources statiques
-├── dev/                        # Scripts de développement
-│   ├── 01_start.R
-│   ├── 02_dev.R
-│   └── generate_test_data.R
-├── inst/                       # Fichiers d'installation
-│   └── golem-config.yml
-├── man/                        # Documentation
-├── DESCRIPTION                 # Métadonnées du package
-├── NAMESPACE                   # Exportations
-└── README.md                   # Ce fichier
+│   └── ...                    # 30+ modules supplémentaires
+├── tests/testthat/            # 64 tests unitaires
+│   ├── helper-fixtures.R
+│   ├── test-utils.R
+│   ├── test-db_utils.R
+│   └── test-data_dictionary.R
+├── .github/workflows/         # CI/CD GitHub Actions
+│   └── tests.yaml
+├── DESCRIPTION
+└── renv.lock
 ```
+
+---
 
 ## 🚀 Démarrage rapide
 
 ### Prérequis
 
 - R >= 4.2.0
-- Python >= 3.9 (pour l'API ML)
+- Packages gérés via `renv` (voir `renv.lock`)
 
 ### Installation
 
 ```r
-# Cloner le repository
-git clone https://github.com/votre-org/malariaAISystem.git
-cd malariaAISystem
+# Cloner le dépôt
+# git clone https://github.com/yimgakevin/malariaAISystem.git
 
-# Installer les dépendances R
+# Restaurer l'environnement renv
 renv::restore()
 
 # Charger le package
@@ -81,134 +79,112 @@ devtools::load_all()
 
 ```r
 # Mode développement
-Sys.setenv(APP_ENV = "development")
-malariaAISystem::run_app()
+source("dev_run.R")
 
-# Avec options personnalisées
+# Mode production
+Sys.setenv(APP_ENV = "production")
 malariaAISystem::run_app(options = list(host = "0.0.0.0", port = 3838))
 ```
 
-## 🔧 Configuration
-
-Le fichier `inst/golem-config.yml` contient les paramètres configurables :
-
-```yaml
-default:
-  duckdb_path: "data/malaria.duckdb"
-  log_level: "INFO"
-  python_api_url: "http://localhost:8000"
-  alerte_seuil_tpr: 0.15
-  alerte_seuil_cas_hebdo: 500
-```
+---
 
 ## 📊 Fonctionnalités
 
-### Dashboard Principal
-- KPIs en temps réel (TPR, incidence, mortalité)
-- Carte interactive Leaflet
-- Séries temporelles Plotly
-- Narration automatique de la situation
+### Intelligence Artificielle & ML
+| Module | Modèles | Visualisations |
+|--------|---------|----------------|
+| **Prédictions ML** | Random Forest, XGBoost | Scatter 1:1, ROC, courbe d'apprentissage, diagnostics résidus |
+| **Prévisions TS** | ARIMA, ETS, Holt-Winters, Ensemble | Intervalles 80/95%, backtesting k-fold, 12 métriques |
+| **Analyses TS** | STL, ACF/PACF | Décomposition, saisonnalité, 5 tests statistiques |
+
+### Métriques calculées (18 métriques ML standard)
+ME, MAE, MdAE, MSE, RMSE, RMSLE, MAPE, MdAPE, MPE, SMAPE, MASE,
+R², R² ajusté, Pearson r, Theil U², DA, Couverture IC 80%/95%
+
+### Diagnostics statistiques (séries temporelles)
+- **Stationnarité :** ADF (Dickey-Fuller), KPSS
+- **Autocorrélation :** Ljung-Box
+- **Saisonnalité :** Test de Friedman
+- **Normalité :** Shapiro-Wilk sur résidus STL
 
 ### Analyses Épidémiologiques
-- **Tendances temporelles** : saisons, comparaisons inter-annuelles
-- **Statistiques descriptives** : distributions, résumés
-- **Tests statistiques** : t-test, ANOVA, corrélation, Chi²
+- **Tendances temporelles** : comparaisons inter-annuelles, saisonnalité
+- **Tests statistiques** : t-test, ANOVA, corrélation, Chi², Wilcoxon
+- **Analyses de survie** : Kaplan-Meier, modèle de Cox
+- **Corrélations climatiques** : précipitations, température, humidité
 
 ### Analyses Spatiales
-- **Carte interactive** : cercles proportionnels, heatmap, clusters
-- **Carte statique** : export PDF/PNG
-- **Hotspots** : DBSCAN, K-means, Moran local
-
-### Intelligence Artificielle
-- **Prédictions de risque** : Random Forest + XGBoost
-- **Séries temporelles** : Prophet avec saisonnalité
-- **Détection d'anomalies** : IQR, Z-score, Isolation Forest
-- **Score de risque composite**
-
-### Analyses Avancées
-- **Survie** : Kaplan-Meier, modèle de Cox
-- **Climat** : corrélation avec précipitations, température
-- **Simulation** : what-if pour interventions
+- **Carte interactive** (Leaflet) : cercles proportionnels, heatmap, clusters
+- **Hotspots** : DBSCAN, K-means, indice de Moran local (LISA)
+- **Palette viridis** : colorblind-safe, conformité WCAG
 
 ### Administration
-- **Import de données** : CSV, Excel
-- **Contrôle qualité** : validation automatique
-- **Audit trail** : traçabilité des actions
-- **Génération de rapports** : PDF, HTML, Word
+- **Import** : CSV, Excel, KoBoToolbox, DHIS2
+- **Contrôle qualité** : validation automatique pointblank
+- **Audit trail** : traçabilité complète des actions (DuckDB)
+- **Rapports automatisés** : PDF, HTML, Word (R Markdown)
 
-## 🔌 API Python (Backend ML)
+---
 
-L'application communique avec une API FastAPI pour les prédictions ML.
+## ⚡ Architecture technique
 
-### Démarrer l'API
+| Composant | Technologie |
+|-----------|-------------|
+| Frontend | Shiny + bs4Dash (Bootstrap 5) |
+| Base de données | DuckDB (colonne, in-process) |
+| ML asynchrone | `future` + `promises` (multisession workers) |
+| Modèles ML | `ranger` (RF), `xgboost` |
+| Séries temporelles | `forecast` (ARIMA/ETS/HW) |
+| Cartographie | `leaflet`, `sf`, `spdep` |
+| Tests | `testthat` (64 tests) |
+| CI/CD | GitHub Actions |
+| Reproductibilité | `renv` |
 
-```bash
-cd python_api
-pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
-
-### Endpoints principaux
-
-- `GET /api/v1/health` - Vérification de l'état
-- `POST /api/v1/predict/risk` - Prédiction de risque
-- `POST /api/v1/predict/risk/batch` - Scoring batch
-- `POST /api/v1/predict/timeseries` - Prévision temporelle
-- `POST /api/v1/train` - Entraînement des modèles
+---
 
 ## 🧪 Tests
 
 ```r
 # Exécuter tous les tests
 devtools::test()
-
-# Tester un fichier spécifique
-testthat::test_file("tests/testthat/test-data_ingestion.R")
+# Résultat attendu : 64 tests OK, 0 failures, 0 warnings
 ```
+
+Le CI/CD GitHub Actions exécute automatiquement les tests sur chaque push/PR.
+
+---
 
 ## 📦 Déploiement
 
 ### Docker
 
 ```bash
-# Construire l'image
 docker build -t malaria-ai-system .
-
-# Exécuter
 docker run -p 3838:3838 malaria-ai-system
 ```
 
-### Shiny Server
+### Posit Connect / Shiny Server
 
 ```r
-# Générer le Dockerfile
 golem::add_dockerfile_with_renv()
 ```
+
+---
 
 ## 📚 Documentation
 
 - Documentation des fonctions : `?malariaAISystem`
-- Vignettes : `vignette("malariaAISystem")`
-
-## 🤝 Contribution
-
-Les contributions sont les bienvenues ! Veuillez :
-1. Forker le projet
-2. Créer une branche (`git checkout -b feature/AmazingFeature`)
-3. Commiter vos changements (`git commit -m 'Add some AmazingFeature'`)
-4. Pusher sur la branche (`git push origin feature/AmazingFeature`)
-5. Ouvrir une Pull Request
-
-## 📝 License
-
-Ce projet est sous licence MIT. Voir le fichier `LICENSE` pour plus de détails.
-
-## 🙏 Remerciements
-
-- Organisation Mondiale de la Santé (OMS) pour les seuils épidémiologiques
-- Communauté R-Shiny pour les packages golem et bs4Dash
-- Équipe de Prophet pour les prédictions de séries temporelles
+- Vignettes : `vignette("installation", package = "malariaAISystem")`
 
 ---
 
-**Développé avec ❤️ pour la santé publique**
+## 🙏 Remerciements
+
+- Organisation Mondiale de la Santé (OMS) — seuils épidémiologiques
+- Communauté R-Shiny — packages golem et bs4Dash
+- Équipe forecast — modèles ARIMA/ETS
+
+---
+
+**Développé par [Yimga Wandji Kevin](https://github.com/yimgakevin) — DSAMID Data Science & Analysis**  
+*Pour la santé publique en Afrique francophone*

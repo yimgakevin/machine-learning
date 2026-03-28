@@ -179,6 +179,6 @@ Créez des rapports personnalisés avec :
 ## Support
 
 Pour toute question :
-- Documentation : [https://votre-org.github.io/malariaAISystem](https://votre-org.github.io/malariaAISystem)
-- Issues GitHub : [https://github.com/votre-org/malariaAISystem/issues](https://github.com/votre-org/malariaAISystem/issues)
+- Documentation : [https://yimgakevin.github.io/malariaAISystem](https://yimgakevin.github.io/malariaAISystem)
+- Issues GitHub : [https://github.com/yimgakevin/malariaAISystem/issues](https://github.com/yimgakevin/malariaAISystem/issues)
 - Email : support@malaria-ai.org
