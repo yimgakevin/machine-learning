@@ -39,7 +39,25 @@ mod_carte_statique_ui <- function(id) {
             ),
             selected = "bubble"
           ),
-          
+
+          shinyWidgets::pickerInput(
+            ns("palette_couleur"),
+            shiny::tagList(shiny::icon("palette"), " Palette de couleurs"),
+            choices = c(
+              "Standard \u2014 Vert\u2013Jaune\u2013Rouge" = "standard",
+              "Viridis \u2014 anti-daltonisme (WCAG)"     = "viridis",
+              "OMS \u2014 Stratification risque paludisme" = "oms"
+            ),
+            selected = "standard",
+            choicesOpt = list(
+              subtext = c(
+                "Classique \u00e9pid\u00e9mio",
+                "Perceptuellement uniforme",
+                "D\u2019apr\u00e8s la stratification risque OMS Afrique"
+              )
+            )
+          ),
+
           shiny::hr(),
           
           shiny::sliderInput(
@@ -160,19 +178,9 @@ mod_carte_statique_server <- function(id, df, con) {
           )
       }
       
-      # Échelle de couleur
-      if (var == "tpr") {
-        p <- p + ggplot2::scale_color_gradientn(
-          colors = c("#27ae60", "#f1c40f", "#e74c3c"),
-          labels = scales::percent_format(),
-          name = label_var
-        )
-      } else {
-        p <- p + ggplot2::scale_color_gradientn(
-          colors = c("#2ecc71", "#f39c12", "#c0392b"),
-          name = label_var
-        )
-      }
+      # ── Échelle de couleur (3 palettes au choix) ─────────────────────────
+      palette <- input$palette_couleur %||% "standard"
+      p <- p + .scale_color_carte(palette, var, label_var)
       
       # Étiquettes
       if (input$show_labels) {
@@ -234,4 +242,60 @@ mod_carte_statique_server <- function(id, df, con) {
       }
     )
   })
+}
+
+
+# =============================================================================
+# .scale_color_carte()
+# Retourne la bonne ggplot2::scale_color_* selon la palette choisie
+# =============================================================================
+
+# Couleurs OMS (mêmes que mod_carte_interactive pour cohérence visuelle)
+.OMS_MALARIA_COLORS_GG <- c(
+  "#D9EAD3",   # Très faible
+  "#76AC4D",   # Faible
+  "#FFBF00",   # Modérée
+  "#FF7F00",   # Élevée
+  "#C0392B"    # Très élevée
+)
+
+#' Construire le scale_color ggplot2 selon la palette et la variable
+#' @param type "standard" | "viridis" | "oms"
+#' @param var Nom de la variable cartographiée
+#' @param label_var Libellé pour la légende
+.scale_color_carte <- function(type, var, label_var) {
+  lbl <- if (var == "tpr") scales::percent_format() else scales::label_comma()
+
+  switch(type,
+
+    "standard" = ggplot2::scale_color_gradientn(
+      colors = if (var == "tpr") {
+        c("#27ae60", "#f1c40f", "#e74c3c")   # Vert-Jaune-Rouge (TPR)
+      } else {
+        c("#2ecc71", "#f39c12", "#c0392b")   # Vert-Orange-Rouge (autres)
+      },
+      labels = lbl,
+      name   = label_var
+    ),
+
+    "viridis"  = ggplot2::scale_color_viridis_c(
+      option    = "viridis",
+      direction = 1,
+      labels    = lbl,
+      name      = label_var
+    ),
+
+    "oms"      = ggplot2::scale_color_gradientn(
+      colors = .OMS_MALARIA_COLORS_GG,
+      labels = lbl,
+      name   = label_var
+    ),
+
+    # fallback = standard
+    ggplot2::scale_color_gradientn(
+      colors = c("#2ecc71", "#f39c12", "#c0392b"),
+      labels = lbl,
+      name   = label_var
+    )
+  )
 }

@@ -39,7 +39,25 @@ mod_carte_interactive_ui <- function(id) {
             ),
             selected = "circles"
           ),
-          
+
+          shinyWidgets::pickerInput(
+            ns("palette_couleur"),
+            shiny::tagList(shiny::icon("palette"), " Palette de couleurs"),
+            choices = c(
+              "Standard \u2014 Vert\u2013Jaune\u2013Rouge" = "standard",
+              "Viridis \u2014 anti-daltonisme (WCAG)"     = "viridis",
+              "OMS \u2014 Stratification risque paludisme" = "oms"
+            ),
+            selected = "standard",
+            choicesOpt = list(
+              subtext = c(
+                "Classique \u00e9pid\u00e9mio : faible = vert, \u00e9lev\u00e9 = rouge",
+                "Perceptuellement uniforme, lisible en N&B et pour daltoniens",
+                "D\u2019apr\u00e8s la stratification risque OMS Afrique"
+              )
+            )
+          ),
+
           shiny::hr(),
           
           shinyWidgets::materialSwitch(
@@ -153,10 +171,14 @@ mod_carte_interactive_server <- function(id, df, con) {
     })
     
     # Mise à jour de la carte
-    shiny::observeEvent(list(df_districts(), input$var_carte, input$type_carte, input$btn_refresh), {
+    shiny::observeEvent(
+      list(df_districts(), input$var_carte, input$type_carte,
+           input$palette_couleur, input$btn_refresh), {
+
       d <- df_districts()
-      var  <- input$var_carte  %||% "tpr"
-      type <- input$type_carte %||% "circles"
+      var     <- input$var_carte       %||% "tpr"
+      type    <- input$type_carte      %||% "circles"
+      palette <- input$palette_couleur %||% "standard"
 
       shiny::req(nrow(d) > 0, length(var) == 1, var %in% names(d))
 
@@ -168,23 +190,9 @@ mod_carte_interactive_server <- function(id, df, con) {
         )
       shiny::req(nrow(d) > 0)
 
-      # Palette de couleurs
+      # ── Palette de couleurs (3 choix) ────────────────────────────────────
       valeurs <- d[[var]]
-
-      if (var == "tpr") {
-        pal <- leaflet::colorNumeric(
-          palette = c("#27ae60", "#f1c40f", "#e74c3c"),
-          domain  = c(0, 1)
-        )
-      } else {
-        # colorQuantile nécessite au moins 2 valeurs distinctes
-        n_distinct <- length(unique(valeurs))
-        if (n_distinct >= 5) {
-          pal <- leaflet::colorQuantile("YlOrRd", domain = valeurs, n = 5)
-        } else {
-          pal <- leaflet::colorNumeric("YlOrRd", domain = valeurs)
-        }
-      }
+      pal     <- .palette_carte(palette, var, valeurs)
 
       # Plage sécurisée pour rescale (évite from = c(x, x) ou c(Inf, -Inf))
       val_min  <- min(valeurs, na.rm = TRUE)
@@ -220,9 +228,11 @@ mod_carte_interactive_server <- function(id, df, con) {
       popup_vec  <- vapply(seq_len(nrow(d)), function(i) popup_html(d[i, ]), character(1))
       label_vec  <- if (isTRUE(input$show_labels)) d$district_nom else NULL
 
-      # Nettoyer les couches précédentes
+      # Nettoyer les couches précédentes (y compris la légende)
       proxy <- leaflet::leafletProxy("carte")
-      proxy |> leaflet::clearMarkers()
+      proxy |>
+        leaflet::clearMarkers()        |>
+        leaflet::clearControls()       # supprime la légende précédente
       tryCatch(proxy |> leaflet.extras::clearHeatmap(),  error = function(e) NULL)
       tryCatch(proxy |> leaflet::clearMarkerClusters(),  error = function(e) NULL)
       map <- proxy
@@ -323,6 +333,7 @@ mod_carte_interactive_server <- function(id, df, con) {
     
     # Export de la carte (HTML)
     output$dl_carte <- shiny::downloadHandler(
+
       filename = function() glue::glue("carte_malaria_{Sys.Date()}.html"),
       content = function(file) {
         # Sauvegarder la carte en HTML
@@ -331,4 +342,59 @@ mod_carte_interactive_server <- function(id, df, con) {
       }
     )
   })
+}
+
+
+# =============================================================================
+# .palette_carte()
+# Retourne une fonction de palette leaflet selon le choix utilisateur,
+# la variable cartographiée et les valeurs observées.
+#
+# Trois palettes disponibles :
+#   "standard" — Vert > Jaune > Rouge (classique épidémio)
+#   "viridis"  — Viridis (anti-daltonisme, perceptuellement uniforme, WCAG AA)
+#   "oms"      — Stratification risque OMS Afrique paludisme
+#                  Vert pâle (faible) → Vert → Ambre → Orange → Rouge bordeaux
+# =============================================================================
+
+# Couleurs de référence OMS (World Malaria Report — stratification risque)
+.OMS_MALARIA_COLORS <- c(
+  "#D9EAD3",   # Très faible transmission
+  "#76AC4D",   # Faible
+  "#FFBF00",   # Modérée
+  "#FF7F00",   # Élevée
+  "#C0392B"    # Très élevée
+)
+
+#' Construire la palette leaflet
+#' @param type "standard" | "viridis" | "oms"
+#' @param var Nom de la variable (pour gérer le TPR en cas particulier)
+#' @param valeurs Vecteur de valeurs observées (pour colorQuantile)
+#' @return Fonction de palette leaflet (colorNumeric ou colorQuantile)
+.palette_carte <- function(type, var, valeurs) {
+
+  # Couleurs brutes selon le type
+  couleurs <- switch(type,
+    "standard" = if (var == "tpr") {
+                   c("#27ae60", "#f1c40f", "#e74c3c")   # inchangé
+                 } else {
+                   "YlOrRd"                             # inchangé
+                 },
+    "viridis"  = "viridis",                             # viridis (scales >= 1.3)
+    "oms"      = .OMS_MALARIA_COLORS,
+    # fallback
+    "YlOrRd"
+  )
+
+  if (var == "tpr") {
+    # TPR est toujours dans [0, 1] — colorNumeric sur domaine fixe
+    leaflet::colorNumeric(palette = couleurs, domain = c(0, 1))
+  } else {
+    n_d <- length(unique(valeurs[!is.na(valeurs)]))
+    if (n_d >= 5) {
+      leaflet::colorQuantile(couleurs, domain = valeurs, n = 5)
+    } else {
+      leaflet::colorNumeric(couleurs, domain = valeurs)
+    }
+  }
 }
