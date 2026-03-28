@@ -11,6 +11,11 @@
 #' @export
 run_app <- function(...) {
 
+  # -- Plan async : workers séparés pour les calculs ML non-bloquants ----------
+  # workers = 2 : un pour les prédictions, un de secours (ajuster selon RAM)
+  future::plan(future::multisession, workers = 2)
+  logger::log_info("Plan async : multisession ({future::nbrOfWorkers()} workers)")
+
   # -- Nettoyer tout verrou DuckDB résiduel d'une session précédente ----------
   db_path <- tryCatch(get_db_path(), error = function(e) NULL)
   if (!is.null(db_path)) {
