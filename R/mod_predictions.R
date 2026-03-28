@@ -109,14 +109,15 @@ mod_predictions_server <- function(id, df) {
     # ── État réactif ──────────────────────────────────────────────────────────
     rv <- shiny::reactiveValues(
       model       = NULL,
-      metrics     = NULL,
+      metrics     = NULL,    # liste (rmse, mae, r2) pour les value boxes
+      metrics_df  = NULL,    # data.frame complet — toutes les métriques
       importance  = NULL,
       preds_test  = NULL,
       preds_futur = NULL,
       cible       = NULL,
       n_obs       = NULL,
       trained     = FALSE,
-      training    = FALSE,   # TRUE pendant le calcul async
+      training    = FALSE,
       error_msg   = NULL
     )
 
@@ -208,6 +209,24 @@ mod_predictions_server <- function(id, df) {
               title = shiny::tagList(shiny::icon("forward"), " Prévisions futures"),
               status = "success", solidHeader = TRUE, width = 12,
               plotly::plotlyOutput(ns("plot_futur"), height = "280px")
+            )
+          )
+        ),
+        # ── Tableau complet des métriques ──────────────────────────────────
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::bs4Card(
+              title       = shiny::tagList(
+                shiny::icon("table-list"), " Toutes les métriques ML"
+              ),
+              status      = "secondary", solidHeader = FALSE,
+              width       = 12, collapsible = TRUE, collapsed = FALSE,
+              shiny::p(
+                class = "text-muted small",
+                shiny::icon("info-circle"),
+                " Les métriques sont calculées sur l'ensemble de test (données non vues pendant l'entraînement)."
+              ),
+              DT::DTOutput(ns("metrics_table"), height = "auto")
             )
           )
         )
@@ -343,31 +362,37 @@ mod_predictions_server <- function(id, df) {
           importance  <- setNames(imp_mat$Gain, imp_mat$Feature)
         }
 
-        # ── Métriques ───────────────────────────────────────────────────────
-        residus <- y_test - preds_test
-        rmse    <- sqrt(mean(residus^2))
-        mae     <- mean(abs(residus))
-        ss_res  <- sum(residus^2)
-        ss_tot  <- sum((y_test - mean(y_test))^2)
-        r2      <- if (ss_tot > 0) 1 - ss_res / ss_tot else NA_real_
+        # ── Métriques complètes (toutes les métriques ML standard) ─────────
+        metrics_df <- calculer_metriques(
+          y_actual = y_test,
+          y_pred   = preds_test,
+          y_train  = y_train,
+          freq     = 1L,              # séries agrégées → naïve = marche aléatoire
+          n_params = length(features) # approximation pour R² ajusté
+        )
+
+        # Extraire les 3 métriques clés pour les value boxes
+        .v <- function(nom) metrics_df$valeur[metrics_df$metrique == nom]
+        metrics_summary <- list(
+          rmse = .v("RMSE"),
+          mae  = .v("MAE"),
+          r2   = .v("R²")
+        )
 
         # ── Retourner les résultats comme une liste R ordinaire ─────────────
         list(
-          model = model,
-          metrics = list(
-            rmse = rmse,
-            mae  = mae,
-            r2   = max(0, r2, na.rm = TRUE)
-          ),
-          importance  = importance,
-          preds_test  = data.frame(
+          model         = model,
+          metrics       = metrics_summary,
+          metrics_df    = metrics_df,
+          importance    = importance,
+          preds_test    = data.frame(
             date   = d_model$date[idx_te],
             reel   = y_test,
             predit = preds_test
           ),
-          preds_futur = preds_futur,
-          cible       = cible,
-          n_obs       = nrow(d_model)
+          preds_futur   = preds_futur,
+          cible         = cible,
+          n_obs         = nrow(d_model)
         )
 
       }, seed = TRUE) |>   # seed = TRUE : reproductibilité RNG dans les workers
@@ -377,6 +402,7 @@ mod_predictions_server <- function(id, df) {
         onFulfilled = function(result) {
           rv$model       <- result$model
           rv$metrics     <- result$metrics
+          rv$metrics_df  <- result$metrics_df
           rv$importance  <- result$importance
           rv$preds_test  <- result$preds_test
           rv$preds_futur <- result$preds_futur
@@ -386,9 +412,13 @@ mod_predictions_server <- function(id, df) {
           rv$training    <- FALSE
           w_predit$hide(); w_futur$hide(); w_imp$hide()
           shinyjs::enable("btn_train")
-          notify_ok(
-            glue::glue("Modèle {toupper(result$cible)} entraîné sur {result$n_obs} obs. — R²={round(result$metrics$r2*100,1)}%")
-          )
+          mape_val <- result$metrics_df$valeur[result$metrics_df$metrique == "MAPE"]
+          notify_ok(glue::glue(
+            "Modèle {toupper(result$cible)} — {result$n_obs} obs. | ",
+            "RMSE={round(result$metrics$rmse,2)} | ",
+            "R²={round(result$metrics$r2*100,1)}% | ",
+            "MAPE={round(mape_val,1)}%"
+          ))
         },
 
         # ── 6. En cas d'erreur dans le worker ──────────────────────────────
@@ -401,6 +431,50 @@ mod_predictions_server <- function(id, df) {
           notify_error(paste("Entraînement échoué :", conditionMessage(e)))
         }
       )
+    })
+
+    # ── Tableau de toutes les métriques ML ───────────────────────────────────
+    output$metrics_table <- DT::renderDT({
+      shiny::req(rv$trained, !is.null(rv$metrics_df))
+      df <- rv$metrics_df[!is.na(rv$metrics_df$valeur), ]
+
+      DT::datatable(
+        df[, c("categorie", "metrique", "valeur", "sens")],
+        colnames  = c("Catégorie", "Métrique", "Valeur", "Sens"),
+        rownames  = FALSE,
+        options   = list(
+          dom        = "t",
+          pageLength = nrow(df),
+          ordering   = FALSE,
+          columnDefs = list(
+            list(className = "dt-center", targets = 2),
+            list(width = "35%", targets = 0),
+            list(width = "20%", targets = 1),
+            list(width = "15%", targets = 2),
+            list(width = "30%", targets = 3)
+          )
+        )
+      ) |>
+        DT::formatRound("valeur", digits = 4) |>
+        # R² : vert si > 0.7, jaune si 0.4-0.7, rouge si < 0.4
+        DT::formatStyle(
+          "valeur",
+          "metrique",
+          backgroundColor = DT::styleEqual(
+            c("R²", "R² ajusté", "Pearson r", "DA (%)"),
+            c("inherit", "inherit", "inherit", "inherit")
+          )
+        ) |>
+        # Couleur de fond par catégorie
+        DT::formatStyle(
+          "categorie",
+          backgroundColor = DT::styleEqual(
+            c("Erreur absolue", "Erreur relative (%)",
+              "Qualité d'ajustement", "Direction",
+              "Couverture intervalles (%)"),
+            c("#fef9e7", "#fdf2f8", "#eafaf1", "#ebf5fb", "#fdfefe")
+          )
+        )
     })
 
     # ── Graphique Réel vs Prédit ───────────────────────────────────────────────

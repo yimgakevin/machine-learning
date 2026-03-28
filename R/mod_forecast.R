@@ -101,11 +101,16 @@ prevoir_ensemble <- function(ts_data, h = 12) {
   )
 }
 
-#' Backtesting k-fold temporel
+#' Backtesting k-fold temporel — métriques complètes
+#'
+#' Retourne toutes les métriques ML standard + couverture IC par fold.
+#' Fonction pure, compatible workers future.
 backtester <- function(ts_data, methode = "arima", n_folds = 4L, h = 4L) {
   if (!requireNamespace("forecast", quietly = TRUE))
     stop("Package 'forecast' requis pour le backtesting.")
-  n <- length(ts_data)
+
+  n    <- length(ts_data)
+  freq <- stats::frequency(ts_data)
   if (n < h * 2 + n_folds) return(NULL)
 
   fn_pred <- switch(methode,
@@ -121,19 +126,52 @@ backtester <- function(ts_data, methode = "arima", n_folds = 4L, h = 4L) {
     train_end <- test_end - h
     if (train_end < 10) return(NULL)
 
-    train <- stats::ts(ts_data[seq_len(train_end)],
-                       frequency = stats::frequency(ts_data))
-    obs   <- ts_data[seq(train_end + 1, min(test_end, n))]
+    train <- stats::ts(ts_data[seq_len(train_end)], frequency = freq)
+    obs   <- as.numeric(ts_data[seq(train_end + 1, min(test_end, n))])
     pred  <- tryCatch(fn_pred(train, length(obs)), error = function(e) NULL)
     if (is.null(pred)) return(NULL)
 
-    mae  <- mean(abs(pred$mean - obs), na.rm = TRUE)
-    rmse <- sqrt(mean((pred$mean - obs)^2, na.rm = TRUE))
-    mape <- mean(abs((pred$mean - obs) / pmax(obs, 1)) * 100, na.rm = TRUE)
-    list(fold = k, MAE = round(mae, 1), RMSE = round(rmse, 1),
-         MAPE = round(mape, 1))
+    m <- calculer_metriques(
+      y_actual = obs,
+      y_pred   = pred$mean,
+      y_train  = as.numeric(train),
+      freq     = freq,
+      lower80  = pred$lower80,
+      upper80  = pred$upper80,
+      lower95  = pred$lower95,
+      upper95  = pred$upper95
+    )
+
+    # Pivote en une seule ligne (un fold = une ligne)
+    vals <- setNames(m$valeur, m$metrique)
+    data.frame(
+      Fold        = as.character(k),
+      ME          = round(vals["ME"],       2),
+      MAE         = round(vals["MAE"],      2),
+      MdAE        = round(vals["MdAE"],     2),
+      RMSE        = round(vals["RMSE"],     2),
+      MAPE        = round(vals["MAPE"],     1),
+      SMAPE       = round(vals["SMAPE"],    1),
+      MPE         = round(vals["MPE"],      2),
+      MASE        = round(vals["MASE"],     3),
+      DA          = round(vals["DA (%)"],   1),
+      Cov80       = round(vals["Couverture IC 80%"], 1),
+      Cov95       = round(vals["Couverture IC 95%"], 1),
+      stringsAsFactors = FALSE
+    )
   })
-  dplyr::bind_rows(Filter(Negate(is.null), resultats))
+
+  bt <- dplyr::bind_rows(Filter(Negate(is.null), resultats))
+  if (nrow(bt) == 0) return(NULL)
+
+  # Ajouter une ligne "Moyenne" en bas
+  moyennes <- data.frame(
+    Fold  = "Moy.",
+    t(round(colMeans(bt[, -1], na.rm = TRUE), 2)),
+    stringsAsFactors = FALSE
+  )
+  names(moyennes) <- names(bt)
+  rbind(bt, moyennes)
 }
 
 
@@ -589,7 +627,7 @@ mod_forecast_server <- function(id, df, rv_global) {
         )
     })
 
-    # ── Tableau backtesting ───────────────────────────────────────────────────
+    # ── Tableau backtesting — toutes métriques ────────────────────────────────
     output$backtest_table <- DT::renderDT({
       bt <- rv$backtest_result
       if (is.null(bt) || nrow(bt) == 0) {
@@ -597,15 +635,58 @@ mod_forecast_server <- function(id, df, rv_global) {
           Message = "Backtesting non disponible (données insuffisantes)"
         )))
       }
+
+      n_data_rows <- nrow(bt) - 1L   # dernière ligne = moyenne
+
       DT::datatable(
         bt,
-        options  = list(dom = "t", pageLength = 5),
-        rownames = FALSE
+        rownames = FALSE,
+        options  = list(
+          dom        = "t",
+          pageLength = nrow(bt),
+          ordering   = FALSE,
+          columnDefs = list(
+            list(className = "dt-center", targets = "_all"),
+            # Ligne "Moy." en gras via rowCallback
+            list(targets = 0, width = "40px")
+          ),
+          rowCallback = DT::JS(
+            sprintf(
+              "function(row, data, index) {
+                if (index === %d) {
+                  $(row).css({'font-weight':'bold','background-color':'#f0f4f8'});
+                }
+              }", n_data_rows
+            )
+          )
+        )
       ) |>
-        DT::formatRound(c("MAE", "RMSE", "MAPE"), 1) |>
+        # Erreurs absolues
+        DT::formatRound(c("ME", "MAE", "MdAE", "RMSE"), 2) |>
+        # Erreurs relatives
+        DT::formatRound(c("MAPE", "SMAPE", "MPE"), 1) |>
+        # MASE, DA, couvertures
+        DT::formatRound(c("MASE", "DA", "Cov80", "Cov95"), 1) |>
+        # MAPE : vert < 10%, jaune 10-20%, rouge > 20%
         DT::formatStyle("MAPE",
           backgroundColor = DT::styleInterval(
-            c(10, 20), c("#d4edda", "#fff3cd", "#f8d7da")))
+            c(10, 20), c("#d4edda", "#fff3cd", "#f8d7da"))) |>
+        # MASE : vert < 1 (bat la naïve), rouge >= 1
+        DT::formatStyle("MASE",
+          backgroundColor = DT::styleInterval(
+            c(1), c("#d4edda", "#f8d7da"))) |>
+        # DA : vert > 60%, jaune 50-60%, rouge < 50%
+        DT::formatStyle("DA",
+          backgroundColor = DT::styleInterval(
+            c(50, 60), c("#f8d7da", "#fff3cd", "#d4edda"))) |>
+        # Couverture 80% : idéal = 80%, tolérance ±10%
+        DT::formatStyle("Cov80",
+          backgroundColor = DT::styleInterval(
+            c(70, 90), c("#fff3cd", "#d4edda", "#fff3cd"))) |>
+        # Couverture 95% : idéal = 95%, tolérance ±5%
+        DT::formatStyle("Cov95",
+          backgroundColor = DT::styleInterval(
+            c(90, 100), c("#fff3cd", "#d4edda", "#fff3cd")))
     })
 
     # ── Tableau CSV ───────────────────────────────────────────────────────────
