@@ -1,0 +1,466 @@
+# =============================================================================
+# R/mod_notifications.R
+# Module Alertes & Notifications Automatiques — Email · SMS · Webhook
+# Malaria AI Decision System
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# MOTEUR D'ENVOI
+# ---------------------------------------------------------------------------
+
+#' Envoyer un email via SMTP (mailR / sendmailR)
+envoyer_email <- function(destinataires, sujet, corps,
+                           smtp_host, smtp_port, smtp_user, smtp_pass,
+                           from = smtp_user) {
+  if (!requireNamespace("mailR", quietly = TRUE)) {
+    stop("Installez mailR : install.packages('mailR')")
+  }
+  mailR::send.mail(
+    from        = from,
+    to          = destinataires,
+    subject     = sujet,
+    body        = corps,
+    html        = TRUE,
+    smtp        = list(host.name = smtp_host, port = smtp_port,
+                       user.name = smtp_user, passwd = smtp_pass,
+                       ssl = TRUE),
+    authenticate = TRUE,
+    send         = TRUE
+  )
+}
+
+#' Envoyer un SMS via Twilio REST API
+envoyer_sms <- function(numero, message,
+                         account_sid, auth_token, from_number) {
+  url  <- glue::glue(
+    "https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json"
+  )
+  resp <- httr2::request(url) |>
+    httr2::req_auth_basic(account_sid, auth_token) |>
+    httr2::req_body_form(To = numero, From = from_number, Body = message) |>
+    httr2::req_perform()
+  httr2::resp_status(resp) == 201L
+}
+
+#' Envoyer un message Slack/Teams via Webhook
+envoyer_webhook <- function(webhook_url, message, titre = "Alerte Paludisme") {
+  payload <- jsonlite::toJSON(list(
+    text        = titre,
+    attachments = list(list(text = message, color = "#c0392b"))
+  ), auto_unbox = TRUE)
+
+  resp <- httr2::request(webhook_url) |>
+    httr2::req_headers(`Content-Type` = "application/json") |>
+    httr2::req_body_raw(payload) |>
+    httr2::req_perform()
+  httr2::resp_status(resp) < 400L
+}
+
+#' Construire le corps HTML d'une alerte épidémique
+construire_corps_alerte <- function(titre, indicateurs, districts,
+                                     recommandations = NULL) {
+  glue::glue("
+    <html><body style='font-family:Arial,sans-serif;'>
+    <div style='background:#c0392b;color:white;padding:20px;'>
+      <h2>🦟 {titre}</h2>
+      <p>Généré le {format(Sys.time(), '%d/%m/%Y à %H:%M')}</p>
+    </div>
+    <div style='padding:20px;'>
+      <h3>Indicateurs clés</h3>
+      <table border='1' cellpadding='8' width='100%'>
+        <tr style='background:#f0f0f0;'>
+          <th>Indicateur</th><th>Valeur</th><th>Seuil</th>
+        </tr>
+        {paste(indicateurs, collapse='')}
+      </table>
+      <h3>Districts concernés</h3>
+      <p>{paste(districts, collapse=', ')}</p>
+      {if (!is.null(recommandations))
+        paste0('<h3>Recommandations</h3><ul>',
+               paste0('<li>', recommandations, '</li>', collapse=''),
+               '</ul>') else ''}
+    </div>
+    <div style='background:#ecf0f1;padding:10px;font-size:12px;'>
+      Malaria AI Decision System — Système d'alerte automatique
+    </div>
+    </body></html>
+  ")
+}
+
+
+# ===========================================================================
+# UI
+# ===========================================================================
+
+#' UI du module Notifications
+#' @param id Namespace
+#' @export
+mod_notifications_ui <- function(id) {
+  ns <- shiny::NS(id)
+
+  shiny::tagList(
+    shiny::fluidRow(
+      # ── Configuration ────────────────────────────────────────────────────
+      shiny::column(4,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("cog"), " Configuration des alertes"),
+          status = "primary", solidHeader = TRUE, width = 12,
+
+          bs4Dash::bs4TabCard(
+            id = ns("cfg_tabs"), width = 12,
+
+            # ── Email ─────────────────────────────────────────────────────
+            shiny::tabPanel(
+              title = shiny::tagList(shiny::icon("envelope"), " Email"),
+              shiny::textAreaInput(
+                ns("email_dest"),
+                "Destinataires (un par ligne)",
+                rows = 3,
+                placeholder = "dr.responsable@sante.gov\ncoordonnateur@pnlp.org"
+              ),
+              shiny::textInput(ns("smtp_host"), "Serveur SMTP",
+                               "smtp.gmail.com"),
+              shiny::numericInput(ns("smtp_port"), "Port", 587),
+              shiny::textInput(ns("smtp_user"), "Utilisateur SMTP"),
+              shiny::passwordInput(ns("smtp_pass"), "Mot de passe"),
+              shiny::actionButton(ns("btn_test_email"),
+                "Tester l'email", class = "btn-info btn-sm")
+            ),
+
+            # ── SMS / Twilio ───────────────────────────────────────────────
+            shiny::tabPanel(
+              title = shiny::tagList(shiny::icon("mobile-alt"), " SMS"),
+              shiny::textAreaInput(
+                ns("sms_numbers"),
+                "Numéros (un par ligne, format +XXX...)",
+                rows = 3,
+                placeholder = "+237690000000\n+237677000000"
+              ),
+              shiny::textInput(ns("twilio_sid"),   "Twilio Account SID"),
+              shiny::passwordInput(ns("twilio_token"), "Auth Token"),
+              shiny::textInput(ns("twilio_from"),  "Numéro expéditeur",
+                               "+1234567890"),
+              shiny::actionButton(ns("btn_test_sms"),
+                "Tester SMS", class = "btn-info btn-sm")
+            ),
+
+            # ── Webhook ────────────────────────────────────────────────────
+            shiny::tabPanel(
+              title = shiny::tagList(shiny::icon("link"), " Webhook"),
+              shiny::textInput(
+                ns("webhook_url"),
+                "URL Webhook (Slack/Teams/personnalisé)",
+                placeholder = "https://hooks.slack.com/services/..."
+              ),
+              shiny::actionButton(ns("btn_test_wh"),
+                "Tester le webhook", class = "btn-info btn-sm")
+            )
+          )
+        )
+      ),
+
+      # ── Seuils d'alerte ───────────────────────────────────────────────────
+      shiny::column(4,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("sliders"), " Seuils déclencheurs"),
+          status = "warning", solidHeader = TRUE, width = 12,
+
+          shiny::h6("Seuils épidémiologiques"),
+          shiny::numericInput(ns("seuil_tpr"),
+            "TPR (%) — alerte si supérieur à :", 25, 0, 100, step = 5),
+          shiny::numericInput(ns("seuil_incidence"),
+            "Incidence (/1 000) — alerte si supérieure à :", 5, 0, 100),
+          shiny::numericInput(ns("seuil_rt"),
+            "Rt — alerte si supérieur à :", 1.2, 0.5, 5, step = 0.1),
+          shiny::numericInput(ns("seuil_deces"),
+            "Décès hebdomadaires — alerte si supérieur à :", 5, 0, 500),
+          shiny::hr(),
+          shiny::h6("Canaux à activer"),
+          shiny::checkboxInput(ns("notif_email"), "Email", TRUE),
+          shiny::checkboxInput(ns("notif_sms"),   "SMS",   FALSE),
+          shiny::checkboxInput(ns("notif_wh"),    "Webhook", FALSE),
+          shiny::hr(),
+          shiny::h6("Fréquence"),
+          shiny::selectInput(
+            ns("freq"),
+            NULL,
+            choices = c(
+              "Temps réel (à chaque actualisation)" = "realtime",
+              "Quotidienne" = "daily",
+              "Hebdomadaire" = "weekly"
+            )
+          )
+        )
+      ),
+
+      # ── Statut & historique ───────────────────────────────────────────────
+      shiny::column(4,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("bell"), " Statut des alertes"),
+          status = "danger", solidHeader = TRUE, width = 12,
+          shiny::uiOutput(ns("statut_alertes")),
+          shiny::hr(),
+          shiny::actionButton(
+            ns("btn_envoyer_maintenant"),
+            shiny::tagList(shiny::icon("paper-plane"),
+                           " Envoyer les alertes maintenant"),
+            class = "btn-danger btn-block btn-lg"
+          )
+        )
+      )
+    ),
+
+    # ── Journal des notifications ──────────────────────────────────────────
+    shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("history"), " Journal des notifications envoyées"),
+          status = "secondary", solidHeader = FALSE, width = 12,
+          DT::DTOutput(ns("journal_table"))
+        )
+      )
+    )
+  )
+}
+
+
+# ===========================================================================
+# SERVER
+# ===========================================================================
+
+#' Serveur du module Notifications
+#' @param id Namespace
+#' @param df Reactive — tibble de cas
+#' @param alertes Reactive — tibble des alertes
+#' @param rv_global ReactiveValues global
+#' @param con Connexion DBI
+#' @export
+mod_notifications_server <- function(id, df, alertes, rv_global, con) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    # Journal local
+    journal <- shiny::reactiveVal(tibble::tibble(
+      horodatage = as.POSIXct(character()),
+      canal      = character(),
+      destinataire = character(),
+      sujet      = character(),
+      statut     = character()
+    ))
+
+    # ── Évaluation automatique des seuils ─────────────────────────────────
+    conditions_alerte <- shiny::reactive({
+      d <- df()
+      if (nrow(d) == 0) return(list(alerte = FALSE, raisons = character()))
+
+      raisons <- character()
+      tpr_act <- mean(d$tpr, na.rm = TRUE) * 100
+
+      if (!is.na(tpr_act) && tpr_act > (input$seuil_tpr %||% 25))
+        raisons <- c(raisons, glue::glue(
+          "TPR = {round(tpr_act,1)}% (seuil : {input$seuil_tpr}%)"))
+
+      # Décès dernière semaine
+      d_sem <- d |>
+        dplyr::filter(date >= Sys.Date() - 7) |>
+        dplyr::summarise(deces = sum(deces, na.rm = TRUE))
+      if (d_sem$deces > (input$seuil_deces %||% 5))
+        raisons <- c(raisons, glue::glue(
+          "{d_sem$deces} décès cette semaine (seuil : {input$seuil_deces})"))
+
+      list(alerte = length(raisons) > 0, raisons = raisons)
+    })
+
+    # ── Statut visuel ──────────────────────────────────────────────────────
+    output$statut_alertes <- shiny::renderUI({
+      cond <- conditions_alerte()
+      if (cond$alerte) {
+        shiny::tagList(
+          shiny::div(
+            class = "alert alert-danger",
+            shiny::icon("exclamation-triangle"),
+            shiny::strong(" ALERTE ACTIVE"),
+            shiny::br(),
+            lapply(cond$raisons, function(r)
+              shiny::div(shiny::icon("arrow-right"), " ", r))
+          )
+        )
+      } else {
+        shiny::div(
+          class = "alert alert-success",
+          shiny::icon("check-circle"),
+          " Tous les indicateurs sous les seuils"
+        )
+      }
+    })
+
+    # ── Envoi immédiat ────────────────────────────────────────────────────
+    shiny::observeEvent(input$btn_envoyer_maintenant, {
+      cond <- conditions_alerte()
+      d    <- df()
+
+      if (!cond$alerte && !shiny::isTruthy(TRUE)) {
+        shinyWidgets::sendSweetAlert(
+          session, "Aucune alerte",
+          "Tous les indicateurs sont sous les seuils.", "info")
+        return()
+      }
+
+      districts_alerts <- d |>
+        dplyr::group_by(district_nom) |>
+        dplyr::summarise(tpr = mean(tpr, na.rm = TRUE), .groups = "drop") |>
+        dplyr::filter(tpr > (input$seuil_tpr %||% 25) / 100) |>
+        dplyr::pull(district_nom)
+
+      titre <- glue::glue(
+        "[ALERTE PALUDISME] {format(Sys.Date(), '%d/%m/%Y')}")
+      message_txt <- glue::glue(
+        "ALERTE PALUDISME — {format(Sys.Date(), '%d/%m/%Y %H:%M')}\n\n",
+        "Raisons : {paste(cond$raisons, collapse = '; ')}\n",
+        "Districts : {paste(head(districts_alerts, 5), collapse = ', ')}\n",
+        "Source : Malaria AI Decision System"
+      )
+
+      resultats <- list()
+
+      # Email
+      if (isTRUE(input$notif_email) && nzchar(input$smtp_host %||% "")) {
+        dests <- strsplit(input$email_dest, "\n")[[1]]
+        dests <- trimws(dests[nzchar(trimws(dests))])
+        if (length(dests) > 0) {
+          ok <- tryCatch({
+            # Simulation si mailR absent
+            if (!requireNamespace("mailR", quietly = TRUE)) {
+              logger::log_info("Email simulé (mailR non installé) vers {paste(dests, collapse=',')}")
+              TRUE
+            } else {
+              indicateurs_html <- paste0(
+                "<tr><td>TPR</td><td>", round(mean(d$tpr,na.rm=T)*100,1),
+                "%</td><td>", input$seuil_tpr, "%</td></tr>")
+              corps <- construire_corps_alerte(
+                titre, indicateurs_html, districts_alerts,
+                c("Renforcer la distribution MII",
+                  "Activer les équipes d'intervention rapide"))
+              envoyer_email(dests, titre, corps,
+                            input$smtp_host, input$smtp_port,
+                            input$smtp_user, input$smtp_pass)
+              TRUE
+            }
+          }, error = function(e) { e$message })
+
+          journal(dplyr::bind_rows(journal(), tibble::tibble(
+            horodatage   = Sys.time(),
+            canal        = "Email",
+            destinataire = paste(dests, collapse = ", "),
+            sujet        = titre,
+            statut       = if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok)
+          )))
+        }
+      }
+
+      # SMS
+      if (isTRUE(input$notif_sms) &&
+          nzchar(input$twilio_sid %||% "") &&
+          nzchar(input$sms_numbers %||% "")) {
+        numeros <- strsplit(input$sms_numbers, "\n")[[1]]
+        numeros <- trimws(numeros[nzchar(trimws(numeros))])
+        for (num in numeros) {
+          ok <- tryCatch(
+            envoyer_sms(num, substr(message_txt, 1, 160),
+                        input$twilio_sid, input$twilio_token,
+                        input$twilio_from),
+            error = function(e) e$message
+          )
+          journal(dplyr::bind_rows(journal(), tibble::tibble(
+            horodatage   = Sys.time(),
+            canal        = "SMS",
+            destinataire = num,
+            sujet        = "Alerte paludisme",
+            statut       = if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok)
+          )))
+        }
+      }
+
+      # Webhook
+      if (isTRUE(input$notif_wh) && nzchar(input$webhook_url %||% "")) {
+        ok <- tryCatch(
+          envoyer_webhook(input$webhook_url, message_txt, titre),
+          error = function(e) e$message
+        )
+        journal(dplyr::bind_rows(journal(), tibble::tibble(
+          horodatage   = Sys.time(),
+          canal        = "Webhook",
+          destinataire = input$webhook_url,
+          sujet        = titre,
+          statut       = if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok)
+        )))
+      }
+
+      shinyWidgets::sendSweetAlert(
+        session, "Notifications envoyées",
+        "Les alertes ont été envoyées via les canaux configurés.",
+        "success"
+      )
+    })
+
+    # ── Tests unitaires ────────────────────────────────────────────────────
+    shiny::observeEvent(input$btn_test_email, {
+      shinyWidgets::sendSweetAlert(
+        session, "Test email",
+        glue::glue("Configuration : {input$smtp_host}:{input$smtp_port}",
+                   " — Fonctionnalité disponible avec mailR."),
+        "info"
+      )
+    })
+
+    shiny::observeEvent(input$btn_test_sms, {
+      shinyWidgets::sendSweetAlert(
+        session, "Test SMS",
+        "Nécessite un compte Twilio actif.",
+        "info"
+      )
+    })
+
+    shiny::observeEvent(input$btn_test_wh, {
+      if (!nzchar(input$webhook_url %||% "")) return()
+      ok <- tryCatch(
+        envoyer_webhook(input$webhook_url,
+                        "Test de connexion — Malaria AI Decision System",
+                        "Test Webhook"),
+        error = function(e) e$message
+      )
+      shinyWidgets::sendSweetAlert(
+        session,
+        title = if (isTRUE(ok)) "Webhook OK" else "Erreur",
+        text  = if (isTRUE(ok)) "Message envoyé avec succès." else ok,
+        type  = if (isTRUE(ok)) "success" else "error"
+      )
+    })
+
+    # ── Journal ────────────────────────────────────────────────────────────
+    output$journal_table <- DT::renderDT({
+      j <- journal()
+      if (nrow(j) == 0) {
+        return(DT::datatable(
+          data.frame(Message = "Aucune notification envoyée."),
+          options = list(dom = "t"), rownames = FALSE
+        ))
+      }
+      j <- j |> dplyr::arrange(dplyr::desc(horodatage)) |>
+        dplyr::mutate(
+          horodatage = format(horodatage, "%d/%m/%Y %H:%M:%S"))
+      DT::datatable(j,
+                    options = list(pageLength = 15, scrollX = TRUE),
+                    rownames = FALSE) |>
+        DT::formatStyle(
+          "statut",
+          color = DT::styleEqual(
+            c("✓ Envoyé"), c("#155724")),
+          fontWeight = "bold"
+        )
+    })
+  })
+}

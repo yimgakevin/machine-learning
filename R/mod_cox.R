@@ -1,0 +1,247 @@
+# =============================================================================
+# R/mod_cox.R
+# Module Modèle de Cox (Régression à risques proportionnels)
+# Malaria AI Decision System
+# =============================================================================
+
+#' UI du module Cox
+#' @param id Namespace Shiny
+#' @export
+mod_cox_ui <- function(id) {
+  ns <- shiny::NS(id)
+  
+  shiny::tagList(
+    shiny::fluidRow(
+      shiny::column(3,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("sliders"), " Variables"),
+          status = "primary", solidHeader = TRUE, width = 12,
+          
+          shinyWidgets::pickerInput(
+            ns("var_covar"),
+            "Covariables",
+            choices = c(
+              "TPR" = "tpr",
+              "Incidence" = "incidence_pour_1000",
+              "Groupe d'âge" = "age_groupe",
+              "Sexe" = "sexe"
+            ),
+            multiple = TRUE,
+            selected = c("tpr", "age_groupe")
+          ),
+          
+          shiny::hr(),
+          
+          shinyWidgets::materialSwitch(
+            ns("include_strata"),
+            "Stratification",
+            value = FALSE,
+            status = "primary"
+          ),
+          
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == true", ns("include_strata")),
+            shinyWidgets::pickerInput(
+              ns("var_strata"),
+              "Variable de stratification",
+              choices = c("district_nom", "region_nom", "age_groupe")
+            )
+          ),
+          
+          shiny::hr(),
+          
+          shiny::actionButton(
+            ns("btn_ajuster"),
+            "Ajuster le modèle",
+            icon = shiny::icon("play"),
+            class = "btn-primary btn-block"
+          )
+        )
+      ),
+      
+      shiny::column(9,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("chart-bar"), " Hazard Ratios"),
+          status = "info", solidHeader = TRUE, width = 12,
+          plotly::plotlyOutput(ns("plot_hr"), height = "400px")
+        )
+      )
+    ),
+    
+    shiny::fluidRow(
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("table"), " Résultats du modèle"),
+          status = "success", solidHeader = TRUE, width = 12,
+          shiny::verbatimTextOutput(ns("resultats_cox"))
+        )
+      ),
+      
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("check-circle"), " Diagnostics"),
+          status = "warning", solidHeader = TRUE, width = 12,
+          shiny::verbatimTextOutput(ns("diagnostics_cox"))
+        )
+      )
+    )
+  )
+}
+
+#' Serveur du module Cox
+#' @param id Namespace
+#' @param df Reactive — tibble de cas
+#' @export
+mod_cox_server <- function(id, df) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    w <- make_waiter(ns("plot_hr"), "Ajustement du modèle de Cox…")
+
+    # Ajustement du modèle
+    cox_result <- shiny::eventReactive(input$btn_ajuster, {
+      w$show()
+      on.exit(w$hide(), add = TRUE)
+      d <- df()
+      if (is.null(d) || nrow(d) == 0) {
+        notify_warn("Aucune donnée disponible pour le modèle de Cox.")
+        return(NULL)
+      }
+
+      # ── Construction identique à mod_survie (unité = district) ────────────
+      df_cox <- d |>
+        dplyr::arrange(district_id, date) |>
+        dplyr::group_by(district_id) |>
+        dplyr::summarise(
+          district_nom         = dplyr::first(district_nom),
+          region_nom           = dplyr::first(region_nom),
+          sexe                 = dplyr::first(sexe),
+          age_groupe           = dplyr::first(age_groupe),
+          tpr                  = mean(tpr, na.rm = TRUE),
+          incidence_pour_1000  = mean(incidence_pour_1000, na.rm = TRUE),
+          date_debut           = min(date, na.rm = TRUE),
+          date_deces           = {
+            idx <- which(deces > 0)
+            if (length(idx) > 0) date[min(idx)] else as.Date(NA)
+          },
+          date_fin             = max(date, na.rm = TRUE),
+          .groups              = "drop"
+        ) |>
+        dplyr::mutate(
+          statut = as.integer(!is.na(date_deces)),
+          duree  = as.numeric(
+            dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
+          ) + 1L
+        ) |>
+        dplyr::filter(duree > 0) |>
+        tidyr::drop_na(tpr, incidence_pour_1000)
+
+      shiny::req(nrow(df_cox) >= 5)
+
+      # ── Construire la formule ─────────────────────────────────────────────
+      covar <- input$var_covar
+      shiny::req(length(covar) > 0)
+
+      # Garder uniquement les covariables disponibles dans df_cox
+      covar_ok <- covar[covar %in% names(df_cox)]
+      shiny::req(length(covar_ok) > 0)
+
+      formula_str <- paste("survival::Surv(duree, statut) ~",
+                           paste(covar_ok, collapse = " + "))
+      if (input$include_strata && !is.null(input$var_strata) &&
+          input$var_strata %in% names(df_cox)) {
+        formula_str <- paste(formula_str, "+ survival::strata(", input$var_strata, ")")
+      }
+
+      formula <- as.formula(formula_str)
+
+      # ── Ajuster avec filet de sécurité ────────────────────────────────────
+      tryCatch({
+        fit <- survival::coxph(formula, data = df_cox)
+        list(fit = fit, summary = summary(fit), data = df_cox)
+      }, error = function(e) {
+        shiny::showNotification(
+          paste("Erreur Cox :", e$message), type = "error", duration = 8
+        )
+        NULL
+      })
+    })
+    
+    # Plot des Hazard Ratios
+    output$plot_hr <- plotly::renderPlotly({
+      res <- cox_result()
+      shiny::req(!is.null(res))
+      s <- res$summary
+      
+      # Extraire les HR et IC
+      coefs <- s$coefficients
+      confint <- s$conf.int
+      
+      df_hr <- data.frame(
+        Variable = rownames(coefs),
+        HR = coefs[, "exp(coef)"],
+        IC_bas = confint[, "lower .95"],
+        IC_haut = confint[, "upper .95"],
+        p_value = coefs[, "Pr(>|z|)"]
+      )
+      
+      plotly::plot_ly(
+        df_hr,
+        x = ~HR,
+        y = ~reorder(Variable, HR),
+        error_x = list(
+          type = "data",
+          array = ~IC_haut - HR,
+          arrayminus = ~HR - IC_bas,
+          color = "#7f8c8d"
+        ),
+        marker = list(
+          color = ~ifelse(p_value < 0.05, "#c0392b", "#95a5a6"),
+          size = 10
+        ),
+        type = "scatter",
+        mode = "markers"
+      ) |> plotly::layout(
+        xaxis = list(
+          title = "Hazard Ratio",
+          type = "log",
+          range = c(log(0.1), log(10))
+        ),
+        yaxis = list(title = ""),
+        shapes = list(
+          list(
+            type = "line",
+            x0 = 1, x1 = 1,
+            y0 = 0, y1 = 1,
+            yref = "paper",
+            line = list(color = "#2c3e50", dash = "dash")
+          )
+        )
+      )
+    })
+    
+    # Résultats du modèle
+    output$resultats_cox <- shiny::renderPrint({
+      res <- cox_result()
+      shiny::req(!is.null(res))
+      print(res$summary)
+    })
+
+    # Diagnostics
+    output$diagnostics_cox <- shiny::renderPrint({
+      res <- cox_result()
+      shiny::req(!is.null(res))
+      fit <- res$fit
+      
+      cat("=== Test des risques proportionnels ===\n\n")
+      zph <- survival::cox.zph(fit)
+      print(zph)
+      
+      cat("\n=== AIC du modèle ===\n")
+      cat("AIC:", AIC(fit), "\n")
+      
+      cat("\n=== Concordance (C-index) ===\n")
+      cat("C-index:", fit$concordance["concordance"], "\n")
+    })
+  })
+}

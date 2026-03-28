@@ -1,0 +1,457 @@
+# =============================================================================
+# R/mod_rapports.R
+# Module Génération de Rapports — officer (Word) + rmarkdown (HTML)
+# Malaria AI Decision System
+# =============================================================================
+
+#' UI du module Rapports
+#' @param id Namespace Shiny
+#' @export
+mod_rapports_ui <- function(id) {
+  ns <- shiny::NS(id)
+
+  shiny::tagList(
+    shiny::fluidRow(
+
+      # ── Panneau de configuration ─────────────────────────────────────────
+      shiny::column(4,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("gears"), " Configuration"),
+          status = "primary", solidHeader = TRUE, width = 12,
+
+          shiny::textInput(ns("titre"),       "Titre du rapport",
+                           value = "Rapport de surveillance du paludisme"),
+          shiny::textInput(ns("institution"), "Institution",
+                           value = "Ministère de la Santé"),
+          shiny::textInput(ns("auteur"),      "Auteur",
+                           value = "Équipe surveillance épidémiologique"),
+          shiny::textAreaInput(ns("intro"),   "Introduction", rows = 3,
+            value = paste(
+              "Ce rapport présente l'analyse épidémiologique du paludisme",
+              "pour la période sélectionnée, conformément aux indicateurs OMS."
+            )
+          ),
+
+          shiny::hr(),
+          shiny::strong("Sections à inclure"),
+          shiny::checkboxGroupInput(
+            ns("sections"), NULL,
+            choices = c(
+              "Résumé exécutif"       = "resume",
+              "Indicateurs clés"      = "kpi",
+              "Tendances temporelles" = "tendances",
+              "Analyse par district"  = "districts",
+              "Alertes"               = "alertes",
+              "Recommandations OMS"   = "reco"
+            ),
+            selected = c("resume", "kpi", "tendances", "alertes", "reco")
+          ),
+
+          shiny::hr(),
+          shiny::radioButtons(
+            ns("format"), "Format",
+            choices = c("Word (.docx)" = "docx", "HTML"  = "html"),
+            selected = "docx", inline = TRUE
+          ),
+
+          shiny::hr(),
+          shiny::downloadButton(ns("btn_generer"),
+            shiny::tagList(shiny::icon("file-download"), " Générer le rapport"),
+            class = "btn-success btn-block"
+          ),
+          shiny::br(),
+          shiny::uiOutput(ns("statut"))
+        )
+      ),
+
+      # ── Aperçu ──────────────────────────────────────────────────────────
+      shiny::column(8,
+        bs4Dash::bs4Card(
+          title  = shiny::tagList(shiny::icon("eye"), " Aperçu en direct"),
+          status = "info", solidHeader = TRUE, width = 12,
+          height = "680px",
+          style  = "overflow-y:auto;",
+          shiny::uiOutput(ns("apercu"))
+        )
+      )
+    )
+  )
+}
+
+
+#' Serveur du module Rapports
+#' @param id Namespace
+#' @param df Reactive — tibble de cas
+#' @param alertes Reactive — tibble d'alertes
+#' @param date_debut Reactive — date début
+#' @param date_fin Reactive — date fin
+#' @export
+mod_rapports_server <- function(id, df, alertes, date_debut, date_fin) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    # ── KPIs calculés ───────────────────────────────────────────────────────
+    kpis <- shiny::reactive({
+      d <- df()
+      if (is.null(d) || nrow(d) == 0) return(NULL)
+      list(
+        cas      = sum(d$cas_confirmes,    na.rm = TRUE),
+        deces    = sum(d$deces,            na.rm = TRUE),
+        hosp     = sum(d$cas_hospitalises, na.rm = TRUE),
+        tpr      = round(mean(d$tpr,       na.rm = TRUE) * 100, 1),
+        cfr      = round(sum(d$deces, na.rm=TRUE) /
+                         pmax(sum(d$cas_confirmes, na.rm=TRUE), 1) * 100, 2),
+        districts = dplyr::n_distinct(d$district_id),
+        n_alertes = if (!is.null(alertes()) && nrow(alertes()) > 0)
+                      nrow(alertes()) else 0L
+      )
+    })
+
+    # ── Aperçu HTML ─────────────────────────────────────────────────────────
+    output$apercu <- shiny::renderUI({
+      d  <- df()
+      kp <- kpis()
+      al <- alertes()
+      dd <- tryCatch(date_debut(), error = function(e) Sys.Date() - 365)
+      df_  <- tryCatch(date_fin(),   error = function(e) Sys.Date())
+
+      shiny::tagList(
+        # En-tête
+        shiny::div(
+          style = "background:#2c3e50; color:#fff; padding:20px 24px 16px;
+                   border-radius:6px; margin-bottom:20px;",
+          shiny::h3(input$titre,       style = "margin:0; font-size:20px;"),
+          shiny::p(input$institution,  style = "margin:4px 0 0; opacity:.8; font-size:13px;"),
+          shiny::p(
+            paste("Période :", format(dd, "%d/%m/%Y"), "→", format(df_, "%d/%m/%Y"),
+                  "| Auteur :", input$auteur),
+            style = "margin:4px 0 0; opacity:.7; font-size:12px;"
+          )
+        ),
+
+        # KPIs
+        if ("kpi" %in% input$sections && !is.null(kp)) shiny::tagList(
+          shiny::h4(shiny::icon("chart-bar"), " Indicateurs clés"),
+          shiny::fluidRow(
+            .kpi_box("Cas confirmés",  scales::comma(kp$cas),      "blue"),
+            .kpi_box("Décès",          scales::comma(kp$deces),    "red"),
+            .kpi_box("TPR moyen",      paste0(kp$tpr, "%"),        "orange"),
+            .kpi_box("CFR",            paste0(kp$cfr, "%"),        "purple"),
+            .kpi_box("Districts",      kp$districts,               "teal"),
+            .kpi_box("Alertes actives",kp$n_alertes,               "darkred")
+          ),
+          shiny::hr()
+        ),
+
+        # Résumé
+        if ("resume" %in% input$sections) shiny::tagList(
+          shiny::h4(shiny::icon("align-left"), " Résumé exécutif"),
+          shiny::p(input$intro),
+          if (!is.null(kp)) shiny::p(
+            style = "background:#f8f9fa; padding:12px; border-left:4px solid #3498db; border-radius:4px;",
+            glue::glue(
+              "Durant la période, {scales::comma(kp$cas)} cas de paludisme ont été confirmés ",
+              "dans {kp$districts} district(s), avec un TPR moyen de {kp$tpr}%. ",
+              "{kp$n_alertes} alerte(s) ont été émises."
+            )
+          ),
+          shiny::hr()
+        ),
+
+        # Tendances
+        if ("tendances" %in% input$sections && !is.null(d) && nrow(d) > 0) shiny::tagList(
+          shiny::h4(shiny::icon("chart-line"), " Tendances temporelles"),
+          shiny::plotOutput(ns("plot_tendance_preview"), height = "200px"),
+          shiny::hr()
+        ),
+
+        # Districts
+        if ("districts" %in% input$sections && !is.null(d) && nrow(d) > 0) shiny::tagList(
+          shiny::h4(shiny::icon("map-marker"), " Analyse par district (Top 10)"),
+          shiny::tableOutput(ns("table_districts_preview")),
+          shiny::hr()
+        ),
+
+        # Alertes
+        if ("alertes" %in% input$sections && !is.null(al) && nrow(al) > 0) shiny::tagList(
+          shiny::h4(shiny::icon("bell"), " Alertes"),
+          shiny::p(paste0(nrow(al), " district(s) en alerte durant la période.")),
+          shiny::hr()
+        ),
+
+        # Recommandations OMS
+        if ("reco" %in% input$sections) shiny::tagList(
+          shiny::h4(shiny::icon("heartbeat"), " Recommandations OMS"),
+          shiny::tags$ul(
+            shiny::tags$li("Maintenir le TPR en dessous du seuil de 5% (cible OMS 2030)."),
+            shiny::tags$li("Renforcer la couverture en moustiquaires imprégnées (> 80%)."),
+            shiny::tags$li("Assurer l'accès au traitement dans les 24h après diagnostic."),
+            shiny::tags$li("Intensifier la surveillance dans les districts à haut risque.")
+          )
+        ),
+
+        shiny::hr(),
+        shiny::p(
+          style = "text-align:center; color:#aaa; font-size:11px;",
+          glue::glue("Rapport généré par Malaria AI Decision System — {format(Sys.time(), '%d/%m/%Y %H:%M')}")
+        )
+      )
+    })
+
+    # Plot tendance pour l'aperçu
+    output$plot_tendance_preview <- shiny::renderPlot({
+      d <- df()
+      shiny::req(!is.null(d), nrow(d) > 0)
+      d |>
+        dplyr::group_by(date) |>
+        dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE), .groups = "drop") |>
+        ggplot2::ggplot(ggplot2::aes(x = date, y = cas)) +
+        ggplot2::geom_line(color = "#2980b9", linewidth = 1) +
+        ggplot2::geom_area(fill = "#2980b9", alpha = 0.15) +
+        ggplot2::labs(x = NULL, y = "Cas confirmés") +
+        ggplot2::theme_minimal(base_size = 11)
+    }, bg = "transparent")
+
+    # Table districts pour l'aperçu
+    output$table_districts_preview <- shiny::renderTable({
+      d <- df()
+      shiny::req(!is.null(d), nrow(d) > 0)
+      d |>
+        dplyr::group_by(district_nom) |>
+        dplyr::summarise(
+          Cas    = sum(cas_confirmes, na.rm = TRUE),
+          `TPR%` = round(mean(tpr, na.rm = TRUE) * 100, 1),
+          Décès  = sum(deces, na.rm = TRUE),
+          .groups = "drop"
+        ) |>
+        dplyr::arrange(dplyr::desc(Cas)) |>
+        head(10)
+    }, striped = TRUE, hover = TRUE, bordered = TRUE)
+
+    # ── Génération du rapport ────────────────────────────────────────────────
+    output$btn_generer <- shiny::downloadHandler(
+      filename = function() {
+        ext <- if (input$format == "docx") ".docx" else ".html"
+        paste0("rapport_malaria_", Sys.Date(), ext)
+      },
+      content = function(file) {
+        output$statut <- shiny::renderUI(
+          shiny::div(class = "text-info",
+            shiny::icon("spinner fa-spin"), " Génération en cours…")
+        )
+        tryCatch({
+          if (input$format == "docx") {
+            .generer_word(file, df(), alertes(), kpis(), input, date_debut, date_fin)
+          } else {
+            .generer_html(file, df(), alertes(), kpis(), input, date_debut, date_fin)
+          }
+          output$statut <- shiny::renderUI(
+            shiny::div(class = "text-success",
+              shiny::icon("check-circle"), " Rapport généré avec succès.")
+          )
+        }, error = function(e) {
+          output$statut <- shiny::renderUI(
+            shiny::div(class = "text-danger",
+              shiny::icon("times-circle"), " Erreur : ", e$message)
+          )
+        })
+      }
+    )
+  })
+}
+
+
+# =============================================================================
+# Helpers internes
+# =============================================================================
+
+.kpi_box <- function(label, value, color) {
+  shiny::column(2,
+    shiny::div(
+      style = glue::glue(
+        "border:2px solid {color}; border-radius:8px; padding:10px 8px;",
+        "text-align:center; margin-bottom:8px;"
+      ),
+      shiny::div(style = glue::glue("font-size:20px; font-weight:700; color:{color};"), value),
+      shiny::div(style = "font-size:11px; color:#555;", label)
+    )
+  )
+}
+
+
+#' Générer rapport Word professionnel avec officer
+.generer_word <- function(file, d, al, kp, input, date_debut_fn, date_fin_fn) {
+  dd  <- tryCatch(date_debut_fn(), error = function(e) Sys.Date() - 365)
+  df_ <- tryCatch(date_fin_fn(),   error = function(e) Sys.Date())
+
+  doc <- officer::read_docx()
+
+  # ── Page de titre ─────────────────────────────────────────────────────────
+  doc <- doc |>
+    officer::body_add_par(input$titre,       style = "heading 1") |>
+    officer::body_add_par(input$institution, style = "heading 2") |>
+    officer::body_add_par(paste("Auteur :", input$auteur)) |>
+    officer::body_add_par(paste("Période :", format(dd, "%d/%m/%Y"),
+                                "—", format(df_, "%d/%m/%Y"))) |>
+    officer::body_add_par(paste("Généré le :", format(Sys.Date(), "%d/%m/%Y"))) |>
+    officer::body_add_break()
+
+  # ── Résumé exécutif ───────────────────────────────────────────────────────
+  if ("resume" %in% input$sections) {
+    doc <- doc |>
+      officer::body_add_par("1. Résumé exécutif", style = "heading 2") |>
+      officer::body_add_par(input$intro)
+    if (!is.null(kp)) {
+      doc <- doc |>
+        officer::body_add_par(glue::glue(
+          "{scales::comma(kp$cas)} cas confirmés dans {kp$districts} district(s). ",
+          "TPR moyen : {kp$tpr}%. Létalité (CFR) : {kp$cfr}%. ",
+          "{kp$n_alertes} alerte(s) active(s) sur la période."
+        ))
+    }
+  }
+
+  # ── Indicateurs clés ──────────────────────────────────────────────────────
+  if ("kpi" %in% input$sections && !is.null(kp)) {
+    doc <- doc |>
+      officer::body_add_par("2. Indicateurs clés", style = "heading 2")
+
+    kpi_df <- data.frame(
+      Indicateur = c("Cas confirmés", "Décès", "Hospitalisés",
+                     "TPR moyen (%)", "Létalité CFR (%)", "Districts touchés", "Alertes"),
+      Valeur     = c(
+        scales::comma(kp$cas), scales::comma(kp$deces), scales::comma(kp$hosp),
+        paste0(kp$tpr, "%"),   paste0(kp$cfr, "%"),
+        kp$districts,          kp$n_alertes
+      ),
+      Seuil_OMS  = c(NA, NA, NA, "< 5%", "< 1%", NA, NA),
+      stringsAsFactors = FALSE
+    )
+
+    ft <- flextable::flextable(kpi_df) |>
+      flextable::set_header_labels(
+        Indicateur = "Indicateur",
+        Valeur     = "Valeur",
+        Seuil_OMS  = "Seuil OMS"
+      ) |>
+      flextable::bold(part = "header") |>
+      flextable::bg(part = "header", bg = "#2c3e50") |>
+      flextable::color(part = "header", color = "white") |>
+      flextable::autofit() |>
+      flextable::theme_vanilla()
+
+    doc <- flextable::body_add_flextable(doc, ft)
+  }
+
+  # ── Top 10 districts ──────────────────────────────────────────────────────
+  if ("districts" %in% input$sections && !is.null(d) && nrow(d) > 0) {
+    doc <- doc |>
+      officer::body_add_par("3. Analyse par district", style = "heading 2")
+
+    top10 <- d |>
+      dplyr::group_by(district_nom, region_nom) |>
+      dplyr::summarise(
+        `Cas confirmés`   = sum(cas_confirmes, na.rm = TRUE),
+        `Décès`           = sum(deces,         na.rm = TRUE),
+        `TPR moyen (%)`   = round(mean(tpr,    na.rm = TRUE) * 100, 1),
+        `Incidence /1000` = round(mean(incidence_pour_1000, na.rm = TRUE), 2),
+        .groups = "drop"
+      ) |>
+      dplyr::arrange(dplyr::desc(`Cas confirmés`)) |>
+      head(10)
+
+    ft2 <- flextable::flextable(as.data.frame(top10)) |>
+      flextable::bold(part = "header") |>
+      flextable::bg(part = "header", bg = "#2980b9") |>
+      flextable::color(part = "header", color = "white") |>
+      flextable::autofit() |>
+      flextable::theme_vanilla()
+
+    doc <- flextable::body_add_flextable(doc, ft2)
+  }
+
+  # ── Recommandations OMS ───────────────────────────────────────────────────
+  if ("reco" %in% input$sections) {
+    doc <- doc |>
+      officer::body_add_par("4. Recommandations OMS", style = "heading 2") |>
+      officer::body_add_par("• Maintenir le TPR en dessous de 5% (cible OMS 2030).")     |>
+      officer::body_add_par("• Renforcer la couverture en moustiquaires imprégnées (> 80%).") |>
+      officer::body_add_par("• Assurer l'accès au traitement dans les 24h après diagnostic.") |>
+      officer::body_add_par("• Intensifier la surveillance dans les districts à haut risque.")
+  }
+
+  # ── Pied de page ──────────────────────────────────────────────────────────
+  doc <- doc |>
+    officer::body_add_par(
+      glue::glue("Rapport généré par Malaria AI Decision System — {format(Sys.time(), '%d/%m/%Y %H:%M')}")
+    )
+
+  print(doc, target = file)
+}
+
+
+#' Générer rapport HTML via rmarkdown
+.generer_html <- function(file, d, al, kp, input, date_debut_fn, date_fin_fn) {
+  dd  <- tryCatch(date_debut_fn(), error = function(e) Sys.Date() - 365)
+  df_ <- tryCatch(date_fin_fn(),   error = function(e) Sys.Date())
+
+  rmd <- tempfile(fileext = ".Rmd")
+
+  kpi_section <- if (!is.null(kp)) glue::glue("
+| Indicateur | Valeur | Seuil OMS |
+|---|---|---|
+| Cas confirmés | {scales::comma(kp$cas)} | — |
+| Décès | {scales::comma(kp$deces)} | — |
+| TPR moyen | {kp$tpr}% | < 5% |
+| Létalité (CFR) | {kp$cfr}% | < 1% |
+| Districts touchés | {kp$districts} | — |
+| Alertes actives | {kp$n_alertes} | — |
+") else ""
+
+  rmd_txt <- glue::glue('---
+title: "{input$titre}"
+subtitle: "{input$institution}"
+author: "{input$auteur}"
+date: "{format(Sys.Date(), "%d %B %Y")}"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: flatly
+    highlight: tango
+---
+
+## Période d\'analyse
+
+**Du** {format(dd, "%d/%m/%Y")} **au** {format(df_, "%d/%m/%Y")}
+
+---
+
+## Résumé exécutif
+
+{input$intro}
+
+---
+
+## Indicateurs clés
+
+{kpi_section}
+
+---
+
+## Recommandations OMS
+
+- Maintenir le TPR en dessous de **5%** (cible OMS 2030).
+- Renforcer la couverture en moustiquaires imprégnées (**> 80%**).
+- Assurer l\'accès au traitement dans les **24h** après diagnostic.
+- Intensifier la surveillance dans les districts à haut risque.
+
+---
+
+*Rapport généré par Malaria AI Decision System — {format(Sys.time(), "%d/%m/%Y %H:%M")}*
+', .open = "{", .close = "}")
+
+  writeLines(rmd_txt, rmd)
+  rmarkdown::render(rmd, output_file = file, quiet = TRUE)
+  unlink(rmd)
+}

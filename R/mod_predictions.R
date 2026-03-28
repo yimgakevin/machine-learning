@@ -1,0 +1,445 @@
+# =============================================================================
+# R/mod_predictions.R
+# Module Prédictions ML — Random Forest & XGBoost
+# Malaria AI Decision System
+# =============================================================================
+
+#' UI du module Prédictions
+#' @param id Namespace Shiny
+#' @export
+mod_predictions_ui <- function(id) {
+  ns <- shiny::NS(id)
+
+  shiny::tagList(
+    shiny::fluidRow(
+      # ── Panneau de contrôle ────────────────────────────────────────────────
+      shiny::column(3,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("sliders"), " Paramètres"),
+          status = "primary", solidHeader = TRUE, width = 12,
+
+          shinyhelper::helper(
+            shinyWidgets::pickerInput(
+              ns("modele"), "Modèle",
+              choices = c("Random Forest" = "rf", "XGBoost" = "xgb"),
+              selected = "rf"
+            ),
+            type = "inline", size = "m",
+            title = "Quel modèle choisir ?",
+            content = c(
+              "<b>Random Forest</b> : robuste, peu de paramètres, recommandé pour débuter.",
+              "<b>XGBoost</b> : plus performant sur des patterns complexes, mais peut surajuster sur de petits datasets."
+            )
+          ),
+
+          shinyhelper::helper(
+            shinyWidgets::pickerInput(
+              ns("cible"), "Variable cible",
+              choices = c(
+                "Cas confirmés"    = "cas_confirmes",
+                "TPR"              = "tpr",
+                "Décès"            = "deces",
+                "Hospitalisations" = "cas_hospitalises"
+              ),
+              selected = "cas_confirmes"
+            ),
+            type = "inline", size = "m",
+            title = "Variable cible",
+            content = c(
+              "<b>Cas confirmés</b> : volume épidémique global — meilleur signal statistique.",
+              "<b>TPR</b> : intensité de transmission — indépendant du volume de tests.",
+              "<b>Décès</b> : données souvent rares, modèle moins stable.",
+              "<b>Hospitalisations</b> : charge sanitaire — utile pour la planification."
+            )
+          ),
+
+          shinyhelper::helper(
+            shinyWidgets::pickerInput(
+              ns("horizon"), "Horizon de prédiction",
+              choices = c("4 semaines" = 4, "8 semaines" = 8, "12 semaines" = 12),
+              selected = 4
+            ),
+            type = "inline", size = "s",
+            title = "Horizon de prévision",
+            content = "Plus l'horizon est long, plus l'incertitude augmente. 4 semaines offre le meilleur compromis précision/utilité opérationnelle."
+          ),
+
+          shiny::hr(),
+          shiny::p(shiny::strong("Partition des données")),
+          shinyhelper::helper(
+            shiny::sliderInput(ns("train_pct"), "% entraînement",
+                               min = 60, max = 90, value = 80, step = 5),
+            type = "inline", size = "s",
+            title = "Split entraînement / test",
+            content = "Le split est temporel : les données récentes servent de test. 80% est standard. Réduisez à 70% si vous avez peu de données."
+          ),
+
+          shiny::hr(),
+          shiny::actionButton(
+            ns("btn_train"), shiny::tagList(shiny::icon("play"), " Entraîner"),
+            class = "btn btn-success btn-block"
+          ),
+          shiny::br(),
+          shiny::uiOutput(ns("statut_entrainement"))
+        )
+      ),
+
+      # ── Résultats ──────────────────────────────────────────────────────────
+      shiny::column(9,
+        shiny::uiOutput(ns("ui_resultats"))
+      )
+    )
+  )
+}
+
+
+#' Serveur du module Prédictions
+#' @param id Namespace
+#' @param df Reactive — tibble de cas
+#' @export
+mod_predictions_server <- function(id, df) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    # ── Waiter par output ─────────────────────────────────────────────────────
+    w_predit   <- make_waiter(ns("plot_reel_predit"), "Calcul en cours…")
+    w_futur    <- make_waiter(ns("plot_futur"),       "Prévisions…")
+    w_imp      <- make_waiter(ns("plot_importance"))
+
+    # ── État ──────────────────────────────────────────────────────────────────
+    rv <- shiny::reactiveValues(
+      model      = NULL,
+      metrics    = NULL,
+      importance = NULL,
+      preds_test = NULL,
+      preds_futur = NULL,
+      cible      = NULL,
+      trained    = FALSE,
+      error_msg  = NULL
+    )
+
+    # ── Message d'attente initial ─────────────────────────────────────────────
+    output$ui_resultats <- shiny::renderUI({
+      if (!rv$trained && is.null(rv$error_msg)) {
+        return(shiny::div(
+          class = "alert alert-info mt-3",
+          shiny::icon("info-circle"), " ",
+          "Configurez les paramètres et cliquez sur ",
+          shiny::strong("Entraîner"), " pour lancer le modèle."
+        ))
+      }
+      if (!is.null(rv$error_msg)) {
+        return(shiny::div(
+          class = "alert alert-danger mt-3",
+          shiny::icon("exclamation-triangle"), " ",
+          shiny::strong("Erreur : "), rv$error_msg
+        ))
+      }
+
+      shiny::tagList(
+        shiny::fluidRow(
+          shiny::column(4, bs4Dash::bs4ValueBox(
+            value = sprintf("%.3f", rv$metrics$rmse),
+            subtitle = "RMSE (test)",
+            icon = shiny::icon("bullseye"),
+            color = "danger", width = 12
+          )),
+          shiny::column(4, bs4Dash::bs4ValueBox(
+            value = sprintf("%.3f", rv$metrics$mae),
+            subtitle = "MAE (test)",
+            icon = shiny::icon("ruler"),
+            color = "warning", width = 12
+          )),
+          shiny::column(4, bs4Dash::bs4ValueBox(
+            value = sprintf("%.1f%%", rv$metrics$r2 * 100),
+            subtitle = "R² (test)",
+            icon = shiny::icon("chart-line"),
+            color = "success", width = 12
+          ))
+        ),
+        shiny::fluidRow(
+          shiny::column(7,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("chart-area"), " Réel vs Prédit (test)"),
+              status = "primary", solidHeader = TRUE, width = 12,
+              plotly::plotlyOutput(ns("plot_reel_predit"), height = "300px")
+            )
+          ),
+          shiny::column(5,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("sort-amount-down"), " Importance des variables"),
+              status = "info", solidHeader = TRUE, width = 12,
+              plotly::plotlyOutput(ns("plot_importance"), height = "300px")
+            )
+          )
+        ),
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("forward"), " Prévisions futures"),
+              status = "success", solidHeader = TRUE, width = 12,
+              plotly::plotlyOutput(ns("plot_futur"), height = "280px")
+            )
+          )
+        )
+      )
+    })
+
+    # ── Entraînement ──────────────────────────────────────────────────────────
+    shiny::observeEvent(input$btn_train, {
+      w_predit$show(); w_futur$show(); w_imp$show()
+
+      d <- df()
+
+      # Validation des données
+      if (is.null(d) || nrow(d) < 30) {
+        w_predit$hide(); w_futur$hide(); w_imp$hide()
+        rv$error_msg <- "Données insuffisantes (minimum 30 lignes requises)."
+        rv$trained   <- FALSE
+        notify_warn("Données insuffisantes — importez au moins 30 observations.")
+        return()
+      }
+
+      cible <- input$cible
+      if (!cible %in% names(d) || all(is.na(d[[cible]]))) {
+        w_predit$hide(); w_futur$hide(); w_imp$hide()
+        rv$error_msg <- glue::glue("La variable '{cible}' est absente ou entièrement vide.")
+        rv$trained   <- FALSE
+        notify_error(glue::glue("Variable '{cible}' absente ou vide dans les données."))
+        return()
+      }
+
+      rv$error_msg <- NULL
+      output$statut_entrainement <- shiny::renderUI({
+        shiny::div(class = "text-info", shiny::icon("spinner fa-spin"), " Entraînement en cours…")
+      })
+
+      tryCatch({
+        # ── 1. Préparation des features ─────────────────────────────────────
+        d_model <- d |>
+          dplyr::mutate(
+            semaine     = lubridate::isoweek(date),
+            mois        = lubridate::month(date),
+            trimestre   = lubridate::quarter(date),
+            annee       = lubridate::year(date),
+            lag1        = dplyr::lag(.data[[cible]], 1),
+            lag2        = dplyr::lag(.data[[cible]], 2),
+            lag4        = dplyr::lag(.data[[cible]], 4),
+            roll_mean4  = zoo::rollmeanr(.data[[cible]], 4, fill = NA)
+          ) |>
+          dplyr::group_by(date) |>
+          dplyr::summarise(
+            y          = sum(.data[[cible]], na.rm = TRUE),
+            semaine    = dplyr::first(semaine),
+            mois       = dplyr::first(mois),
+            trimestre  = dplyr::first(trimestre),
+            annee      = dplyr::first(annee),
+            lag1       = mean(lag1, na.rm = TRUE),
+            lag2       = mean(lag2, na.rm = TRUE),
+            lag4       = mean(lag4, na.rm = TRUE),
+            roll_mean4 = mean(roll_mean4, na.rm = TRUE),
+            n_districts = dplyr::n_distinct(district_id),
+            .groups = "drop"
+          ) |>
+          dplyr::arrange(date) |>
+          tidyr::drop_na()
+
+        shiny::req(nrow(d_model) >= 20)
+
+        features <- c("semaine", "mois", "trimestre", "annee",
+                      "lag1", "lag2", "lag4", "roll_mean4", "n_districts")
+        X <- as.matrix(d_model[, features])
+        y <- d_model$y
+
+        # ── 2. Split temporel (pas aléatoire — données de séries temp.) ─────
+        n       <- nrow(d_model)
+        n_train <- floor(n * input$train_pct / 100)
+        idx_tr  <- seq_len(n_train)
+        idx_te  <- seq(n_train + 1, n)
+
+        X_train <- X[idx_tr, , drop = FALSE]
+        y_train <- y[idx_tr]
+        X_test  <- X[idx_te, , drop = FALSE]
+        y_test  <- y[idx_te]
+
+        # ── 3. Entraînement ─────────────────────────────────────────────────
+        set.seed(4721)
+        if (input$modele == "rf") {
+          shiny::req(requireNamespace("ranger", quietly = TRUE))
+          df_train <- as.data.frame(X_train)
+          df_train$y <- y_train
+          model <- ranger::ranger(
+            y ~ ., data = df_train,
+            num.trees = 300, importance = "impurity",
+            min.node.size = 3
+          )
+          preds_test   <- predict(model, data = as.data.frame(X_test))$predictions
+          preds_futur  <- .predict_future_rf(model, d_model, features, as.integer(input$horizon))
+          importance   <- sort(model$variable.importance, decreasing = TRUE)
+
+        } else {
+          shiny::req(requireNamespace("xgboost", quietly = TRUE))
+          dtrain <- xgboost::xgb.DMatrix(X_train, label = y_train)
+          dtest  <- xgboost::xgb.DMatrix(X_test,  label = y_test)
+          params <- list(objective = "reg:squarederror", eta = 0.1,
+                         max_depth = 4, subsample = 0.8, nthread = 1)
+          model  <- xgboost::xgb.train(
+            params = params, data = dtrain,
+            nrounds = 150, verbose = 0,
+            watchlist = list(test = dtest), early_stopping_rounds = 20
+          )
+          preds_test  <- predict(model, dtest)
+          preds_futur <- .predict_future_xgb(model, d_model, features, as.integer(input$horizon))
+          imp_mat     <- xgboost::xgb.importance(feature_names = features, model = model)
+          importance  <- setNames(imp_mat$Gain, imp_mat$Feature)
+        }
+
+        # ── 4. Métriques ────────────────────────────────────────────────────
+        residus <- y_test - preds_test
+        rmse    <- sqrt(mean(residus^2))
+        mae     <- mean(abs(residus))
+        ss_res  <- sum(residus^2)
+        ss_tot  <- sum((y_test - mean(y_test))^2)
+        r2      <- if (ss_tot > 0) 1 - ss_res / ss_tot else NA_real_
+
+        # ── 5. Stocker les résultats ─────────────────────────────────────────
+        rv$model      <- model
+        rv$metrics    <- list(rmse = rmse, mae = mae, r2 = max(0, r2, na.rm = TRUE))
+        rv$importance <- importance
+        rv$preds_test <- data.frame(
+          date   = d_model$date[idx_te],
+          reel   = y_test,
+          predit = preds_test
+        )
+        rv$preds_futur <- preds_futur
+        rv$cible       <- cible
+        rv$trained     <- TRUE
+        w_predit$hide(); w_futur$hide(); w_imp$hide()
+        notify_ok(glue::glue("Modèle entraîné sur {nrow(d_model)} observations."))
+
+        output$statut_entrainement <- shiny::renderUI({
+          shiny::div(class = "text-success", shiny::icon("check-circle"),
+                     " Modèle prêt (", nrow(d_model), " obs.)")
+        })
+
+      }, error = function(e) {
+        rv$error_msg <- e$message
+        rv$trained   <- FALSE
+        w_predit$hide(); w_futur$hide(); w_imp$hide()
+        notify_error(paste("Entraînement échoué :", e$message))
+        output$statut_entrainement <- shiny::renderUI({
+          shiny::div(class = "text-danger", shiny::icon("times-circle"), " Erreur")
+        })
+      })
+    })
+
+    # ── Graphique Réel vs Prédit ───────────────────────────────────────────────
+    output$plot_reel_predit <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$preds_test))
+      d <- rv$preds_test
+      plotly::plot_ly(d, x = ~date) |>
+        plotly::add_lines(y = ~reel,   name = "Réel",   line = list(color = "#2c3e50")) |>
+        plotly::add_lines(y = ~predit, name = "Prédit", line = list(color = "#e74c3c", dash = "dash")) |>
+        plotly::layout(
+          xaxis = list(title = "Date"),
+          yaxis = list(title = rv$cible),
+          legend = list(orientation = "h"),
+          margin = list(t = 20)
+        )
+    })
+
+    # ── Importance des variables ──────────────────────────────────────────────
+    output$plot_importance <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$importance))
+      imp <- sort(rv$importance)
+      plotly::plot_ly(
+        x = imp, y = names(imp),
+        type = "bar", orientation = "h",
+        marker = list(color = "#3498db")
+      ) |>
+        plotly::layout(
+          xaxis = list(title = "Importance"),
+          yaxis = list(title = ""),
+          margin = list(l = 100, t = 20)
+        )
+    })
+
+    # ── Prévisions futures ────────────────────────────────────────────────────
+    output$plot_futur <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$preds_futur))
+      hist <- rv$preds_test
+      futur <- rv$preds_futur
+
+      plotly::plot_ly() |>
+        plotly::add_lines(
+          data = hist, x = ~date, y = ~reel,
+          name = "Historique (test)", line = list(color = "#7f8c8d")
+        ) |>
+        plotly::add_lines(
+          data = futur, x = ~date, y = ~predit,
+          name = "Prévision", line = list(color = "#27ae60", width = 2.5)
+        ) |>
+        plotly::add_ribbons(
+          data = futur, x = ~date, ymin = ~lower, ymax = ~upper,
+          fillcolor = "rgba(39,174,96,0.15)", line = list(width = 0),
+          name = "Intervalle ±10%"
+        ) |>
+        plotly::layout(
+          xaxis = list(title = "Date"),
+          yaxis = list(title = rv$cible),
+          legend = list(orientation = "h"),
+          margin = list(t = 20)
+        )
+    })
+  })
+}
+
+
+# =============================================================================
+# Helpers internes — projection future
+# =============================================================================
+
+.build_future_row <- function(last_row, horizon_week, last_vals) {
+  ref_date <- last_row$date + horizon_week * 7
+  data.frame(
+    date       = ref_date,
+    semaine    = lubridate::isoweek(ref_date),
+    mois       = lubridate::month(ref_date),
+    trimestre  = lubridate::quarter(ref_date),
+    annee      = lubridate::year(ref_date),
+    lag1       = last_vals[1],
+    lag2       = last_vals[2],
+    lag4       = last_vals[4],
+    roll_mean4 = mean(last_vals[1:min(4, length(last_vals))], na.rm = TRUE),
+    n_districts = last_row$n_districts
+  )
+}
+
+.predict_future_rf <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    p   <- predict(model, data = row[, features])$predictions
+    rows[[h]] <- data.frame(date = row$date, predit = p,
+                             lower = p * 0.9, upper = p * 1.1)
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}
+
+.predict_future_xgb <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    dm  <- xgboost::xgb.DMatrix(as.matrix(row[, features]))
+    p   <- predict(model, dm)
+    rows[[h]] <- data.frame(date = row$date, predit = p,
+                             lower = p * 0.9, upper = p * 1.1)
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}

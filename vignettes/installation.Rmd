@@ -1,0 +1,152 @@
+---
+title: "Installation Guide"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Installation Guide}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+# Installation de Malaria AI Decision System
+
+Ce guide explique comment installer et configurer le **Malaria AI Decision System** sur votre environnement.
+
+## Prérequis
+
+### Système
+
+- **R** >= 4.2.0
+- **Python** >= 3.9 (pour le backend ML)
+- **Git** (optionnel, pour le développement)
+
+### Système d'exploitation
+
+L'application est testée sur :
+- Windows 10/11
+- macOS >= 10.15
+- Ubuntu >= 20.04
+
+## Installation depuis GitHub
+
+### 1. Cloner le repository
+
+```bash
+git clone https://github.com/votre-org/malariaAISystem.git
+cd malariaAISystem
+```
+
+### 2. Installer les dépendances R
+
+```r
+# Installer renv si nécessaire
+install.packages("renv")
+
+# Restaurer les dépendances
+renv::restore()
+```
+
+### 3. Installer le package
+
+```r
+# Mode développement
+devtools::load_all()
+
+# Ou installer
+devtools::install()
+```
+
+### 4. Configurer le backend Python
+
+```bash
+cd python_api
+python -m venv venv
+source venv/bin/activate  # Linux/Mac
+# ou venv\Scripts\activate  # Windows
+
+pip install -r requirements.txt
+```
+
+### 5. Lancer l'application
+
+```r
+# Terminal 1 : Démarrer l'API Python
+cd python_api
+uvicorn app.main:app --reload
+
+# Terminal 2 : Démarrer Shiny
+R -e "malariaAISystem::run_app()"
+```
+
+## Configuration
+
+### Variables d'environnement
+
+Créez un fichier `.Renviron` :
+
+```
+APP_ENV=development
+DUCKDB_PATH=data/malaria.duckdb
+PYTHON_API_URL=http://localhost:8000
+LOG_LEVEL=INFO
+```
+
+### Configuration golem
+
+Modifiez `inst/golem-config.yml` :
+
+```yaml
+default:
+  duckdb_path: "data/malaria.duckdb"
+  log_level: "INFO"
+  python_api_url: "http://localhost:8000"
+  alerte_seuil_tpr: 0.15
+  alerte_seuil_cas_hebdo: 500
+```
+
+## Vérification de l'installation
+
+```r
+# Tester la connexion DB
+con <- malariaAISystem::open_db()
+malariaAISystem::initialize_schema(con)
+malariaAISystem::close_db(con)
+
+# Tester l'API
+check_api <- httr2::request("http://localhost:8000/api/v1/health") |>
+  httr2::req_method("GET") |>
+  httr2::req_perform()
+```
+
+## Résolution des problèmes
+
+### Erreur : "duckdb not found"
+
+```r
+install.packages("duckdb")
+```
+
+### Erreur : "Python API unreachable"
+
+Vérifiez que l'API Python est démarrée :
+```bash
+curl http://localhost:8000/api/v1/health
+```
+
+### Erreur : "Port already in use"
+
+```r
+malariaAISystem::run_app(options = list(port = 3839))
+```
+
+## Prochaines étapes
+
+- Lire le [User Guide](user-guide.html)
+- Consulter la [référence API](api-reference.html)
+- Explorer les [exemples](https://github.com/votre-org/malariaAISystem/tree/main/examples)

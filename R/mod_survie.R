@@ -1,0 +1,244 @@
+# =============================================================================
+# R/mod_survie.R
+# Module Analyse de Survie (Kaplan-Meier)
+# Malaria AI Decision System
+# =============================================================================
+
+#' UI du module Survie
+#' @param id Namespace Shiny
+#' @export
+mod_survie_ui <- function(id) {
+  ns <- shiny::NS(id)
+  
+  shiny::tagList(
+    shiny::fluidRow(
+      shiny::column(3,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("sliders"), " Paramètres"),
+          status = "primary", solidHeader = TRUE, width = 12,
+          
+          shinyWidgets::pickerInput(
+            ns("var_strata"),
+            "Variable de stratification",
+            choices = c(
+              "Aucune" = "none",
+              "Sexe" = "sexe",
+              "Groupe d'âge" = "age_groupe",
+              "District" = "district_nom"
+            ),
+            selected = "sexe"
+          ),
+          
+          shiny::sliderInput(
+            ns("duree_max"),
+            "Durée maximale (jours)",
+            min = 7, max = 90, value = 30
+          ),
+          
+          shiny::hr(),
+          
+          shiny::actionButton(
+            ns("btn_analyser"),
+            "Analyser",
+            icon = shiny::icon("play"),
+            class = "btn-primary btn-block"
+          )
+        )
+      ),
+      
+      shiny::column(9,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("chart-area"), " Courbe de survie Kaplan-Meier"),
+          status = "info", solidHeader = TRUE, width = 12,
+          plotly::plotlyOutput(ns("plot_km"), height = "450px")
+        )
+      )
+    ),
+    
+    shiny::fluidRow(
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("table"), " Table de survie"),
+          status = "success", solidHeader = TRUE, width = 12,
+          DT::DTOutput(ns("table_survie"))
+        )
+      ),
+      
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("calculator"), " Statistiques"),
+          status = "warning", solidHeader = TRUE, width = 12,
+          shiny::verbatimTextOutput(ns("stats_survie"))
+        )
+      )
+    )
+  )
+}
+
+#' Serveur du module Survie
+#' @param id Namespace
+#' @param df Reactive — tibble de cas
+#' @export
+mod_survie_server <- function(id, df) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    w <- make_waiter(ns("plot_km"), "Analyse Kaplan-Meier…")
+
+    # Analyse de survie
+    survie_result <- shiny::eventReactive(input$btn_analyser, {
+      w$show()
+      on.exit(w$hide(), add = TRUE)
+      d <- df()
+      if (is.null(d) || nrow(d) == 0) {
+        notify_warn("Aucune donnée disponible pour l'analyse de survie.")
+        return(NULL)
+      }
+
+      # ── Construction des données de survie ─────────────────────────────────
+      # Unité d'analyse : district
+      # Événement      : premier décès enregistré (statut = 1)
+      # Durée          : jours depuis la première observation du district
+      #                  jusqu'au premier décès (ou fin de la période = censuré)
+      date_ref <- min(d$date, na.rm = TRUE)
+
+      df_surv <- d |>
+        dplyr::arrange(district_id, date) |>
+        dplyr::group_by(district_id) |>
+        dplyr::summarise(
+          district_nom = dplyr::first(district_nom),
+          region_nom   = dplyr::first(region_nom),
+          sexe         = dplyr::first(sexe),
+          age_groupe   = dplyr::first(age_groupe),
+          date_debut   = min(date, na.rm = TRUE),
+          # Date du premier décès (NA si aucun décès)
+          date_deces   = {
+            idx <- which(deces > 0)
+            if (length(idx) > 0) date[min(idx)] else as.Date(NA)
+          },
+          date_fin     = max(date, na.rm = TRUE),
+          .groups      = "drop"
+        ) |>
+        dplyr::mutate(
+          statut = as.integer(!is.na(date_deces)),
+          duree  = as.numeric(
+            dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
+          ) + 1L
+        ) |>
+        dplyr::filter(duree > 0, duree <= input$duree_max)
+
+      shiny::req(nrow(df_surv) >= 3)
+
+      # Créer l'objet de survie
+      surv_obj <- survival::Surv(df_surv$duree, df_surv$statut)
+      
+      # Kaplan-Meier
+      var_strata <- input$var_strata
+      
+      if (var_strata != "none" && var_strata %in% names(df_surv)) {
+        formula <- as.formula(paste("surv_obj ~", var_strata))
+        fit <- survival::survfit(formula, data = df_surv)
+      } else {
+        fit <- survival::survfit(surv_obj ~ 1)
+      }
+      
+      # Test du log-rank si stratifié
+      logrank <- NULL
+      if (var_strata != "none" && var_strata %in% names(df_surv)) {
+        formula <- as.formula(paste("surv_obj ~", var_strata))
+        logrank <- survival::survdiff(formula, data = df_surv)
+      }
+      
+      list(
+        fit = fit,
+        logrank = logrank,
+        data = df_surv,
+        var_strata = var_strata
+      )
+    })
+    
+    # Plot Kaplan-Meier
+    output$plot_km <- plotly::renderPlotly({
+      res <- survie_result()
+      shiny::validate(shiny::need(!is.null(res), "Cliquez sur 'Analyser' pour lancer Kaplan-Meier."))
+      fit <- res$fit
+      
+      # Convertir en dataframe pour plotly
+      strata_labels <- if (!is.null(fit$strata)) {
+        rep(names(fit$strata), fit$strata)
+      } else {
+        rep("Global", length(fit$time))
+      }
+
+      df_plot <- data.frame(
+        time   = fit$time,
+        surv   = fit$surv,
+        lower  = fit$lower,
+        upper  = fit$upper,
+        strata = strata_labels
+      )
+      
+      p <- plotly::plot_ly()
+      
+      for (s in unique(df_plot$strata)) {
+        ds <- df_plot |> dplyr::filter(strata == s)
+        
+        p <- p |> plotly::add_lines(
+          data = ds,
+          x = ~time,
+          y = ~surv,
+          name = s,
+          line = list(shape = "hv", width = 2)
+        ) |>
+        plotly::add_ribbons(
+          data = ds,
+          x = ~time,
+          ymin = ~lower,
+          ymax = ~upper,
+          fillcolor = "rgba(0,0,0,0.1)",
+          line = list(color = "transparent"),
+          showlegend = FALSE,
+          name = paste(s, "(IC 95%)")
+        )
+      }
+      
+      p |> plotly::layout(
+        xaxis = list(title = "Temps (jours)"),
+        yaxis = list(title = "Probabilité de survie", range = c(0, 1)),
+        hovermode = "x unified"
+      )
+    })
+    
+    # Table de survie
+    output$table_survie <- DT::renderDT({
+      res <- survie_result()
+      shiny::validate(shiny::need(!is.null(res), "Lancez l'analyse d'abord."))
+      fit <- res$fit
+      
+      df_table <- data.frame(
+        Temps = fit$time,
+        Survie = round(fit$surv, 3),
+        `IC 95% bas` = round(fit$lower, 3),
+        `IC 95% haut` = round(fit$upper, 3),
+        Risque = round(1 - fit$surv, 3),
+        `N à risque` = fit$n.risk
+      )
+      
+      DT::datatable(df_table, options = list(pageLength = 15))
+    })
+    
+    # Statistiques
+    output$stats_survie <- shiny::renderPrint({
+      res <- survie_result()
+      shiny::validate(shiny::need(!is.null(res), "Lancez l'analyse d'abord."))
+      
+      cat("=== Kaplan-Meier Summary ===\n\n")
+      print(summary(res$fit))
+      
+      if (!is.null(res$logrank)) {
+        cat("\n=== Log-Rank Test ===\n\n")
+        print(res$logrank)
+      }
+    })
+  })
+}

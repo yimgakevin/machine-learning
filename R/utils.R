@@ -1,0 +1,367 @@
+# =============================================================================
+# R/utils.R
+# Fonctions utilitaires générales
+# Malaria AI Decision System
+# =============================================================================
+
+#' Opérateur de coalescence NULL
+#'
+#' @param x Valeur principale
+#' @param y Valeur de remplacement si x est NULL
+#' @return x si non-NULL, sinon y
+#' @export
+`%||%` <- function(x, y) {
+  if (is.null(x)) y else x
+}
+
+
+#' Calcule la tendance récente des cas
+#'
+#' Compare les 7 derniers jours aux 7 jours précédents.
+#'
+#' @param df Tibble de cas avec colonne date
+#' @return Liste avec label, couleur et variation
+#' @export
+calculer_tendance_recente <- function(df) {
+  if (is.null(df) || nrow(df) == 0) {
+    return(list(label = "N/A", couleur = "#7f8c8d", variation = 0))
+  }
+  
+  date_max <- max(df$date, na.rm = TRUE)
+  
+  cas_7j <- df |>
+    dplyr::filter(date >= date_max - 7) |>
+    dplyr::summarise(n = sum(cas_confirmes, na.rm = TRUE)) |>
+    dplyr::pull(n)
+  
+  cas_7j_precedent <- df |>
+    dplyr::filter(date >= date_max - 14, date < date_max - 7) |>
+    dplyr::summarise(n = sum(cas_confirmes, na.rm = TRUE)) |>
+    dplyr::pull(n)
+  
+  if (cas_7j_precedent == 0) {
+    return(list(label = "Nouvelle donnée", couleur = "#2980b9", variation = NA))
+  }
+  
+  variation <- (cas_7j - cas_7j_precedent) / cas_7j_precedent * 100
+  
+  if (variation > 20) {
+    list(
+      label = paste0("↗ En hausse (+", round(variation, 1), "%)"),
+      couleur = "#c0392b",
+      variation = variation
+    )
+  } else if (variation < -20) {
+    list(
+      label = paste0("↘ En baisse (", round(variation, 1), "%)"),
+      couleur = "#27ae60",
+      variation = variation
+    )
+  } else {
+    list(
+      label = "→ Stable",
+      couleur = "#7f8c8d",
+      variation = variation
+    )
+  }
+}
+
+
+#' KPIs vides pour l'initialisation
+#'
+#' @return Liste de KPIs avec des valeurs par défaut
+#' @export
+kpis_vides <- function() {
+  list(
+    total_cas = 0,
+    total_testes = 0,
+    total_deces = 0,
+    total_guerisons = 0,
+    total_hospitalises = 0,
+    tpr_moyen = 0,
+    pop_couverte = 0,
+    n_districts = 0,
+    incidence_moy = 0
+  )
+}
+
+
+#' Formate un nombre avec séparateurs de milliers
+#'
+#' @param x Nombre
+#' @param suffix Suffixe optionnel
+#' @return Chaîne formatée
+#' @export
+fmt_nombre <- function(x, suffix = "") {
+  if (is.na(x) || is.null(x)) return("N/A")
+  paste0(scales::comma(x), suffix)
+}
+
+
+#' Formate un pourcentage
+#'
+#' @param x Valeur entre 0 et 1
+#' @param digits Nombre de décimales
+#' @return Chaîne formatée avec %
+#' @export
+fmt_pourcent <- function(x, digits = 1) {
+  if (is.na(x) || is.null(x)) return("N/A")
+  paste0(round(x * 100, digits), "%")
+}
+
+
+#' Détermine la couleur selon le TPR
+#'
+#' @param tpr Taux de positivité (0-1)
+#' @return Code couleur hexadécimal
+#' @export
+couleur_tpr <- function(tpr) {
+  if (is.na(tpr)) return("#95a5a6")
+  if (tpr > 0.30) return("#c0392b")      # Critique
+  if (tpr > 0.15) return("#e67e22")      # Élevé
+  if (tpr > 0.05) return("#f1c40f")      # Modéré
+  return("#27ae60")                       # Faible
+}
+
+
+#' Détermine la couleur selon le niveau de risque
+#'
+#' @param niveau Niveau de risque (faible, modéré, élevé, critique)
+#' @return Code couleur hexadécimal
+#' @export
+couleur_risque <- function(niveau) {
+  switch(tolower(niveau),
+    "critique" = "#c0392b",
+    "élevé" = "#e67e22",
+    "modéré" = "#3498db",
+    "faible" = "#27ae60",
+    "#95a5a6"
+  )
+}
+
+
+#' Agrège les données selon la granularité demandée
+#'
+#' @param df Tibble de cas
+#' @param granularite "day", "week", "month", "year"
+#' @return Tibble agrégé
+#' @export
+agreger_donnees <- function(df, granularite = "month") {
+  if (is.null(df) || nrow(df) == 0) {
+    return(tibble::tibble())
+  }
+  
+  df |>
+    dplyr::mutate(
+      periode = dplyr::case_when(
+        granularite == "day" ~ as.character(date),
+        granularite == "week" ~ as.character(lubridate::floor_date(date, "week")),
+        granularite == "month" ~ format(date, "%Y-%m"),
+        granularite == "year" ~ format(date, "%Y"),
+        TRUE ~ format(date, "%Y-%m")
+      )
+    ) |>
+    dplyr::group_by(periode) |>
+    dplyr::summarise(
+      cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
+      cas_testes = sum(cas_testes, na.rm = TRUE),
+      deces = sum(deces, na.rm = TRUE),
+      guerisons = sum(guerisons, na.rm = TRUE),
+      tpr = mean(tpr, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    dplyr::arrange(periode)
+}
+
+
+#' Calcule les statistiques descriptives d'une variable
+#'
+#' @param x Vecteur numérique
+#' @return Liste de statistiques
+#' @export
+stats_desc <- function(x) {
+  if (length(x) == 0 || all(is.na(x))) {
+    return(list(
+      n = 0, moyenne = NA, mediane = NA, ecart_type = NA,
+      min = NA, max = NA, q25 = NA, q75 = NA
+    ))
+  }
+  
+  list(
+    n = length(na.omit(x)),
+    moyenne = mean(x, na.rm = TRUE),
+    mediane = median(x, na.rm = TRUE),
+    ecart_type = sd(x, na.rm = TRUE),
+    min = min(x, na.rm = TRUE),
+    max = max(x, na.rm = TRUE),
+    q25 = quantile(x, 0.25, na.rm = TRUE),
+    q75 = quantile(x, 0.75, na.rm = TRUE)
+  )
+}
+
+
+#' Test de normalité de Shapiro-Wilk (avec gestion des grands échantillons)
+#'
+#' @param x Vecteur numérique
+#' @return Liste avec statistique, p-value et interprétation
+#' @export
+test_normalite <- function(x) {
+  x_clean <- na.omit(x)
+  
+  if (length(x_clean) < 3) {
+    return(list(statistique = NA, p_value = NA, normal = NA, message = "Échantillon trop petit"))
+  }
+  
+  # Shapiro-Wilk limité à 5000 observations
+  if (length(x_clean) > 5000) {
+    x_clean <- sample(x_clean, 5000)
+    message <- "Test sur sous-échantillon (n=5000)"
+  } else {
+    message <- NULL
+  }
+  
+  test <- shapiro.test(x_clean)
+  
+  list(
+    statistique = test$statistic,
+    p_value = test$p.value,
+    normal = test$p.value > 0.05,
+    message = message
+  )
+}
+
+
+#' Crée une palette de couleurs pour les cartes
+#'
+#' @param n Nombre de couleurs
+#' @param type Type de palette ("sequential", "diverging", "qualitative")
+#' @return Vecteur de couleurs
+#' @export
+palette_carte <- function(n = 5, type = "sequential") {
+  if (type == "sequential") {
+    RColorBrewer::brewer.pal(min(n, 9), "YlOrRd")
+  } else if (type == "diverging") {
+    RColorBrewer::brewer.pal(min(n, 11), "RdYlGn")
+  } else {
+    RColorBrewer::brewer.pal(min(n, 12), "Set3")
+  }
+}
+
+
+#' Génère un rapport textuel de synthèse
+#'
+#' @param df Tibble de cas
+#' @param alertes Tibble d'alertes
+#' @return Chaîne de texte formatée
+#' @export
+generer_synthese_texte <- function(df, alertes) {
+  if (is.null(df) || nrow(df) == 0) {
+    return("Aucune donnée disponible pour la période sélectionnée.")
+  }
+  
+  k <- df |>
+    dplyr::summarise(
+      total_cas = sum(cas_confirmes, na.rm = TRUE),
+      total_deces = sum(deces, na.rm = TRUE),
+      tpr_moyen = mean(tpr, na.rm = TRUE),
+      n_districts = dplyr::n_distinct(district_id)
+    )
+  
+  n_alertes <- if (!is.null(alertes)) nrow(alertes) else 0
+  
+  glue::glue(
+    "Sur la période analysée, {fmt_nombre(k$total_cas)} cas de paludisme ont été confirmés ",
+    "dans {k$n_districts} districts, avec un taux de positivité moyen de {fmt_pourcent(k$tpr_moyen)}. ",
+    "{fmt_nombre(k$total_deces)} décès ont été enregistrés. ",
+    "{ifelse(n_alertes > 0, paste(n_alertes, 'districts sont actuellement en alerte.'), 'Aucun district en alerte.')}"
+  )
+}
+
+
+#' Exporte un dataframe vers Excel avec mise en forme
+#'
+#' @param df Dataframe à exporter
+#' @param file Chemin du fichier de sortie
+#' @param sheet_name Nom de la feuille
+#' @export
+exporter_excel <- function(df, file, sheet_name = "Données") {
+  wb <- openxlsx::createWorkbook()
+  openxlsx::addWorksheet(wb, sheet_name)
+  openxlsx::writeData(wb, sheet_name, df)
+  
+  # Style d'en-tête
+  header_style <- openxlsx::createStyle(
+    fontColour = "#ffffff",
+    fgFill = "#c0392b",
+    halign = "center",
+    textDecoration = "bold"
+  )
+  openxlsx::addStyle(wb, sheet_name, header_style, rows = 1, cols = 1:ncol(df))
+  
+  # Ajuster les largeurs
+  openxlsx::setColWidths(wb, sheet_name, cols = 1:ncol(df), widths = "auto")
+  
+  openxlsx::saveWorkbook(wb, file, overwrite = TRUE)
+  logger::log_info("Export Excel : {file}")
+}
+
+
+#' Crée un résumé exécutif automatique
+#'
+#' @param df Tibble de cas
+#' @param date_debut Date de début de la période
+#' @param date_fin Date de fin de la période
+#' @return Objet HTML pour shiny
+#' @export
+resume_executif <- function(df, date_debut, date_fin) {
+  if (is.null(df) || nrow(df) == 0) {
+    return(shiny::p("Aucune donnée disponible."))
+  }
+  
+  # Calculs
+  total_cas <- sum(df$cas_confirmes, na.rm = TRUE)
+  total_deces <- sum(df$deces, na.rm = TRUE)
+  tpr <- mean(df$tpr, na.rm = TRUE)
+  cfr <- if (total_cas > 0) total_deces / total_cas else 0
+  n_districts <- dplyr::n_distinct(df$district_id)
+  
+  # Top 3 districts
+  top_districts <- df |>
+    dplyr::group_by(district_nom = district_nom %||% district_id) |>
+    dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE), .groups = "drop") |>
+    dplyr::arrange(dplyr::desc(cas)) |>
+    dplyr::slice_head(n = 3)
+  
+  shiny::tagList(
+    shiny::h4("Résumé exécutif"),
+    shiny::p(
+      shiny::strong("Période : "),
+      format(date_debut, "%d/%m/%Y"), " - ", format(date_fin, "%d/%m/%Y")
+    ),
+    shiny::tags$ul(
+      shiny::tags$li(fmt_nombre(total_cas), " cas confirmés"),
+      shiny::tags$li(fmt_nombre(total_deces), " décès (CFR : ", fmt_pourcent(cfr), ")"),
+      shiny::tags$li("TPR moyen : ", fmt_pourcent(tpr)),
+      shiny::tags$li(n_districts, " districts concernés")
+    ),
+    shiny::p(shiny::strong("Districts les plus touchés :")),
+    shiny::tags$ol(
+      lapply(seq_len(nrow(top_districts)), function(i) {
+        shiny::tags$li(
+          top_districts$district_nom[i], 
+          " (", fmt_nombre(top_districts$cas[i]), " cas)"
+        )
+      })
+    )
+  )
+}
+
+
+#' Fonction d'aide pour obtenir le chemin système de l'app
+#'
+#' @param ... Chemins à ajouter
+#' @return Chemin complet
+#' @export
+app_sys <- function(...) {
+  system.file(..., package = "malariaAISystem")
+}

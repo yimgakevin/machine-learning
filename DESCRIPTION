@@ -1,0 +1,73 @@
+Package: malariaAISystem
+Title: Malaria AI Decision System
+Version: 1.0.0
+Authors@R: 
+    person("Votre", "Nom", , "vous@email.com", role = c("aut", "cre"))
+Description: Système décisionnel IA pour la surveillance du paludisme.
+    Dashboard épidémiologique complet avec analyses temporelles, 
+    cartographie interactive, prédictions ML, et gestion des alertes.
+License: MIT + file LICENSE
+URL: https://github.com/votre-org/malariaAISystem
+BugReports: https://github.com/votre-org/malariaAISystem/issues
+Encoding: UTF-8
+LazyData: true
+RoxygenNote: 7.3.1
+Depends: 
+    R (>= 4.2.0)
+Imports: 
+    shiny (>= 1.8.0),
+    bs4Dash (>= 2.3.0),
+    golem (>= 0.4.1),
+    fresh (>= 0.2.0),
+    waiter (>= 0.2.5),
+    shinyWidgets (>= 0.8.0),
+    duckdb (>= 0.10.0),
+    DBI (>= 1.2.0),
+    dplyr (>= 1.1.0),
+    tidyr (>= 1.3.0),
+    tibble (>= 3.2.0),
+    readr (>= 2.1.0),
+    vroom (>= 1.6.0),
+    readxl (>= 1.4.0),
+    lubridate (>= 1.9.0),
+    purrr (>= 1.0.0),
+    stringr (>= 1.5.0),
+    glue (>= 1.7.0),
+    rlang (>= 1.1.0),
+    plotly (>= 4.10.0),
+    leaflet (>= 2.2.0),
+    leaflet.extras (>= 1.0.0),
+    sf (>= 1.0.0),
+    ggplot2 (>= 3.5.0),
+    DT (>= 0.31),
+    echarts4r (>= 0.4.0),
+    survival (>= 3.5.0),
+    survminer (>= 0.4.9),
+    ranger (>= 0.16.0),
+    xgboost (>= 1.7.0),
+    tidymodels (>= 1.1.0),
+    pointblank (>= 0.11.0),
+    logger (>= 0.3.0),
+    cli (>= 3.6.0),
+    config (>= 0.3.2),
+    attempt (>= 0.3.1),
+    httr2 (>= 1.0.0),
+    jsonlite (>= 1.8.0),
+    scales (>= 1.3.0),
+    RColorBrewer (>= 1.1.0),
+    spdep (>= 1.2.0),
+    openxlsx (>= 4.2.0),
+    rmarkdown (>= 2.25.0),
+    knitr (>= 1.45.0),
+    R6 (>= 2.5.0),
+    RSQLite (>= 2.3.0),
+    digest (>= 0.6.0),
+    shinyjs (>= 2.1.0)
+Suggests: 
+    testthat (>= 3.2.0),
+    devtools (>= 2.4.0),
+    usethis (>= 2.2.0),
+    spelling (>= 2.2.0),
+    covr (>= 3.6.0)
+VignetteBuilder: knitr
+Language: fr

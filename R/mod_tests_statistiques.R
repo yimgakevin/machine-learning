@@ -1,0 +1,393 @@
+# =============================================================================
+# R/mod_tests_statistiques.R
+# Module Tests Statistiques
+# Malaria AI Decision System
+# =============================================================================
+
+#' UI du module Tests Statistiques
+#' @param id Namespace Shiny
+#' @export
+mod_tests_statistiques_ui <- function(id) {
+  ns <- shiny::NS(id)
+  
+  shiny::tagList(
+    shiny::fluidRow(
+      shiny::column(4,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("vial"), " Sélection du test"),
+          status = "primary", solidHeader = TRUE, width = 12,
+          
+          shinyWidgets::pickerInput(
+            ns("type_test"),
+            "Type de test",
+            choices = c(
+              "Test t de Student" = "t_test",
+              "Test de Wilcoxon" = "wilcoxon",
+              "Test du Chi²" = "chi2",
+              "ANOVA" = "anova",
+              "Test de Kruskal-Wallis" = "kruskal",
+              "Corrélation de Pearson" = "cor_pearson",
+              "Corrélation de Spearman" = "cor_spearman"
+            ),
+            selected = "t_test"
+          ),
+          
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 't_test' || input['%s'] == 'wilcoxon'", ns("type_test"), ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_quant"),
+              "Variable quantitative",
+              choices = c("cas_confirmes", "tpr", "deces", "incidence_pour_1000")
+            ),
+            shinyWidgets::pickerInput(
+              ns("var_binaire"),
+              "Variable binaire",
+              choices = c("sexe", "age_groupe")
+            )
+          ),
+          
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'anova' || input['%s'] == 'kruskal'", ns("type_test"), ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_quant_anova"),
+              "Variable dépendante",
+              choices = c("cas_confirmes", "tpr", "deces")
+            ),
+            shinyWidgets::pickerInput(
+              ns("var_factor"),
+              "Variable factorielle",
+              choices = c("district_nom", "region_nom", "age_groupe")
+            )
+          ),
+          
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'cor_pearson' || input['%s'] == 'cor_spearman'", ns("type_test"), ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_x"),
+              "Variable X",
+              choices = c("cas_confirmes", "tpr", "deces", "precipitations_mm_7j")
+            ),
+            shinyWidgets::pickerInput(
+              ns("var_y"),
+              "Variable Y",
+              choices = c("tpr", "deces", "cas_confirmes", "temperature_moy_c")
+            )
+          ),
+          
+          shiny::hr(),
+          
+          shiny::sliderInput(
+            ns("alpha"),
+            "Seuil de significativité (α)",
+            min = 0.01, max = 0.10, value = 0.05, step = 0.01
+          ),
+          
+          shiny::actionButton(
+            ns("btn_run_test"),
+            "Exécuter le test",
+            icon = shiny::icon("play"),
+            class = "btn-primary btn-block"
+          )
+        )
+      ),
+      
+      shiny::column(8,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("file-lines"), " Résultats"),
+          status = "info", solidHeader = TRUE, width = 12,
+          
+          shiny::verbatimTextOutput(ns("resultat_test")),
+          
+          shiny::hr(),
+          
+          shiny::uiOutput(ns("interpretation"))
+        )
+      )
+    ),
+    
+    shiny::fluidRow(
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("chart-line"), " Visualisation"),
+          status = "success", solidHeader = TRUE, width = 12,
+          plotly::plotlyOutput(ns("plot_test"), height = "400px")
+        )
+      ),
+      
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("table"), " Tableau de contingence / Résumé"),
+          status = "warning", solidHeader = TRUE, width = 12,
+          DT::DTOutput(ns("table_resume"))
+        )
+      )
+    )
+  )
+}
+
+#' Serveur du module Tests Statistiques
+#' @param id Namespace
+#' @param df Reactive — tibble de cas
+#' @export
+mod_tests_statistiques_server <- function(id, df) {
+  shiny::moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+    
+    # Résultat du test réactif
+    test_result <- shiny::eventReactive(input$btn_run_test, {
+      d <- df()
+      shiny::req(nrow(d) > 0)
+      
+      type <- input$type_test
+      alpha <- input$alpha
+      
+      result <- tryCatch({
+        switch(type,
+          "t_test" = run_t_test(d, input$var_quant, input$var_binaire),
+          "wilcoxon" = run_wilcoxon(d, input$var_quant, input$var_binaire),
+          "chi2" = run_chi2(d, input$var_binaire, input$var_factor %||% "age_groupe"),
+          "anova" = run_anova(d, input$var_quant_anova, input$var_factor),
+          "kruskal" = run_kruskal(d, input$var_quant_anova, input$var_factor),
+          "cor_pearson" = run_correlation(d, input$var_x, input$var_y, "pearson"),
+          "cor_spearman" = run_correlation(d, input$var_x, input$var_y, "spearman"),
+          list(erreur = "Type de test non reconnu")
+        )
+      }, error = function(e) {
+        list(erreur = e$message)
+      })
+      
+      result$alpha <- alpha
+      result$type <- type
+      result
+    })
+    
+    # Affichage des résultats
+    output$resultat_test <- shiny::renderPrint({
+      res <- test_result()
+      shiny::req(!is.null(res$erreur) || !is.null(res$test))
+      
+      if (!is.null(res$erreur)) {
+        cat("ERREUR :", res$erreur)
+        return()
+      }
+      
+      print(res$test)
+    })
+    
+    # Interprétation
+    output$interpretation <- shiny::renderUI({
+      res <- test_result()
+      shiny::req(!is.null(res$p_value))
+      
+      significatif <- res$p_value < res$alpha
+      
+      couleur <- if (significatif) "success" else "danger"
+      icone <- if (significatif) shiny::icon("check-circle") else shiny::icon("times-circle")
+      message <- if (significatif) {
+        paste0("Résultat significatif (p < ", res$alpha, "). ", res$interpretation_significant)
+      } else {
+        paste0("Résultat non significatif (p >= ", res$alpha, "). ", res$interpretation_nonsignificant)
+      }
+      
+      bs4Dash::bs4Callout(
+        title = shiny::tagList(icone, " Interprétation"),
+        status = couleur,
+        message
+      )
+    })
+    
+    # Visualisation
+    output$plot_test <- plotly::renderPlotly({
+      res <- test_result()
+      d <- df()
+      shiny::req(!is.null(res$type))
+      
+      type <- res$type
+      
+      if (type %in% c("cor_pearson", "cor_spearman")) {
+        # Nuage de points pour corrélation
+        var_x <- input$var_x
+        var_y <- input$var_y
+        
+        plotly::plot_ly(
+          data = d,
+          x = ~.data[[var_x]],
+          y = ~.data[[var_y]],
+          type = "scatter",
+          mode = "markers",
+          marker = list(color = "#2980b9", size = 8, opacity = 0.6)
+        ) |> plotly::layout(
+          xaxis = list(title = var_x),
+          yaxis = list(title = var_y)
+        )
+      } else if (type %in% c("t_test", "wilcoxon")) {
+        # Boxplot pour tests comparatifs
+        var_quant <- input$var_quant
+        var_bin <- input$var_binaire
+        
+        if (var_bin %in% names(d)) {
+          plotly::plot_ly(
+            data = d,
+            y = ~.data[[var_quant]],
+            color = ~.data[[var_bin]],
+            type = "box"
+          ) |> plotly::layout(
+            yaxis = list(title = var_quant)
+          )
+        }
+      } else {
+        plotly::plot_ly() |> plotly::add_annotations(
+          text = "Visualisation non disponible pour ce type de test",
+          showarrow = FALSE
+        )
+      }
+    })
+    
+    # Tableau résumé
+    output$table_resume <- DT::renderDT({
+      res <- test_result()
+      d <- df()
+      shiny::req(!is.null(res$type))
+      
+      type <- res$type
+      
+      if (type == "chi2") {
+        # Tableau de contingence
+        if (input$var_binaire %in% names(d) && input$var_factor %in% names(d)) {
+          tab <- table(d[[input$var_binaire]], d[[input$var_factor]])
+          as.data.frame.matrix(tab)
+        }
+      } else {
+        # Résumé des groupes
+        data.frame(
+          Paramètre = c("Statistique", "p-value", "Degrés de liberté", "Alpha"),
+          Valeur = c(
+            round(res$statistic %||% NA, 4),
+            format(res$p_value, digits = 4, scientific = TRUE),
+            res$df %||% "N/A",
+            res$alpha
+          )
+        )
+      }
+    }, options = list(dom = 't', paging = FALSE))
+  })
+}
+
+# Fonctions de tests statistiques
+
+run_t_test <- function(df, var_quant, var_binaire) {
+  if (!var_quant %in% names(df) || !var_binaire %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  
+  groups <- split(df[[var_quant]], df[[var_binaire]])
+  if (length(groups) < 2) {
+    return(list(erreur = "Besoin d'au moins 2 groupes"))
+  }
+  
+  test <- t.test(groups[[1]], groups[[2]])
+  
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    df = test$parameter,
+    interpretation_significant = paste0("Il existe une différence significative de ", var_quant, " entre les groupes."),
+    interpretation_nonsignificant = paste0("Pas de différence significative de ", var_quant, " entre les groupes.")
+  )
+}
+
+run_wilcoxon <- function(df, var_quant, var_binaire) {
+  if (!var_quant %in% names(df) || !var_binaire %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  
+  groups <- split(df[[var_quant]], df[[var_binaire]])
+  if (length(groups) < 2) {
+    return(list(erreur = "Besoin d'au moins 2 groupes"))
+  }
+  
+  test <- wilcox.test(groups[[1]], groups[[2]])
+  
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    interpretation_significant = "Distribution significativement différente entre les groupes.",
+    interpretation_nonsignificant = "Pas de différence significative de distribution entre les groupes."
+  )
+}
+
+run_chi2 <- function(df, var1, var2) {
+  if (!var1 %in% names(df) || !var2 %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  
+  tab <- table(df[[var1]], df[[var2]])
+  test <- chisq.test(tab)
+  
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    df = test$parameter,
+    interpretation_significant = "Les variables sont significativement associées.",
+    interpretation_nonsignificant = "Pas d'association significative entre les variables."
+  )
+}
+
+run_anova <- function(df, var_quant, var_factor) {
+  if (!var_quant %in% names(df) || !var_factor %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  
+  formula <- as.formula(paste(var_quant, "~", var_factor))
+  test <- aov(formula, data = df)
+  summary_test <- summary(test)
+  
+  list(
+    test = summary_test,
+    p_value = summary_test[[1]][[1, "Pr(>F)"]],
+    statistic = summary_test[[1]][[1, "F value"]],
+    df = paste(summary_test[[1]][[1, "Df"]], ",", nrow(df) - 1),
+    interpretation_significant = "Au moins un groupe diffère significativement des autres.",
+    interpretation_nonsignificant = "Pas de différence significative entre les groupes."
+  )
+}
+
+run_kruskal <- function(df, var_quant, var_factor) {
+  if (!var_quant %in% names(df) || !var_factor %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  
+  test <- kruskal.test(df[[var_quant]] ~ df[[var_factor]])
+  
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    df = test$parameter,
+    interpretation_significant = "Distribution significativement différente entre les groupes.",
+    interpretation_nonsignificant = "Pas de différence significative de distribution entre les groupes."
+  )
+}
+
+run_correlation <- function(df, var_x, var_y, method) {
+  if (!var_x %in% names(df) || !var_y %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  
+  test <- cor.test(df[[var_x]], df[[var_y]], method = method)
+  
+  force <- if (abs(test$estimate) > 0.7) "forte" else if (abs(test$estimate) > 0.3) "modérée" else "faible"
+  direction <- if (test$estimate > 0) "positive" else "négative"
+  
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    df = test$parameter,
+    interpretation_significant = paste0("Corrélation ", force, " et ", direction, " entre les variables (r = ", round(test$estimate, 3), ")."),
+    interpretation_nonsignificant = "Pas de corrélation significative entre les variables."
+  )
+}
