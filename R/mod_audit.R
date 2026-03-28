@@ -161,7 +161,7 @@ mod_audit_server <- function(id, con) {
         labels = ~action,
         values = ~n,
         type = "pie",
-        marker = list(colors = c("#2980b9", "#27ae60", "#e67e22", "#c0392b"))
+        marker = list(colors = c("#2980b9", "#1C9950", "#e67e22", "#c0392b"))
       )
     })
     

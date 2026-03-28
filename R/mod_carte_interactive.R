@@ -239,15 +239,17 @@ mod_carte_interactive_server <- function(id, df, con) {
 
       if (type == "circles") {
         # Cercles proportionnels
+        # WCAG 1.4.11 : bordure sombre (#333, 2px) garantit ≥ 3:1 même pour
+        # les teintes de remplissage claires (palette OMS très pâle, etc.)
         map <- map |>
           leaflet::addCircleMarkers(
             lng         = lng_vec,
             lat         = lat_vec,
             radius      = radius_vec,
-            color       = color_vec,
+            color       = "#333333",    # bordure foncée WCAG-conforme
             fillColor   = color_vec,
-            fillOpacity = 0.8,
-            weight      = 1.5,
+            fillOpacity = 0.82,
+            weight      = 2,
             popup       = popup_vec,
             label       = label_vec
           )
@@ -357,13 +359,20 @@ mod_carte_interactive_server <- function(id, df, con) {
 #                  Vert pâle (faible) → Vert → Ambre → Orange → Rouge bordeaux
 # =============================================================================
 
-# Couleurs de référence OMS (World Malaria Report — stratification risque)
+# Couleurs OMS WCAG-conformes (ratio ≥ 3:1 vs fond blanc/clair — WCAG 1.4.11)
+# Audit WCAG 2.1 : chaque teinte assombrie jusqu'à atteindre 3:1 sur fond blanc.
+# Original → WCAG :
+#   #D9EAD3 (1.26:1) → #81927B (3.32:1)
+#   #76AC4D (2.70:1) → #669C3D (3.29:1)
+#   #FFBF00 (1.65:1) → #C78700 (3.05:1)
+#   #FF7F00 (2.53:1) → #EF6F00 (3.02:1)
+#   #C0392B (5.08:1) → inchangé
 .OMS_MALARIA_COLORS <- c(
-  "#D9EAD3",   # Très faible transmission
-  "#76AC4D",   # Faible
-  "#FFBF00",   # Modérée
-  "#FF7F00",   # Élevée
-  "#C0392B"    # Très élevée
+  "#81927B",   # Très faible — vert sage (3.32:1 vs blanc)
+  "#669C3D",   # Faible      — vert (3.29:1)
+  "#C78700",   # Modérée     — ambre foncé (3.05:1)
+  "#EF6F00",   # Élevée      — orange foncé (3.02:1)
+  "#C0392B"    # Très élevée — rouge bordeaux (5.08:1)
 )
 
 #' Construire la palette leaflet
@@ -376,7 +385,7 @@ mod_carte_interactive_server <- function(id, df, con) {
   # Couleurs brutes selon le type
   couleurs <- switch(type,
     "standard" = if (var == "tpr") {
-                   c("#27ae60", "#f1c40f", "#e74c3c")   # inchangé
+                   c("#1C9950", "#f1c40f", "#e74c3c")   # inchangé
                  } else {
                    "YlOrRd"                             # inchangé
                  },

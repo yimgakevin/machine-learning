@@ -747,7 +747,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       shiny::req(nrow(rt) > 0)
 
       # Couleur selon Rt > 1
-      rt$color <- ifelse(rt$Rt_mean > 1, "#e74c3c", "#27ae60")
+      rt$color <- ifelse(rt$Rt_mean > 1, "#e74c3c", "#1C9950")
 
       plotly::plot_ly(rt, x = ~date) |>
         # IC 95%
@@ -869,7 +869,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
         ) |>
         plotly::add_lines(
           y    = ~attendus,
-          line = list(color = "#27ae60", width = 1.5),
+          line = list(color = "#1C9950", width = 1.5),
           name = "Attendus"
         ) |>
         plotly::add_markers(
@@ -1017,7 +1017,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
           couleur = dplyr::case_when(
             ta > 10 ~ "#e74c3c",
             ta > 5  ~ "#e67e22",
-            TRUE    ~ "#27ae60"
+            TRUE    ~ "#1C9950"
           )
         ) |>
         dplyr::arrange(dplyr::desc(ta))

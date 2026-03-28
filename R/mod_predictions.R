@@ -771,13 +771,13 @@ mod_predictions_server <- function(id, df) {
       plotly::plot_ly(lc, x = ~n_train) |>
         plotly::add_lines(
           y    = ~rmse_tr,
-          line = list(color = "#27ae60", width = 2),
+          line = list(color = "#1C9950", width = 2),
           name = "RMSE entra\u00eenement",
           hovertemplate = "n\u202f=\u202f%{x}<br>RMSE entr.\u202f: %{y:.2f}<extra></extra>"
         ) |>
         plotly::add_markers(
           y      = ~rmse_tr,
-          marker = list(color = "#27ae60", size = 7),
+          marker = list(color = "#1C9950", size = 7),
           showlegend = FALSE
         ) |>
         plotly::add_lines(
@@ -812,7 +812,7 @@ mod_predictions_server <- function(id, df) {
         ) |>
         plotly::add_lines(
           data = futur, x = ~date, y = ~predit,
-          name = "Prévision", line = list(color = "#27ae60", width = 2.5)
+          name = "Prévision", line = list(color = "#1C9950", width = 2.5)
         ) |>
         plotly::add_ribbons(
           data = futur, x = ~date, ymin = ~lower, ymax = ~upper,

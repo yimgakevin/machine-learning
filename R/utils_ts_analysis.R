@@ -352,7 +352,7 @@ plot_stl_plotly <- function(stl_res, dates = NULL) {
 
   p1 <- mk(stl_res$observed,  "#2c3e50", "Observ\u00e9")
   p2 <- mk(stl_res$trend,     "#e74c3c", "Tendance")
-  p3 <- mk(stl_res$seasonal,  "#27ae60", "Saisonnalit\u00e9")
+  p3 <- mk(stl_res$seasonal,  "#1C9950", "Saisonnalit\u00e9")
   p4 <- plotly::plot_ly(x = x_vals, y = stl_res$remainder,
                          type = "scatter", mode = "markers+lines",
                          marker = list(size = 3, color = "#8e44ad"),
@@ -387,7 +387,7 @@ plot_seasonal_plotly <- function(seasonal_df, freq) {
 
   n_cycles <- max(seasonal_df$cycle)
   cols     <- grDevices::colorRampPalette(
-    c("#3498db", "#e74c3c", "#27ae60", "#f39c12", "#9b59b6")
+    c("#3498db", "#e74c3c", "#1C9950", "#D37C00", "#9b59b6")
   )(n_cycles)
 
   p <- plotly::plot_ly()
@@ -484,7 +484,7 @@ plot_resid_fitted_plotly <- function(fitted_vec, residuals_vec) {
     p <- plotly::add_lines(p,
       x    = smooth_df$x,
       y    = smooth_df$y,
-      line = list(color = "#27ae60", width = 2),
+      line = list(color = "#1C9950", width = 2),
       name = "Loess"
     )
   }

@@ -54,7 +54,7 @@ calculer_tendance_recente <- function(df) {
   } else if (variation < -20) {
     list(
       label = paste0("↘ En baisse (", round(variation, 1), "%)"),
-      couleur = "#27ae60",
+      couleur = "#1C9950",
       variation = variation
     )
   } else {
@@ -120,7 +120,7 @@ couleur_tpr <- function(tpr) {
   if (tpr > 0.30) return("#c0392b")      # Critique
   if (tpr > 0.15) return("#e67e22")      # Élevé
   if (tpr > 0.05) return("#f1c40f")      # Modéré
-  return("#27ae60")                       # Faible
+  return("#1C9950")                       # Faible
 }
 
 
@@ -134,7 +134,7 @@ couleur_risque <- function(niveau) {
     "critique" = "#c0392b",
     "élevé" = "#e67e22",
     "modéré" = "#3498db",
-    "faible" = "#27ae60",
+    "faible" = "#1C9950",
     "#95a5a6"
   )
 }

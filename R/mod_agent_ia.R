@@ -311,12 +311,12 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
       } else {
         data_ok <- !is.null(r_data()) && nrow(r_data()) > 0
         shiny::tagList(
-          shiny::span(shiny::icon("check-circle", style = "color:#27ae60;"),
+          shiny::span(shiny::icon("check-circle", style = "color:#1C9950;"),
                       " Agent connecté"),
           shiny::br(),
           shiny::span(
             if (data_ok) shiny::icon("database", style = "color:#2980b9;")
-            else         shiny::icon("exclamation-triangle", style = "color:#f39c12;"),
+            else         shiny::icon("exclamation-triangle", style = "color:#D37C00;"),
             if (data_ok) paste(" Données :", nrow(r_data()), "observations")
             else         " Aucune donnée chargée"
           )
@@ -476,8 +476,8 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
 
       val  <- res$validation
       score_color <- dplyr::case_when(
-        (val$score %||% 0) >= 0.8 ~ "#27ae60",
-        (val$score %||% 0) >= 0.6 ~ "#f39c12",
+        (val$score %||% 0) >= 0.8 ~ "#1C9950",
+        (val$score %||% 0) >= 0.6 ~ "#D37C00",
         TRUE                      ~ "#c0392b"
       )
 
@@ -571,7 +571,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
 private_score_badge <- function(score) {
   score  <- score %||% 0
   pct    <- round(score * 100)
-  color  <- if (score >= 0.8) "#27ae60" else if (score >= 0.6) "#f39c12" else "#c0392b"
+  color  <- if (score >= 0.8) "#1C9950" else if (score >= 0.6) "#D37C00" else "#c0392b"
   shiny::span(
     class = "score-badge",
     style = sprintf("background:%s20; color:%s; border:1px solid %s;", color, color, color),

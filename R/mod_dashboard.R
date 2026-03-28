@@ -552,7 +552,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
 
       pal_fun <- if (variable == "tpr") {
         leaflet::colorNumeric(
-          palette = c("#27ae60", "#f39c12", "#e74c3c"),
+          palette = c("#1C9950", "#D37C00", "#e74c3c"),
           domain  = c(0, 1),
           na.color = "#cccccc"
         )
@@ -578,7 +578,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
           <strong style='font-size:14px; color:#2c3e50;'>{district_nom}</strong><hr/>
           <table style='width:100%;'>
             <tr><td><b>TPR</b></td><td align='right'>
-              <span style='color:{ifelse(tpr>0.15,'#e74c3c','#27ae60');}'>
+              <span style='color:{ifelse(tpr>0.15,'#e74c3c','#1C9950');}'>
                 {round(tpr*100,1)}%
               </span>
             </td></tr>
@@ -678,7 +678,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
       )) +
         ggplot2::geom_point(shape = 21, alpha = 0.8, color = "white", stroke = 0.5) +
         ggplot2::scale_fill_gradientn(
-          colours = c("#2ecc71", "#f39c12", "#c0392b"),
+          colours = c("#2ecc71", "#D37C00", "#c0392b"),
           name    = label_var,
           labels  = if (var == "tpr")
             scales::percent_format(accuracy = 0.1)
@@ -761,7 +761,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
         cas_confirmes = "#c0392b",
         cas_testes    = "#2980b9",
         deces         = "#2c3e50",
-        guerisons     = "#27ae60",
+        guerisons     = "#1C9950",
         tpr           = "#e67e22"
       )
 
@@ -872,7 +872,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
           color = ~dplyr::case_when(
             tpr_moyen > 30 ~ "#c0392b",
             tpr_moyen > 15 ~ "#e67e22",
-            TRUE           ~ "#27ae60"
+            TRUE           ~ "#1C9950"
           ),
           line = list(color = "white", width = 0.5)
         ),
@@ -892,7 +892,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
           shapes = list(
             list(type = "line", x0 = 5, x1 = 5,
                  y0 = 0, y1 = 1, yref = "paper",
-                 line = list(color = "#27ae60", dash = "dash", width = 1.5)),
+                 line = list(color = "#1C9950", dash = "dash", width = 1.5)),
             list(type = "line", x0 = 15, x1 = 15,
                  y0 = 0, y1 = 1, yref = "paper",
                  line = list(color = "#e67e22", dash = "dash", width = 1.5))
@@ -900,7 +900,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
           annotations = list(
             list(x = 5.5,  y = 1, yref = "paper",
                  text = "Seuil OMS", showarrow = FALSE,
-                 font = list(color = "#27ae60", size = 10)),
+                 font = list(color = "#1C9950", size = 10)),
             list(x = 15.5, y = 0.9, yref = "paper",
                  text = "Alerte", showarrow = FALSE,
                  font = list(color = "#e67e22", size = 10))
@@ -1017,7 +1017,7 @@ mod_dashboard_server <- function(id, df, alertes, rv_global) {
           columns = "TPR (%)",
           backgroundColor = DT::styleInterval(
             c(5, 15, 30),
-            c("#27ae60", "#f1c40f", "#e67e22", "#c0392b")
+            c("#1C9950", "#f1c40f", "#e67e22", "#c0392b")
           )
         )
     })

@@ -277,7 +277,7 @@ mod_qualite_server <- function(id, con, df) {
         x = ~reorder(Colonne, Completude),
         y = ~Completude,
         type = "bar",
-        marker = list(color = "#27ae60")
+        marker = list(color = "#1C9950")
       ) |> plotly::layout(
         xaxis = list(title = "", tickangle = -45),
         yaxis = list(title = "% complétude", range = c(0, 100))

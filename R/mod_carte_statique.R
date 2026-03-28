@@ -250,13 +250,14 @@ mod_carte_statique_server <- function(id, df, con) {
 # Retourne la bonne ggplot2::scale_color_* selon la palette choisie
 # =============================================================================
 
-# Couleurs OMS (mêmes que mod_carte_interactive pour cohérence visuelle)
+# Couleurs OMS WCAG-conformes (cohérentes avec mod_carte_interactive)
+# Chaque couleur atteint ≥ 3:1 vs fond blanc (WCAG 1.4.11 Non-text Contrast)
 .OMS_MALARIA_COLORS_GG <- c(
-  "#D9EAD3",   # Très faible
-  "#76AC4D",   # Faible
-  "#FFBF00",   # Modérée
-  "#FF7F00",   # Élevée
-  "#C0392B"    # Très élevée
+  "#81927B",   # Très faible — 3.32:1 vs blanc
+  "#669C3D",   # Faible      — 3.29:1
+  "#C78700",   # Modérée     — 3.05:1
+  "#EF6F00",   # Élevée      — 3.02:1
+  "#C0392B"    # Très élevée — 5.08:1
 )
 
 #' Construire le scale_color ggplot2 selon la palette et la variable
@@ -270,9 +271,9 @@ mod_carte_statique_server <- function(id, df, con) {
 
     "standard" = ggplot2::scale_color_gradientn(
       colors = if (var == "tpr") {
-        c("#27ae60", "#f1c40f", "#e74c3c")   # Vert-Jaune-Rouge (TPR)
+        c("#1C9950", "#f1c40f", "#e74c3c")   # Vert-Jaune-Rouge (TPR)
       } else {
-        c("#2ecc71", "#f39c12", "#c0392b")   # Vert-Orange-Rouge (autres)
+        c("#2ecc71", "#D37C00", "#c0392b")   # Vert-Orange-Rouge (autres)
       },
       labels = lbl,
       name   = label_var
@@ -293,7 +294,7 @@ mod_carte_statique_server <- function(id, df, con) {
 
     # fallback = standard
     ggplot2::scale_color_gradientn(
-      colors = c("#2ecc71", "#f39c12", "#c0392b"),
+      colors = c("#2ecc71", "#D37C00", "#c0392b"),
       labels = lbl,
       name   = label_var
     )

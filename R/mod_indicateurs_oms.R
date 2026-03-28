@@ -627,14 +627,14 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
         plotly::add_lines(
           x    = range(prog_df$annee),
           y    = c(90, 90),
-          line = list(color = "#27ae60", dash = "dash"),
+          line = list(color = "#1C9950", dash = "dash"),
           name = "Cible 2030 (90%)"
         ) |>
         # Cible 2025 : 40%
         plotly::add_lines(
           x    = range(prog_df$annee),
           y    = c(40, 40),
-          line = list(color = "#f39c12", dash = "dash"),
+          line = list(color = "#D37C00", dash = "dash"),
           name = "Cible 2025 (40%)"
         ) |>
         plotly::layout(

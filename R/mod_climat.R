@@ -198,7 +198,7 @@ mod_climat_server <- function(id, con, date_debut, date_fin, districts) {
         y = ~.data[[res$var_epi]],
         type = "scatter",
         mode = "markers",
-        marker = list(color = "#27ae60", size = 8, opacity = 0.6)
+        marker = list(color = "#1C9950", size = 8, opacity = 0.6)
       ) |> plotly::layout(
         xaxis = list(title = paste(res$var_clim, "(lag)")),
         yaxis = list(title = res$var_epi)

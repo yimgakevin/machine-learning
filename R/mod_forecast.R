@@ -736,7 +736,7 @@ mod_forecast_server <- function(id, df, rv_global) {
         plotly::add_lines(
           x    = p$dates_futures,
           y    = p$mean,
-          line = list(color = "#27ae60", width = 2.5, dash = "dot"),
+          line = list(color = "#1C9950", width = 2.5, dash = "dot"),
           name = "Prévision",
           hovertemplate = "<b>%{x}</b><br>%{y:,.0f}<extra></extra>"
         ) |>
@@ -968,7 +968,9 @@ mod_forecast_server <- function(id, df, rv_global) {
         # Shapiro-Wilk résidu
         if (!is.null(rv$diag_resid$shapiro)) {
           sw  <- rv$diag_resid$shapiro
-          cls <- if (sw$p.value >= 0.05) "text-success" else "text-warning"
+          # text-warning (#ffc107) échoue WCAG AA (ratio 1.63:1 sur blanc).
+          # Remplacement par un ambre foncé (#A76900, ratio 4.50:1) — WCAG AA.
+          cls <- if (sw$p.value >= 0.05) "text-success" else "wcag-warning"
           shiny::span(
             class = cls,
             " \u2014 Shapiro\u202f: p\u202f=\u202f",
@@ -1048,7 +1050,7 @@ mod_forecast_server <- function(id, df, rv_global) {
         ) |>
         plotly::add_lines(
           y    = s$scenario,
-          line = list(color = "#27ae60", width = 2.5),
+          line = list(color = "#1C9950", width = 2.5),
           name = "Avec interventions"
         ) |>
         plotly::add_ribbons(

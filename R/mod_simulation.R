@@ -207,7 +207,7 @@ mod_simulation_server <- function(id, df, con) {
           x = ~mois,
           y = ~Scenario,
           name = "Avec interventions",
-          line = list(color = "#27ae60")
+          line = list(color = "#1C9950")
         ) |>
         plotly::layout(
           xaxis = list(title = "Mois"),

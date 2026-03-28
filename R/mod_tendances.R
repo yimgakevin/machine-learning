@@ -284,7 +284,7 @@ mod_tendances_server <- function(id, df, granularite) {
         x = ~x_vals,
         y = ~valeur,
         type = "bar",
-        marker = list(color = "#27ae60")
+        marker = list(color = "#1C9950")
       ) |> plotly::layout(
         xaxis = list(title = x_title),
         yaxis = list(title = "Total"),

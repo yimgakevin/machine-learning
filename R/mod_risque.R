@@ -199,7 +199,7 @@ mod_risque_server <- function(id, df) {
                     min_n = 1L)
       
       pal <- leaflet::colorNumeric(
-        palette = c("#27ae60", "#f1c40f", "#e67e22", "#c0392b"),
+        palette = c("#1C9950", "#f1c40f", "#e67e22", "#c0392b"),
         domain = c(0, 1)
       )
       
@@ -271,7 +271,7 @@ mod_risque_server <- function(id, df) {
           "Niveau",
           backgroundColor = DT::styleEqual(
             c("Faible", "Modéré", "Élevé", "Critique"),
-            c("#27ae60", "#f1c40f", "#e67e22", "#c0392b")
+            c("#1C9950", "#f1c40f", "#e67e22", "#c0392b")
           ),
           color = "white"
         )

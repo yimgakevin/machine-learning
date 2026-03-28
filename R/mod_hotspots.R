@@ -162,7 +162,7 @@ mod_hotspots_server <- function(id, df, con) {
       if (!is.null(res$clusters)) {
         d$cluster <- res$clusters
         pal <- leaflet::colorFactor(
-          palette = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#27ae60", "#2980b9"),
+          palette = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#1C9950", "#2980b9"),
           domain = unique(d$cluster)
         )
       } else {
@@ -207,7 +207,7 @@ mod_hotspots_server <- function(id, df, con) {
         labels = ~Cluster,
         values = ~n,
         type = "pie",
-        marker = list(colors = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#27ae60"))
+        marker = list(colors = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#1C9950"))
       ) |> plotly::layout(
         title = "Répartition des districts par cluster"
       )
