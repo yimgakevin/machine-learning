@@ -2,19 +2,22 @@
 # R/mod_forecast.R
 # Module Prévisions Épidémiologiques — Niveau Mondial
 # ARIMA · ETS · Holt-Winters · Ensemble · Scénarios d'intervention
-# Malaria AI Decision System
+# Calcul ASYNCHRONE via future + promises (non-bloquant)
 # =============================================================================
 
-# ---------------------------------------------------------------------------
+
+# =============================================================================
 # MOTEUR DE PRÉVISION
-# ---------------------------------------------------------------------------
+# (Fonctions pures — sans dépendances Shiny pour compatibilité workers)
+# =============================================================================
 
 #' Prévision ARIMA auto avec détection de saisonnalité
 #' @param ts_data ts ou vecteur numérique
 #' @param h Horizon de prévision
-#' @return list(mean, lower80, upper80, lower95, upper95, model_name)
+#' @return list(mean, lower80, upper80, lower95, upper95, model_name, AIC, BIC)
 prevoir_arima <- function(ts_data, h = 12) {
-  shiny::req(requireNamespace("forecast", quietly = TRUE))
+  if (!requireNamespace("forecast", quietly = TRUE))
+    stop("Package 'forecast' requis pour ARIMA.")
   fit  <- forecast::auto.arima(ts_data, seasonal = TRUE, stepwise = FALSE,
                                 approximation = TRUE)
   prev <- forecast::forecast(fit, h = h, level = c(80, 95))
@@ -32,7 +35,8 @@ prevoir_arima <- function(ts_data, h = 12) {
 
 #' Prévision ETS (Exponential Smoothing State Space)
 prevoir_ets <- function(ts_data, h = 12) {
-  shiny::req(requireNamespace("forecast", quietly = TRUE))
+  if (!requireNamespace("forecast", quietly = TRUE))
+    stop("Package 'forecast' requis pour ETS.")
   fit  <- forecast::ets(ts_data)
   prev <- forecast::forecast(fit, h = h, level = c(80, 95))
   list(
@@ -50,7 +54,8 @@ prevoir_ets <- function(ts_data, h = 12) {
 
 #' Prévision Holt-Winters (tendance + saisonnalité)
 prevoir_hw <- function(ts_data, h = 12) {
-  shiny::req(requireNamespace("forecast", quietly = TRUE))
+  if (!requireNamespace("forecast", quietly = TRUE))
+    stop("Package 'forecast' requis pour Holt-Winters.")
   tryCatch({
     fit  <- stats::HoltWinters(ts_data)
     prev <- forecast::forecast(fit, h = h, level = c(80, 95))
@@ -75,7 +80,7 @@ prevoir_ensemble <- function(ts_data, h = 12) {
 
   models   <- Filter(Negate(is.null), list(m1, m2, m3))
   n_models <- length(models)
-  if (n_models == 0) return(NULL)
+  if (n_models == 0) stop("Tous les modèles de l'ensemble ont échoué.")
 
   mean_ens <- Reduce("+", lapply(models, `[[`, "mean")) / n_models
   lo80_ens <- Reduce("+", lapply(models, `[[`, "lower80")) / n_models
@@ -98,7 +103,8 @@ prevoir_ensemble <- function(ts_data, h = 12) {
 
 #' Backtesting k-fold temporel
 backtester <- function(ts_data, methode = "arima", n_folds = 4L, h = 4L) {
-  shiny::req(requireNamespace("forecast", quietly = TRUE))
+  if (!requireNamespace("forecast", quietly = TRUE))
+    stop("Package 'forecast' requis pour le backtesting.")
   n <- length(ts_data)
   if (n < h * 2 + n_folds) return(NULL)
 
@@ -111,21 +117,19 @@ backtester <- function(ts_data, methode = "arima", n_folds = 4L, h = 4L) {
   )
 
   resultats <- lapply(seq_len(n_folds), function(k) {
-    test_end   <- n - (k - 1) * h
-    train_end  <- test_end - h
+    test_end  <- n - (k - 1) * h
+    train_end <- test_end - h
     if (train_end < 10) return(NULL)
 
     train <- stats::ts(ts_data[seq_len(train_end)],
                        frequency = stats::frequency(ts_data))
     obs   <- ts_data[seq(train_end + 1, min(test_end, n))]
-
     pred  <- tryCatch(fn_pred(train, length(obs)), error = function(e) NULL)
     if (is.null(pred)) return(NULL)
 
     mae  <- mean(abs(pred$mean - obs), na.rm = TRUE)
     rmse <- sqrt(mean((pred$mean - obs)^2, na.rm = TRUE))
     mape <- mean(abs((pred$mean - obs) / pmax(obs, 1)) * 100, na.rm = TRUE)
-
     list(fold = k, MAE = round(mae, 1), RMSE = round(rmse, 1),
          MAPE = round(mape, 1))
   })
@@ -133,9 +137,9 @@ backtester <- function(ts_data, methode = "arima", n_folds = 4L, h = 4L) {
 }
 
 
-# ===========================================================================
-# UI
-# ===========================================================================
+# =============================================================================
+# UI  (inchangée)
+# =============================================================================
 
 #' UI du module Prévisions
 #' @param id Namespace
@@ -144,7 +148,6 @@ mod_forecast_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
-    # ── Panneau de contrôle ────────────────────────────────────────────────
     shiny::fluidRow(
       shiny::column(12,
         bs4Dash::bs4Card(
@@ -153,22 +156,20 @@ mod_forecast_ui <- function(id) {
           shiny::fluidRow(
             shiny::column(2,
               shinyWidgets::pickerInput(
-                ns("variable"),
-                "Indicateur",
+                ns("variable"), "Indicateur",
                 choices = c(
-                  "Cas confirmés"   = "cas_confirmes",
-                  "Cas testés"      = "cas_testes",
-                  "Décès"           = "deces",
-                  "Hospitalisés"    = "cas_hospitalises"
+                  "Cas confirmés"    = "cas_confirmes",
+                  "Cas testés"       = "cas_testes",
+                  "Décès"            = "deces",
+                  "Hospitalisés"     = "cas_hospitalises"
                 ),
                 selected = "cas_confirmes"
               )
             ),
             shiny::column(2,
               shinyWidgets::pickerInput(
-                ns("granularite"),
-                "Granularité",
-                choices = c("Hebdomadaire" = "week", "Mensuelle" = "month"),
+                ns("granularite"), "Granularité",
+                choices  = c("Hebdomadaire" = "week", "Mensuelle" = "month"),
                 selected = "month"
               )
             ),
@@ -178,23 +179,20 @@ mod_forecast_ui <- function(id) {
             ),
             shiny::column(2,
               shinyWidgets::pickerInput(
-                ns("methode"),
-                "Méthode",
+                ns("methode"), "Méthode",
                 choices = c(
                   "Ensemble (recommandé)" = "ensemble",
-                  "ARIMA auto"           = "arima",
-                  "ETS"                  = "ets",
-                  "Holt-Winters"         = "hw"
+                  "ARIMA auto"            = "arima",
+                  "ETS"                   = "ets",
+                  "Holt-Winters"          = "hw"
                 ),
                 selected = "ensemble"
               )
             ),
             shiny::column(2,
               shinyWidgets::pickerInput(
-                ns("district"),
-                "District",
-                choices  = c("Total" = ""),
-                multiple = FALSE
+                ns("district"), "District",
+                choices = c("Total" = ""), multiple = FALSE
               )
             ),
             shiny::column(2,
@@ -210,7 +208,6 @@ mod_forecast_ui <- function(id) {
       )
     ),
 
-    # ── Graphique principal ────────────────────────────────────────────────
     shiny::fluidRow(
       shiny::column(9,
         bs4Dash::bs4Card(
@@ -241,7 +238,6 @@ mod_forecast_ui <- function(id) {
       )
     ),
 
-    # ── Scénarios d'intervention ───────────────────────────────────────────
     shiny::fluidRow(
       shiny::column(12,
         bs4Dash::bs4Card(
@@ -250,7 +246,6 @@ mod_forecast_ui <- function(id) {
           ),
           status = "warning", solidHeader = TRUE, width = 12,
           collapsible = TRUE, collapsed = FALSE,
-
           shiny::fluidRow(
             shiny::column(3,
               shiny::h6("Couverture MII (%)"),
@@ -292,7 +287,6 @@ mod_forecast_ui <- function(id) {
       )
     ),
 
-    # ── Tableau des prévisions ─────────────────────────────────────────────
     shiny::fluidRow(
       shiny::column(12,
         bs4Dash::bs4Card(
@@ -308,9 +302,9 @@ mod_forecast_ui <- function(id) {
 }
 
 
-# ===========================================================================
+# =============================================================================
 # SERVER
-# ===========================================================================
+# =============================================================================
 
 #' Serveur du module Prévisions
 #' @param id Namespace
@@ -321,7 +315,15 @@ mod_forecast_server <- function(id, df, rv_global) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
-    # ── Mise à jour des choix ──────────────────────────────────────────────
+    # ── État réactif ──────────────────────────────────────────────────────────
+    rv <- shiny::reactiveValues(
+      forecast_result = NULL,   # résultat de la dernière prévision réussie
+      backtest_result = NULL,   # résultat du backtesting (même worker)
+      forecasting     = FALSE,  # TRUE pendant le calcul async
+      error_msg       = NULL
+    )
+
+    # ── Mise à jour des choix de district ────────────────────────────────────
     shiny::observe({
       d <- df()
       shiny::req(nrow(d) > 0)
@@ -333,11 +335,11 @@ mod_forecast_server <- function(id, df, rv_global) {
                                       choices = dists, selected = "")
     })
 
-    # ── Série temporelle préparée ─────────────────────────────────────────
+    # ── Série temporelle préparée (réactive, synchrone et rapide) ─────────────
     serie_ts <- shiny::reactive({
       d    <- df()
       shiny::req(nrow(d) > 0)
-      var  <- input$variable  %||% "cas_confirmes"
+      var  <- input$variable   %||% "cas_confirmes"
       gran <- input$granularite %||% "month"
 
       if (nzchar(input$district %||% "")) {
@@ -357,7 +359,7 @@ mod_forecast_server <- function(id, df, rv_global) {
         ) |>
         dplyr::arrange(periode)
 
-      freq <- if (gran == "week") 52 else 12
+      freq <- if (gran == "week") 52L else 12L
       list(
         data   = d_agg,
         ts_obj = stats::ts(d_agg$valeur, frequency = freq),
@@ -366,121 +368,34 @@ mod_forecast_server <- function(id, df, rv_global) {
       )
     })
 
-    # ── Calcul prévision ──────────────────────────────────────────────────
-    prev_result <- shiny::eventReactive(input$btn_prevision, {
-      serie  <- serie_ts()
-      shiny::req(length(serie$ts_obj) >= 12)
-
-      h       <- input$horizon %||% 12L
-      methode <- input$methode %||% "ensemble"
-
-      fn <- switch(methode,
-        "ensemble" = prevoir_ensemble,
-        "arima"    = prevoir_arima,
-        "ets"      = prevoir_ets,
-        "hw"       = prevoir_hw,
-        prevoir_ensemble
-      )
-
-      withProgress(message = "Calcul des prévisions…", value = 0.5, {
-        prev <- tryCatch(fn(serie$ts_obj, h), error = function(e) {
-          shinyWidgets::sendSweetAlert(
-            session, "Erreur de prévision", e$message, "error")
-          NULL
-        })
-      })
-      shiny::req(prev)
-
-      # Générer les dates futures
-      last_date <- max(serie$data$periode)
-      unit      <- if (serie$gran == "week") "week" else "month"
-      dates_fut <- seq(last_date, by = unit, length.out = h + 1L)[-1L]
-
-      prev$dates_historiques <- serie$data$periode
-      prev$valeurs_hist      <- serie$data$valeur
-      prev$dates_futures     <- dates_fut
-      prev$methode           <- methode
-      prev$variable          <- input$variable %||% "cas_confirmes"
-      prev
-    })
-
-    # ── Sous-titre ─────────────────────────────────────────────────────────
-    output$forecast_subtitle <- shiny::renderUI({
-      p <- prev_result()
-      shiny::req(p)
-      shiny::div(
-        class = "text-muted small mb-1",
-        shiny::icon("info-circle"),
-        glue::glue(
-          " Modèle : {p$model_name} | AIC : {p$AIC %||% 'N/D'} | ",
-          "Horizon : {length(p$mean)} périodes"
-        )
-      )
-    })
-
-    # ── Graphique principal ───────────────────────────────────────────────
-    output$plot_forecast <- plotly::renderPlotly({
-      p <- prev_result()
-      shiny::req(p)
-
-      libelle <- switch(p$variable,
-        "cas_confirmes"   = "Cas confirmés",
-        "cas_testes"      = "Cas testés",
-        "deces"           = "Décès",
-        "cas_hospitalises"= "Hospitalisés",
-        p$variable
-      )
-
-      plotly::plot_ly() |>
-        # IC 95%
-        plotly::add_ribbons(
-          x    = c(p$dates_futures, rev(p$dates_futures)),
-          y    = c(p$upper95, rev(p$lower95)),
-          fillcolor = "rgba(52,152,219,0.15)",
-          line = list(color = "transparent"),
-          name = "IC 95%", showlegend = TRUE
-        ) |>
-        # IC 80%
-        plotly::add_ribbons(
-          x    = c(p$dates_futures, rev(p$dates_futures)),
-          y    = c(p$upper80, rev(p$lower80)),
-          fillcolor = "rgba(52,152,219,0.30)",
-          line = list(color = "transparent"),
-          name = "IC 80%", showlegend = TRUE
-        ) |>
-        # Historique
-        plotly::add_lines(
-          x    = p$dates_historiques,
-          y    = p$valeurs_hist,
-          line = list(color = "#2c3e50", width = 2),
-          name = "Historique"
-        ) |>
-        # Prévision
-        plotly::add_lines(
-          x    = p$dates_futures,
-          y    = p$mean,
-          line = list(color = "#27ae60", width = 2.5, dash = "dot"),
-          name = "Prévision",
-          hovertemplate = "<b>%{x}</b><br>%{y:,.0f}<extra></extra>"
-        ) |>
-        # Ligne de séparation historique/prévision
-        plotly::add_vline(
-          x         = as.numeric(min(p$dates_futures)) * 1000,
-          line      = list(dash = "dash", color = "grey", width = 1),
-          annotation = list(text = "Aujourd'hui", showarrow = FALSE)
-        ) |>
-        plotly::layout(
-          xaxis     = list(title = ""),
-          yaxis     = list(title = libelle, rangemode = "tozero"),
-          hovermode = "x unified",
-          legend    = list(orientation = "h", y = -0.2)
-        )
-    })
-
-    # ── Infos modèle ──────────────────────────────────────────────────────
+    # ── Statut affiché dans "Performance du modèle" ───────────────────────────
     output$model_info <- shiny::renderUI({
-      p <- prev_result()
-      shiny::req(p)
+      # En cours
+      if (isTRUE(rv$forecasting)) {
+        return(shiny::div(
+          class = "alert alert-info",
+          shiny::icon("spinner fa-spin"),
+          " Calcul en cours dans un worker séparé…"
+        ))
+      }
+      # Erreur
+      if (!is.null(rv$error_msg)) {
+        return(shiny::div(
+          class = "alert alert-danger",
+          shiny::icon("exclamation-triangle"), " ",
+          shiny::strong("Erreur : "), rv$error_msg
+        ))
+      }
+      # Résultat disponible
+      p <- rv$forecast_result
+      if (is.null(p)) {
+        return(shiny::div(
+          class = "text-muted small",
+          shiny::icon("info-circle"),
+          " Cliquez sur « Prévoir » pour lancer le calcul."
+        ))
+      }
+
       shiny::tagList(
         shiny::div(class = "alert alert-success",
           shiny::icon("robot"),
@@ -492,9 +407,7 @@ mod_forecast_server <- function(id, df, rv_global) {
             shiny::tags$ul(
               lapply(p$models, function(m)
                 shiny::tags$li(m$model_name,
-                  if (!is.na(m$AIC))
-                    paste0(" (AIC: ", m$AIC, ")")
-                  else "")
+                  if (!is.na(m$AIC)) paste0(" (AIC: ", m$AIC, ")") else "")
               )
             )
           )
@@ -506,21 +419,184 @@ mod_forecast_server <- function(id, df, rv_global) {
       )
     })
 
-    # ── Backtesting ──────────────────────────────────────────────────────
-    output$backtest_table <- DT::renderDT({
-      serie <- serie_ts()
-      shiny::req(length(serie$ts_obj) >= 20)
-      methode <- input$methode %||% "ensemble"
+    # =========================================================================
+    # Prévision ASYNCHRONE
+    # =========================================================================
+    shiny::observeEvent(input$btn_prevision, {
 
-      bt <- tryCatch(
-        backtester(serie$ts_obj, methode, n_folds = 4L, h = 3L),
-        error = function(e) NULL
-      )
-      if (is.null(bt) || nrow(bt) == 0) {
-        return(DT::datatable(data.frame(
-          Message = "Données insuffisantes pour le backtesting")))
+      # ── Bloquer les clics multiples ────────────────────────────────────────
+      shinyjs::disable("btn_prevision")
+
+      # ── 1. Capturer les inputs comme valeurs R ordinaires ──────────────────
+      #       OBLIGATOIRE : pas d'accès aux reactives dans un worker
+      serie   <- tryCatch(serie_ts(), error = function(e) NULL)
+      h       <- as.integer(input$horizon %||% 12L)
+      methode <- input$methode  %||% "ensemble"
+      variable <- input$variable %||% "cas_confirmes"
+
+      # ── 2. Validation synchrone ────────────────────────────────────────────
+      if (is.null(serie) || length(serie$ts_obj) < 12) {
+        shinyjs::enable("btn_prevision")
+        rv$error_msg <- "Série temporelle trop courte (minimum 12 périodes)."
+        notify_warn("Données insuffisantes — au moins 12 périodes requises.")
+        return()
       }
 
+      # ── 3. Passer en état "en cours" ───────────────────────────────────────
+      rv$error_msg <- NULL
+      rv$forecasting <- TRUE
+
+      # ── 4. Worker séparé : forecast + backtest en une seule passe ─────────
+      #
+      # RÈGLES dans future_promise({...}) :
+      #   ✗ Jamais input$, output$, session, rv$, shiny::req()
+      #   ✓ Uniquement série, h, methode, variable (valeurs capturées ci-dessus)
+      #   ✓ prevoir_*, backtester auto-détectés comme globaux par {future}
+      #
+      promises::future_promise({
+
+        # Sélection de la fonction de prévision
+        fn <- switch(methode,
+          "ensemble" = prevoir_ensemble,
+          "arima"    = prevoir_arima,
+          "ets"      = prevoir_ets,
+          "hw"       = prevoir_hw,
+          prevoir_ensemble
+        )
+
+        # Calcul de la prévision principale
+        prev <- fn(serie$ts_obj, h)
+
+        # Dates futures
+        last_date <- max(serie$data$periode)
+        unit      <- if (serie$gran == "week") "week" else "month"
+        dates_fut <- seq(last_date, by = unit, length.out = h + 1L)[-1L]
+
+        # Backtesting dans le même worker (évite un 2e aller-retour réseau)
+        bt <- tryCatch(
+          backtester(serie$ts_obj, methode, n_folds = 4L, h = 3L),
+          error = function(e) NULL
+        )
+
+        # Retour : tout comme liste R ordinaire
+        list(
+          forecast = c(
+            prev,
+            list(
+              dates_historiques = serie$data$periode,
+              valeurs_hist      = serie$data$valeur,
+              dates_futures     = dates_fut,
+              methode           = methode,
+              variable          = variable
+            )
+          ),
+          backtest = bt
+        )
+
+      }, seed = TRUE,
+         packages = c("forecast", "dplyr", "lubridate", "stats")
+      ) |>
+
+      # ── 5. Résolution : succès ─────────────────────────────────────────────
+      promises::then(
+        onFulfilled = function(result) {
+          rv$forecast_result <- result$forecast
+          rv$backtest_result <- result$backtest
+          rv$forecasting     <- FALSE
+          rv$error_msg       <- NULL
+          shinyjs::enable("btn_prevision")
+          notify_ok(glue::glue(
+            "Prévision terminée — {result$forecast$model_name} ",
+            "sur {length(result$forecast$mean)} périodes."
+          ))
+        },
+
+        # ── 6. Résolution : erreur ─────────────────────────────────────────
+        onRejected = function(e) {
+          rv$error_msg   <- conditionMessage(e)
+          rv$forecasting <- FALSE
+          shinyjs::enable("btn_prevision")
+          notify_error(paste("Prévision échouée :", conditionMessage(e)))
+        }
+      )
+    })
+
+    # ── Sous-titre du graphique ───────────────────────────────────────────────
+    output$forecast_subtitle <- shiny::renderUI({
+      p <- rv$forecast_result
+      shiny::req(!is.null(p))
+      shiny::div(
+        class = "text-muted small mb-1",
+        shiny::icon("info-circle"),
+        glue::glue(
+          " Modèle : {p$model_name} | AIC : {p$AIC %||% 'N/D'} | ",
+          "Horizon : {length(p$mean)} périodes"
+        )
+      )
+    })
+
+    # ── Graphique principal ───────────────────────────────────────────────────
+    output$plot_forecast <- plotly::renderPlotly({
+      p <- rv$forecast_result
+      shiny::req(!is.null(p))
+
+      libelle <- switch(p$variable,
+        "cas_confirmes"    = "Cas confirmés",
+        "cas_testes"       = "Cas testés",
+        "deces"            = "Décès",
+        "cas_hospitalises" = "Hospitalisés",
+        p$variable
+      )
+
+      plotly::plot_ly() |>
+        plotly::add_ribbons(
+          x    = c(p$dates_futures, rev(p$dates_futures)),
+          y    = c(p$upper95, rev(p$lower95)),
+          fillcolor = "rgba(52,152,219,0.15)",
+          line = list(color = "transparent"),
+          name = "IC 95%", showlegend = TRUE
+        ) |>
+        plotly::add_ribbons(
+          x    = c(p$dates_futures, rev(p$dates_futures)),
+          y    = c(p$upper80, rev(p$lower80)),
+          fillcolor = "rgba(52,152,219,0.30)",
+          line = list(color = "transparent"),
+          name = "IC 80%", showlegend = TRUE
+        ) |>
+        plotly::add_lines(
+          x    = p$dates_historiques,
+          y    = p$valeurs_hist,
+          line = list(color = "#2c3e50", width = 2),
+          name = "Historique"
+        ) |>
+        plotly::add_lines(
+          x    = p$dates_futures,
+          y    = p$mean,
+          line = list(color = "#27ae60", width = 2.5, dash = "dot"),
+          name = "Prévision",
+          hovertemplate = "<b>%{x}</b><br>%{y:,.0f}<extra></extra>"
+        ) |>
+        plotly::add_vline(
+          x          = as.numeric(min(p$dates_futures)) * 1000,
+          line       = list(dash = "dash", color = "grey", width = 1),
+          annotation = list(text = "Aujourd'hui", showarrow = FALSE)
+        ) |>
+        plotly::layout(
+          xaxis     = list(title = ""),
+          yaxis     = list(title = libelle, rangemode = "tozero"),
+          hovermode = "x unified",
+          legend    = list(orientation = "h", y = -0.2)
+        )
+    })
+
+    # ── Tableau backtesting ───────────────────────────────────────────────────
+    output$backtest_table <- DT::renderDT({
+      bt <- rv$backtest_result
+      if (is.null(bt) || nrow(bt) == 0) {
+        return(DT::datatable(data.frame(
+          Message = "Backtesting non disponible (données insuffisantes)"
+        )))
+      }
       DT::datatable(
         bt,
         options  = list(dom = "t", pageLength = 5),
@@ -532,17 +608,17 @@ mod_forecast_server <- function(id, df, rv_global) {
             c(10, 20), c("#d4edda", "#fff3cd", "#f8d7da")))
     })
 
-    # ── Tableau CSV ──────────────────────────────────────────────────────
+    # ── Tableau CSV ───────────────────────────────────────────────────────────
     output$forecast_table <- DT::renderDT({
-      p <- prev_result()
-      shiny::req(p)
+      p <- rv$forecast_result
+      shiny::req(!is.null(p))
       df_out <- tibble::tibble(
-        Date       = p$dates_futures,
-        Prévision  = round(p$mean, 0),
-        `IC80 bas` = round(p$lower80, 0),
-        `IC80 haut`= round(p$upper80, 0),
-        `IC95 bas` = round(p$lower95, 0),
-        `IC95 haut`= round(p$upper95, 0)
+        Date        = p$dates_futures,
+        Prévision   = round(p$mean, 0),
+        `IC80 bas`  = round(p$lower80, 0),
+        `IC80 haut` = round(p$upper80, 0),
+        `IC95 bas`  = round(p$lower95, 0),
+        `IC95 haut` = round(p$upper95, 0)
       )
       DT::datatable(df_out, rownames = FALSE,
                     options = list(pageLength = 15, scrollX = TRUE)) |>
@@ -552,9 +628,9 @@ mod_forecast_server <- function(id, df, rv_global) {
     output$dl_forecast_csv <- shiny::downloadHandler(
       filename = function()
         glue::glue("previsions_malaria_{Sys.Date()}.csv"),
-      content  = function(file) {
-        p <- prev_result()
-        shiny::req(p)
+      content = function(file) {
+        p <- rv$forecast_result
+        shiny::req(!is.null(p))
         readr::write_csv(tibble::tibble(
           date      = p$dates_futures,
           prevision = round(p$mean, 0),
@@ -565,20 +641,18 @@ mod_forecast_server <- function(id, df, rv_global) {
       }
     )
 
-    # ── SCÉNARIOS D'INTERVENTION ──────────────────────────────────────────
+    # =========================================================================
+    # Scénarios d'intervention
+    # (calcul purement arithmétique → synchrone, rapide)
+    # =========================================================================
     scenario_result <- shiny::eventReactive(input$btn_scenario, {
-      p <- tryCatch(prev_result(), error = function(e) NULL)
-      shiny::req(p)
+      p <- rv$forecast_result
+      shiny::req(!is.null(p), !isTRUE(rv$forecasting))
 
-      # Efficacités standards (littérature OMS)
       eff <- list(
-        mii  = 0.28,   # 28% réduction transmission (Cochrane)
-        irs  = 0.23,   # 23% (WHO position statement)
-        act  = 0.19,   # 19% (traitements précoces)
-        tpi  = 0.30,   # 30% (chez femmes enceintes, proxy)
-        test = 0.12    # 12% (amélioration triage)
+        mii  = 0.28, irs  = 0.23, act  = 0.19,
+        tpi  = 0.30, test = 0.12
       )
-
       impact <- 1 - prod(c(
         1 - eff$mii  * (input$sc_mii  / 100),
         1 - eff$irs  * (input$sc_irs  / 100),
@@ -587,15 +661,13 @@ mod_forecast_server <- function(id, df, rv_global) {
         1 - eff$test * (input$sc_test / 100)
       ))
 
-      delai  <- input$sc_delai %||% 4L
-      h      <- length(p$mean)
-
-      # Courbe de montée en puissance progressive
+      delai    <- input$sc_delai %||% 4L
+      h        <- length(p$mean)
       rampe    <- pmin(1, seq(0, 1, length.out = h) * h / pmax(1, delai))
       scenario <- p$mean * (1 - impact * rampe)
 
       cas_evites   <- round(sum(pmax(0, p$mean - scenario)))
-      deces_evites <- round(cas_evites * 0.015)  # CFR 1.5%
+      deces_evites <- round(cas_evites * 0.015)
 
       list(
         baseline     = p$mean,
@@ -610,7 +682,6 @@ mod_forecast_server <- function(id, df, rv_global) {
     output$plot_scenarios <- plotly::renderPlotly({
       s <- scenario_result()
       shiny::req(s)
-
       plotly::plot_ly(x = s$dates) |>
         plotly::add_lines(
           y    = s$baseline,
@@ -623,9 +694,9 @@ mod_forecast_server <- function(id, df, rv_global) {
           name = "Avec interventions"
         ) |>
         plotly::add_ribbons(
-          ymin = s$scenario, ymax = s$baseline,
+          ymin      = s$scenario, ymax = s$baseline,
           fillcolor = "rgba(39,174,96,0.15)",
-          line = list(color = "transparent"),
+          line      = list(color = "transparent"),
           name = "Cas évités", showlegend = TRUE
         ) |>
         plotly::layout(
@@ -642,13 +713,10 @@ mod_forecast_server <- function(id, df, rv_global) {
       shiny::req(s)
       shiny::tagList(
         shiny::div(class = "alert alert-success",
-          shiny::icon("shield-halved"),
+          shiny::icon("shield-halved"), shiny::br(),
+          shiny::strong(paste0(scales::comma(s$cas_evites), " cas évités")),
           shiny::br(),
-          shiny::strong(paste0(scales::comma(s$cas_evites),
-                               " cas évités")),
-          shiny::br(),
-          shiny::strong(paste0(scales::comma(s$deces_evites),
-                               " décès évités")),
+          shiny::strong(paste0(scales::comma(s$deces_evites), " décès évités")),
           shiny::br(),
           shiny::em(paste0("Réduction estimée : ", s$impact_pct, "%"))
         )
