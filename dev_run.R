@@ -67,13 +67,14 @@ cat("── Étape 3/4 : Chargement des fichiers R ─────────�
   "mod_authentification.R", "mod_dashboard.R",
   "mod_tendances.R", "mod_stats_descriptives.R", "mod_tests_statistiques.R",
   "mod_carte_interactive.R", "mod_carte_statique.R", "mod_hotspots.R",
-  "mod_predictions.R", "mod_risque.R", "mod_anomalies.R",
+  "mod_predictions.R", "mod_cas_temoin.R", "mod_longitudinales.R", "mod_transversales.R", "mod_risque.R", "mod_anomalies.R",
   "mod_survie.R", "mod_cox.R", "mod_climat.R", "mod_simulation.R",
   "mod_epidemio.R", "mod_forecast.R", "mod_indicateurs_oms.R",
   "mod_alertes.R", "mod_notifications.R", "mod_admin.R",
   "mod_import.R", "mod_qualite.R",
   "mod_rapports.R", "mod_dhis2_export.R", "mod_aide.R",
   "app_ui.R", "app_server.R", "run_app.R"
+  
 )
 
 # Fichiers existants dans l'ordre voulu + les restants

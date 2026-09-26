@@ -322,7 +322,7 @@ mod_dhis2_export_server <- function(id, df) {
         output$dhis2_result <- shiny::renderUI(
           shiny::div(
             class = if (ok) "alert alert-success" else "alert alert-danger",
-            shiny::icon(if (ok) "check-circle" else "times-circle"), " ",
+            shiny::icon(if (isTRUE(ok)) "check-circle" else "times-circle"), " ",
             if (ok)
               glue::glue("Push réussi (HTTP {result$status})",
                          "{if (isTRUE(input$d2_dryrun)) ' — MODE SIMULATION' else ''}")

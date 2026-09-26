@@ -20,14 +20,9 @@ mod_cox_ui <- function(id) {
           shinyWidgets::pickerInput(
             ns("var_covar"),
             "Covariables",
-            choices = c(
-              "TPR" = "tpr",
-              "Incidence" = "incidence_pour_1000",
-              "Groupe d'âge" = "age_groupe",
-              "Sexe" = "sexe"
-            ),
+            choices = NULL, # Peuplé dynamiquement
             multiple = TRUE,
-            selected = c("tpr", "age_groupe")
+            options = list(`live-search` = TRUE)
           ),
           
           shiny::hr(),
@@ -44,7 +39,8 @@ mod_cox_ui <- function(id) {
             shinyWidgets::pickerInput(
               ns("var_strata"),
               "Variable de stratification",
-              choices = c("district_nom", "region_nom", "age_groupe")
+              choices = NULL, # Peuplé dynamiquement
+              options = list(`live-search` = TRUE)
             )
           ),
           
@@ -92,49 +88,88 @@ mod_cox_ui <- function(id) {
 #' @param id Namespace
 #' @param df Reactive — tibble de cas
 #' @export
-mod_cox_server <- function(id, df) {
+mod_cox_server <- function(id, df, df_individuel = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
     w <- make_waiter(ns("plot_hr"), "Ajustement du modèle de Cox…")
 
+    # ── Peuplement dynamique ────────────────────────────────────────────────
+    shiny::observe({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols_num <- names(d)[sapply(d, is.numeric)]
+      cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
+      
+      shinyWidgets::updatePickerInput(
+        session, "var_covar",
+        choices = c(cols_num, cols_cat),
+        selected = head(cols_num, 2)
+      )
+      
+      shinyWidgets::updatePickerInput(
+        session, "var_strata",
+        choices = cols_cat,
+        selected = if(length(cols_cat) > 0) cols_cat[1] else character(0)
+      )
+    })
+
     # Ajustement du modèle
     cox_result <- shiny::eventReactive(input$btn_ajuster, {
       w$show()
       on.exit(w$hide(), add = TRUE)
+
+      # Préférer les données individuelles si disponibles
+      d_indiv <- if (!is.null(df_individuel)) df_individuel() else tibble::tibble()
       d <- df()
-      if (is.null(d) || nrow(d) == 0) {
+
+      if ((is.null(d_indiv) || nrow(d_indiv) == 0) &&
+          (is.null(d) || nrow(d) == 0)) {
         notify_warn("Aucune donnée disponible pour le modèle de Cox.")
         return(NULL)
       }
 
-      # ── Construction identique à mod_survie (unité = district) ────────────
-      df_cox <- d |>
-        dplyr::arrange(district_id, date) |>
-        dplyr::group_by(district_id) |>
-        dplyr::summarise(
-          district_nom         = dplyr::first(district_nom),
-          region_nom           = dplyr::first(region_nom),
-          sexe                 = dplyr::first(sexe),
-          age_groupe           = dplyr::first(age_groupe),
-          tpr                  = mean(tpr, na.rm = TRUE),
-          incidence_pour_1000  = mean(incidence_pour_1000, na.rm = TRUE),
-          date_debut           = min(date, na.rm = TRUE),
-          date_deces           = {
-            idx <- which(deces > 0)
-            if (length(idx) > 0) date[min(idx)] else as.Date(NA)
-          },
-          date_fin             = max(date, na.rm = TRUE),
-          .groups              = "drop"
-        ) |>
-        dplyr::mutate(
-          statut = as.integer(!is.na(date_deces)),
-          duree  = as.numeric(
-            dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
-          ) + 1L
-        ) |>
-        dplyr::filter(duree > 0) |>
-        tidyr::drop_na(tpr, incidence_pour_1000)
+      if (!is.null(d_indiv) && nrow(d_indiv) > 0 &&
+          "delai_suivi_jours" %in% names(d_indiv) &&
+          "evolution_clinique" %in% names(d_indiv)) {
+        # ── Données individuelles : Cox par individu ──────────────────────
+        df_cox <- d_indiv |>
+          dplyr::filter(!is.na(delai_suivi_jours), delai_suivi_jours > 0) |>
+          dplyr::mutate(
+            duree  = as.numeric(delai_suivi_jours),
+            statut = as.integer(grepl("D[eé]c[eè]s", evolution_clinique, ignore.case = TRUE))
+          ) |>
+          tidyr::drop_na(duree)
+
+      } else {
+        # ── Données agrégées : Cox par district (logique originale) ────────
+        df_cox <- d |>
+          dplyr::arrange(district_id, date) |>
+          dplyr::group_by(district_id) |>
+          dplyr::summarise(
+            district_nom         = dplyr::first(district_nom),
+            region_nom           = dplyr::first(region_nom),
+            sexe                 = dplyr::first(sexe),
+            age_groupe           = dplyr::first(age_groupe),
+            tpr                  = mean(tpr, na.rm = TRUE),
+            incidence_pour_1000  = mean(incidence_pour_1000, na.rm = TRUE),
+            date_debut           = min(date, na.rm = TRUE),
+            date_deces           = {
+              idx <- which(deces > 0)
+              if (length(idx) > 0) date[min(idx)] else as.Date(NA)
+            },
+            date_fin             = max(date, na.rm = TRUE),
+            .groups              = "drop"
+          ) |>
+          dplyr::mutate(
+            statut = as.integer(!is.na(date_deces)),
+            duree  = as.numeric(
+              dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
+            ) + 1L
+          ) |>
+          dplyr::filter(duree > 0) |>
+          tidyr::drop_na(tpr, incidence_pour_1000)
+      }
 
       shiny::req(nrow(df_cox) >= 5)
 

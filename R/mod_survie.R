@@ -20,13 +20,8 @@ mod_survie_ui <- function(id) {
           shinyWidgets::pickerInput(
             ns("var_strata"),
             "Variable de stratification",
-            choices = c(
-              "Aucune" = "none",
-              "Sexe" = "sexe",
-              "Groupe d'âge" = "age_groupe",
-              "District" = "district_nom"
-            ),
-            selected = "sexe"
+            choices = NULL, # Peuplé dynamiquement
+            options = list(`live-search` = TRUE)
           ),
           
           shiny::sliderInput(
@@ -79,53 +74,89 @@ mod_survie_ui <- function(id) {
 #' @param id Namespace
 #' @param df Reactive — tibble de cas
 #' @export
-mod_survie_server <- function(id, df) {
+mod_survie_server <- function(id, df, df_individuel = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
     w <- make_waiter(ns("plot_km"), "Analyse Kaplan-Meier…")
 
+    # ── Peuplement dynamique ────────────────────────────────────────────────
+    shiny::observe({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
+      choices <- c("Aucune" = "none", cols_cat)
+      
+      shinyWidgets::updatePickerInput(
+        session, "var_strata",
+        choices = choices,
+        selected = intersect(c("sexe", "Sexe", "gender", "none"), names(choices))[1]
+      )
+    })
+
     # Analyse de survie
     survie_result <- shiny::eventReactive(input$btn_analyser, {
       w$show()
       on.exit(w$hide(), add = TRUE)
+
+      # Préférer les données individuelles si disponibles
+      d_indiv <- if (!is.null(df_individuel)) df_individuel() else tibble::tibble()
       d <- df()
-      if (is.null(d) || nrow(d) == 0) {
+
+      if ((is.null(d_indiv) || nrow(d_indiv) == 0) &&
+          (is.null(d) || nrow(d) == 0)) {
         notify_warn("Aucune donnée disponible pour l'analyse de survie.")
         return(NULL)
       }
 
-      # ── Construction des données de survie ─────────────────────────────────
-      # Unité d'analyse : district
-      # Événement      : premier décès enregistré (statut = 1)
-      # Durée          : jours depuis la première observation du district
-      #                  jusqu'au premier décès (ou fin de la période = censuré)
-      date_ref <- min(d$date, na.rm = TRUE)
+      # ── Données individuelles : survie par individu ──────────────────────
+      if (!is.null(d_indiv) && nrow(d_indiv) > 0 &&
+          "delai_suivi_jours" %in% names(d_indiv) &&
+          "evolution_clinique" %in% names(d_indiv)) {
 
-      df_surv <- d |>
-        dplyr::arrange(district_id, date) |>
-        dplyr::group_by(district_id) |>
-        dplyr::summarise(
-          district_nom = dplyr::first(district_nom),
-          region_nom   = dplyr::first(region_nom),
-          sexe         = dplyr::first(sexe),
-          age_groupe   = dplyr::first(age_groupe),
-          date_debut   = min(date, na.rm = TRUE),
-          # Date du premier décès (NA si aucun décès)
-          date_deces   = {
-            idx <- which(deces > 0)
-            if (length(idx) > 0) date[min(idx)] else as.Date(NA)
-          },
-          date_fin     = max(date, na.rm = TRUE),
-          .groups      = "drop"
-        ) |>
-        dplyr::mutate(
-          statut = as.integer(!is.na(date_deces)),
-          duree  = as.numeric(
-            dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
-          ) + 1L
-        ) |>
-        dplyr::filter(duree > 0, duree <= input$duree_max)
+        df_surv <- d_indiv |>
+          dplyr::filter(!is.na(delai_suivi_jours), delai_suivi_jours > 0) |>
+          dplyr::mutate(
+            duree  = as.numeric(delai_suivi_jours),
+            statut = as.integer(grepl("D[eé]c[eè]s", evolution_clinique, ignore.case = TRUE)),
+            sexe   = if ("sexe" %in% names(d_indiv)) sexe else NA_character_,
+            age_groupe = if ("age_groupe" %in% names(d_indiv)) age_groupe else NA_character_,
+            region_nom = if ("region_nom" %in% names(d_indiv)) region_nom else NA_character_,
+            district_nom = if ("district_nom" %in% names(d_indiv)) district_nom else NA_character_
+          ) |>
+          dplyr::filter(duree <= input$duree_max)
+
+      } else {
+        # ── Données agrégées : survie par district (logique originale) ──────
+        if (is.null(d) || nrow(d) == 0 || !"district_id" %in% names(d)) {
+          notify_warn("Données insuffisantes pour l'analyse de survie.")
+          return(NULL)
+        }
+
+        df_surv <- d |>
+          dplyr::arrange(district_id, date) |>
+          dplyr::group_by(district_id) |>
+          dplyr::summarise(
+            district_nom = dplyr::first(district_nom),
+            region_nom   = dplyr::first(region_nom),
+            sexe         = dplyr::first(sexe),
+            age_groupe   = dplyr::first(age_groupe),
+            date_debut   = min(date, na.rm = TRUE),
+            date_deces   = {
+              idx <- which(deces > 0)
+              if (length(idx) > 0) date[min(idx)] else as.Date(NA)
+            },
+            date_fin     = max(date, na.rm = TRUE),
+            .groups      = "drop"
+          ) |>
+          dplyr::mutate(
+            statut = as.integer(!is.na(date_deces)),
+            duree  = as.numeric(
+              dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
+            ) + 1L
+          ) |>
+          dplyr::filter(duree > 0, duree <= input$duree_max)
+      }
 
       shiny::req(nrow(df_surv) >= 3)
 

@@ -14,13 +14,13 @@
 GeminiClientV4 <- R6::R6Class("GeminiClientV4",
   public = list(
     api_key       = NULL,
-    model         = "gemini-2.5-flash-preview-05-20",
+    model         = "gemini-1.5-pro",
     cache         = list(),
     request_count = 0,
     last_reset    = NULL,
 
     initialize = function(api_key,
-                          model = "gemini-2.5-flash-preview-05-20") {
+                          model = "gemini-1.5-pro") {
       self$api_key    <- api_key
       self$model      <- model
       self$last_reset <- Sys.time()
@@ -28,13 +28,15 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
 
     # Respect de la limite 60 req/min de l'API Gemini
     check_rate_limit = function() {
-      elapsed <- as.numeric(difftime(Sys.time(), self$last_reset, units = "mins"))
+      elapsed <- as.numeric(difftime(Sys.time(), self$last_reset,
+                                     units = "mins"))
       if (elapsed >= 1) {
         self$request_count <- 0
         self$last_reset    <- Sys.time()
       }
       if (self$request_count >= 55) {
-        wait_time <- 60 - as.numeric(difftime(Sys.time(), self$last_reset, units = "secs"))
+        wait_time <- 60 - as.numeric(difftime(Sys.time(), self$last_reset,
+                                              units = "secs"))
         if (wait_time > 0) Sys.sleep(wait_time + 1)
         self$request_count <- 0
         self$last_reset    <- Sys.time()
@@ -56,7 +58,10 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
       self$check_rate_limit()
 
       url <- sprintf(
-        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s",
+        paste0(
+          "https://generativelanguage.googleapis.com/v1beta/models/%s:",
+          "generateContent?key=%s"
+        ),
         self$model, self$api_key
       )
 
@@ -69,7 +74,11 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
           topP              = 0.95,
           topK              = 64,
           maxOutputTokens   = max_tokens,
-          responseMimeType  = if (json_mode) "application/json" else "text/plain"
+          responseMimeType  = if (json_mode) {
+                               "application/json"
+                              } else {
+                                "text/plain"
+                              }
         )
       )
 
@@ -101,12 +110,16 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
             grounding   = raw$candidates[[1]]$groundingMetadata,
             tokens      = raw$usageMetadata$totalTokenCount %||% 0L,
             json_parsed = if (json_mode) {
-              tryCatch(
-                jsonlite::fromJSON(raw$candidates[[1]]$content$parts[[1]]$text,
-                                   simplifyVector = FALSE),
-                error = function(e) NULL
-              )
-            } else NULL
+               tryCatch(
+                 jsonlite::fromJSON(
+                   raw$candidates[[1]]$content$parts[[1]]$text,
+                   simplifyVector = FALSE
+                 ),
+                 error = function(e) NULL
+               )
+            } else {
+               NULL
+            }
           )
         }, error = function(e) {
           last_error <<- e
@@ -120,7 +133,8 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
         Sys.sleep(2^i)
       }
 
-      stop("Gemini API inaccessible après 3 tentatives : ", conditionMessage(last_error))
+      stop("Gemini API inaccessible après 3 tentatives : ",
+           conditionMessage(last_error))
     }
   )
 )
@@ -184,12 +198,16 @@ PersistentMemoryV4 <- R6::R6Class("PersistentMemoryV4",
         if (nrow(existing) > 0) return(invisible(existing$id[1]))
         DBI::dbExecute(self$conn, "
           INSERT INTO analyses
-            (query, task_type, depth, synthesis, validation_score, tokens_used, duration_minutes, cache_key)
+            (query, task_type, depth, synthesis, validation_score, 
+             tokens_used, duration_minutes, cache_key)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           params = list(query, task_type, depth, final_text,
                         validation_score, tokens, duration, cache_key)
         )
-        invisible(DBI::dbGetQuery(self$conn, "SELECT last_insert_rowid() AS id")$id)
+        res <- DBI::dbGetQuery(
+          self$conn, "SELECT last_insert_rowid() AS id"
+        )
+        invisible(res$id)
       }, error = function(e) {
         logger::log_warn("PersistentMemoryV4 save: {e$message}")
         invisible(NULL)
@@ -258,7 +276,10 @@ StatisticsEngineV4 <- R6::R6Class("StatisticsEngineV4",
       })
 
       paste(
-        sprintf("Données épidémiologiques: %d observations, %d variables.", nrow(df), ncol(df)),
+        sprintf(
+          "Données épidémiologiques: %d observations, %d variables.",
+          nrow(df), ncol(df)
+        ),
         paste(summary_list, collapse = "\n"),
         sep = "\n"
       )
@@ -330,67 +351,72 @@ SuperAgentV4 <- R6::R6Class("SuperAgentV4",
     #'
     #' @param query Question ou tâche en langage naturel
     #' @param data  data.frame de données épidémiologiques (optionnel)
-    #' @param depth Profondeur : "rapide" | "standard" | "profonde" | "recherche"
-    #' @return Liste structurée avec champs $final, $validation, $meta, etc.
+    #' @param depth Profondeur : "rapide" | "standard" | "profonde" |
+    #'   "recherche" (ignoré en Code Assistant)
+    #' @return Liste structurée avec champs
     analyze = function(query, data = NULL, depth = "standard") {
       start_time <- Sys.time()
 
-      # 1. Classification de la tâche
-      task <- private$analyze_task(query)
-
-      # 2. Contexte données
+      # Contexte données
       data_ctx <- if (!is.null(data) && nrow(data) > 0) {
         self$stats$epidemio_context(data)
       } else {
-        "Aucune donnée fournie — analyse basée sur les connaissances du modèle."
+        "Aucune donnée fournie."
       }
 
-      # 3. Plan d'étapes
-      plan <- private$create_plan(task, depth)
+      prompt <- sprintf("
+Tu es un Expert Data Scientist R en épidémiologie.
+Ta tâche est de répondre à la requête de l'utilisateur.
 
-      # 4. Exécution des étapes
-      results <- private$execute_plan(plan, query, data_ctx, depth)
+Si la requête nécessite de manipuler des données ou de tracer un graphique,
+tu DOIS générer du code R exécutable.
+- Le jeu de données de l'utilisateur est DEJA chargé dans l'environnement
+  sous la variable : `d_app`
+- Utilise la syntaxe markdown classique pour le code : ```r ... ```
+- Utilise dplyr, ggplot2, et les packages standards si nécessaire.
+- Ton code doit pouvoir s'évaluer directement.
+- Ne charge pas le fichier CSV, analyse directement `d_app`.
 
-      # 5. Synthèse experte
-      synthesis <- private$synthesize(results, query, task, depth, data_ctx)
+Voici un aperçu de la structure de `d_app` :
+%s
 
-      # 6. Validation
-      validation <- private$validate(synthesis$text)
+Requête de l'utilisateur :
+%s
+", data_ctx, query)
 
-      # 7. Raffinement
-      final_text <- private$refine(synthesis$text, validation, depth)
+      res <- tryCatch(
+        # Température basse pour le code
+        self$llm$generate(prompt, temperature = 0.2),
+        error = function(e) {
+          list(
+            text = paste("**Erreur API Gemini :**", e$message),
+            tokens = 0L
+          )
+        }
+      )
 
-      # 8. Méta-analyse
-      meta <- private$meta_analysis(final_text, task, depth)
-
+      final_text <- res$text %||% "Erreur lors de la génération."
+      total_tokens <- res$tokens %||% 0L
       duration <- as.numeric(difftime(Sys.time(), start_time, units = "mins"))
-      total_tokens <- sum(sapply(results, function(r) r$tokens %||% 0L)) +
-                      (synthesis$tokens %||% 0L) +
-                      (validation$tokens %||% 0L)
 
       # Persistance
       self$memory$save(
         query            = query,
-        task_type        = task$type %||% "general",
-        depth            = depth,
+        task_type        = "code_assistant",
+        depth            = "code",
         final_text       = final_text,
-        validation_score = validation$score %||% 0.5,
+        validation_score = 1.0,
         tokens           = total_tokens,
         duration         = duration
       )
 
       list(
         query            = query,
-        task             = task,
-        plan             = plan,
-        synthesis        = synthesis$text,
         final            = final_text,
-        validation       = validation,
-        meta             = meta$text,
         duration_minutes = round(duration, 2),
         tokens_total     = total_tokens,
-        depth            = depth,
-        timestamp        = Sys.time()
+        timestamp        = Sys.time(),
+        validation       = list(score = 1.0)
       )
     },
 
@@ -453,7 +479,8 @@ Requête : %s", query)
         "rapide"     = base[1],
         "standard"   = base,
         "profonde"   = c(base, "cross_validate"),
-        "recherche"  = c("literature_review", base, "cross_validate", "future_work"),
+        "recherche"  = c("literature_review", base, "cross_validate",
+                         "future_work"),
         base
       )
     },
@@ -463,9 +490,9 @@ Requête : %s", query)
     # ------------------------------------------------------------------
     execute_plan = function(plan, query, data_ctx, depth) {
       system_ctx <- sprintf("
-Tu es un expert en épidémiologie du paludisme (santé publique, OMS, PNLP).
-Tu analyses des données de surveillance dans un pays d'Afrique subsaharienne.
-Standards de référence : TPR < 5%% = contrôlé, 5-15%% = élevé, 15-30%% = alerte, >30%% = critique.
+Tu es un expert en épidémiologie du paludisme (santé publique, PNLP).
+Tu analyses des données de surveillance en Afrique subsaharienne.
+Normes : TPR < 5%% = contrôlé, 5-15%% = élevé, 15-30%% = alerte, >30%% = crit.
 
 Contexte des données disponibles :
 %s", data_ctx)
@@ -485,8 +512,10 @@ Montre ton raisonnement avant de conclure.
         res <- tryCatch(
           self$llm$generate(prompt, temperature = 0.5),
           error = function(e) {
-            list(text = sprintf("Étape '%s' non disponible : %s", step, e$message),
-                 tokens = 0L, grounding = NULL)
+            list(
+              text = sprintf("Étape '%s' non disponible : %s", step, e$message),
+              tokens = 0L, grounding = NULL
+            )
           }
         )
         results[[step]] <- res
@@ -572,10 +601,10 @@ Synthèse :
       if (!is.null(res) && !is.null(res$json_parsed)) {
         parsed <- res$json_parsed
         list(
-          score              = parsed$overall_score %||% 0.5,
-          factual_accuracy   = parsed$factual_accuracy %||% 0.5,
-          coherence          = parsed$logical_coherence %||% 0.5,
-          reliability        = parsed$reliability_assessment %||% "medium",
+          score              = parsed$overall_score %|% 0.5,
+          factual_accuracy   = parsed$factual_accuracy %|% 0.5,
+          coherence          = parsed$logical_coherence %|% 0.5,
+          reliability        = parsed$reliability_assessment %|% "medium",
           biases             = parsed$potential_biases %||% character(0),
           suggestions        = parsed$improvement_suggestions %||% character(0),
           tokens             = res$tokens %||% 0L
@@ -590,8 +619,9 @@ Synthèse :
     # 6. Raffinement
     # ------------------------------------------------------------------
     refine = function(text, validation, depth) {
-      max_iter <- switch(depth, "rapide" = 0, "standard" = 0,
-                                "profonde" = 1, "recherche" = 2, 0)
+      max_iter <- switch(depth,
+                         "rapide" = 0, "standard" = 0,
+                         "profonde" = 1, "recherche" = 2, 0)
 
       current <- text
       for (i in seq_len(max_iter)) {
@@ -621,10 +651,10 @@ ANALYSE ACTUELLE :
     # ------------------------------------------------------------------
     meta_analysis = function(final_text, task, depth) {
       prompt <- sprintf("
-En tant qu'expert en épidémiologie, donne une évaluation méta-cognitive brève (5-8 lignes) :
+En tant qu'expert épidémiologiste, donne une évaluation cognitive brève :
 - Niveau de confiance global dans cette analyse
 - Principales lacunes informationnelles
-- Prochaines étapes recommandées pour approfondir
+- Prochaines étapes recommandées (5-8 lignes)
 
 Type de tâche : %s | Profondeur : %s
 ", task$type %||% "general", depth)

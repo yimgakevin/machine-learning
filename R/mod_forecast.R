@@ -219,12 +219,22 @@ mod_forecast_ui <- function(id) {
               shinyWidgets::pickerInput(
                 ns("methode"), "Méthode",
                 choices = c(
-                  "Ensemble (recommandé)" = "ensemble",
-                  "ARIMA auto"            = "arima",
-                  "ETS"                   = "ets",
-                  "Holt-Winters"          = "hw"
+                  "── Classiques ──"               = "",
+                  "Ensemble pondéré (recommandé)"   = "ensemble_pondere",
+                  "Ensemble simple"                 = "ensemble",
+                  "ARIMA auto"                      = "arima",
+                  "ETS"                             = "ets",
+                  "Holt-Winters"                    = "hw",
+                  "── Expert (comptage) ──"         = "",
+                  "GLM Poisson"                     = "glm_poisson",
+                  "GLM Négatif Binomial"            = "glm_nb",
+                  "GAM Négatif Binomial"            = "gam_nb",
+                  "── Avancés ──"                   = "",
+                  "TBATS"                           = "tbats",
+                  "Réseau de neurones (NNAR)"       = "nnetar"
                 ),
-                selected = "ensemble"
+                selected = "ensemble_pondere",
+                options  = list(`live-search` = TRUE)
               )
             ),
             shiny::column(2,
@@ -451,6 +461,64 @@ mod_forecast_ui <- function(id) {
           DT::DTOutput(ns("forecast_table"))
         )
       )
+    ),
+
+    # ── Canal épidémique OMS (surveillance de routine) ──────────────────────
+    shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("shield-virus"),
+            " Canal Épidémique OMS & Détection d'Alertes"
+          ),
+          status = "danger", solidHeader = TRUE, width = 12,
+          collapsible = TRUE, collapsed = FALSE,
+          shiny::div(
+            class = "callout callout-danger",
+            shiny::p(
+              shiny::strong("Niveau expert — Surveillance épidémiologique"),
+              shiny::br(),
+              "Le ", shiny::strong("canal endémique OMS"), " (Bortman 1999) compare ",
+              "l'année courante aux quartiles des années précédentes. ",
+              "L'", shiny::strong("algorithme de Farrington"), " (ECDC/PHE) utilise un ",
+              "GLM quasi-Poisson avec fenêtre historique pour détecter les dépassements ",
+              "de seuil : il est nativement conçu pour les ", shiny::em("données de comptage"),
+              " (loi de Poisson), ce qui le rend plus précis que les méthodes ",
+              "basées sur la loi Normale."
+            )
+          ),
+          shiny::fluidRow(
+            shiny::column(4,
+              shinyWidgets::pickerInput(
+                ns("alerte_methode"), "Méthode de détection",
+                choices = c(
+                  "Canal OMS (quartiles)"        = "canal_quartile",
+                  "Canal OMS (moyenne ± 2SD)"    = "canal_mean_sd",
+                  "Farrington Flexible"          = "farrington",
+                  "CUSUM"                        = "cusum"
+                ),
+                selected = "farrington"
+              )
+            ),
+            shiny::column(4,
+              shiny::numericInput(
+                ns("alerte_alpha"), "Seuil alpha (Farrington)",
+                value = 0.01, min = 0.001, max = 0.10, step = 0.005
+              )
+            ),
+            shiny::column(4,
+              shiny::br(),
+              shiny::actionButton(
+                ns("btn_alertes"), "Calculer les alertes",
+                icon  = shiny::icon("bell"),
+                class = "btn-danger btn-block"
+              )
+            )
+          ),
+          plotly::plotlyOutput(ns("plot_canal_epidemique"), height = "420px"),
+          shiny::uiOutput(ns("alertes_resume"))
+        )
+      )
     )
   )
 }
@@ -557,13 +625,18 @@ mod_forecast_server <- function(id, df, rv_global) {
           shiny::strong(paste0(" ", p$model_name))
         ),
         if (!is.null(p$models)) {
+          w <- p$weights
           shiny::tagList(
             shiny::h6("Composants ensemble :"),
             shiny::tags$ul(
-              lapply(p$models, function(m)
-                shiny::tags$li(m$model_name,
-                  if (!is.na(m$AIC)) paste0(" (AIC: ", m$AIC, ")") else "")
-              )
+              lapply(names(p$models), function(nm) {
+                m <- p$models[[nm]]
+                poids_txt <- if (!is.null(w) && nm %in% names(w))
+                  paste0(" — poids: ", round(w[[nm]] * 100, 1), "%")
+                else ""
+                shiny::tags$li(m$model_name, poids_txt,
+                  if (!is.na(m$AIC %||% NA)) paste0(" (AIC: ", m$AIC, ")") else "")
+              })
             )
           )
         },
@@ -612,11 +685,17 @@ mod_forecast_server <- function(id, df, rv_global) {
 
         # Sélection de la fonction de prévision
         fn <- switch(methode,
-          "ensemble" = prevoir_ensemble,
-          "arima"    = prevoir_arima,
-          "ets"      = prevoir_ets,
-          "hw"       = prevoir_hw,
-          prevoir_ensemble
+          "ensemble"          = prevoir_ensemble,
+          "ensemble_pondere"  = prevoir_ensemble_pondere,
+          "arima"             = prevoir_arima,
+          "ets"               = prevoir_ets,
+          "hw"                = prevoir_hw,
+          "glm_poisson"       = prevoir_glm_poisson,
+          "glm_nb"            = prevoir_glm_nb,
+          "gam_nb"            = prevoir_gam_nb,
+          "tbats"             = prevoir_tbats,
+          "nnetar"            = prevoir_nnetar,
+          prevoir_ensemble_pondere
         )
 
         # Calcul de la prévision principale
@@ -657,7 +736,8 @@ mod_forecast_server <- function(id, df, rv_global) {
         )
 
       }, seed = TRUE,
-         packages = c("forecast", "dplyr", "lubridate", "stats")
+         packages = c("forecast", "dplyr", "lubridate", "stats",
+                       "MASS", "mgcv")
       ) |>
 
       # ── 5. Résolution : succès ─────────────────────────────────────────────
@@ -821,7 +901,7 @@ mod_forecast_server <- function(id, df, rv_global) {
       shiny::req(!is.null(p))
       df_out <- tibble::tibble(
         Date        = p$dates_futures,
-        Prévision   = round(p$mean, 0),
+        Prevision   = round(p$mean, 0),
         `IC80 bas`  = round(p$lower80, 0),
         `IC80 haut` = round(p$upper80, 0),
         `IC95 bas`  = round(p$lower95, 0),
@@ -1082,5 +1162,153 @@ mod_forecast_server <- function(id, df, rv_global) {
         )
       )
     })
+
+    # =========================================================================
+    # Canal Épidémique OMS & Farrington & CUSUM
+    # =========================================================================
+
+    rv_alertes <- shiny::reactiveValues(result = NULL)
+
+    shiny::observeEvent(input$btn_alertes, {
+      serie   <- tryCatch(serie_ts(), error = function(e) NULL)
+      shiny::req(!is.null(serie), length(serie$ts_obj) >= 24)
+
+      methode_alerte <- input$alerte_methode %||% "farrington"
+      alpha          <- input$alerte_alpha   %||% 0.01
+
+      tryCatch({
+        if (methode_alerte %in% c("canal_quartile", "canal_mean_sd")) {
+          method <- if (methode_alerte == "canal_quartile") "quartile" else "mean_sd"
+          rv_alertes$result <- list(
+            type  = "canal",
+            data  = canal_epidemique_oms(serie$ts_obj, method = method),
+            dates = serie$data$periode,
+            freq  = serie$freq
+          )
+        } else if (methode_alerte == "farrington") {
+          rv_alertes$result <- list(
+            type  = "farrington",
+            data  = detecter_farrington(
+              as.numeric(serie$ts_obj), freq = serie$freq, alpha = alpha
+            ),
+            counts = as.numeric(serie$ts_obj),
+            dates  = serie$data$periode
+          )
+        } else if (methode_alerte == "cusum") {
+          rv_alertes$result <- list(
+            type   = "cusum",
+            data   = detecter_cusum(as.numeric(serie$ts_obj)),
+            counts = as.numeric(serie$ts_obj),
+            dates  = serie$data$periode
+          )
+        }
+      }, error = function(e) {
+        shinyWidgets::sendSweetAlert(
+          session, title = "Erreur",
+          text = paste("Détection d'alertes :", e$message), type = "error"
+        )
+      })
+    })
+
+    output$plot_canal_epidemique <- plotly::renderPlotly({
+      r <- rv_alertes$result
+      shiny::req(!is.null(r))
+
+      if (r$type == "canal") {
+        return(plot_canal_epidemique(r$data))
+      }
+
+      if (r$type == "farrington") {
+        d <- r$data
+        plotly::plot_ly(x = r$dates) |>
+          plotly::add_lines(
+            y = r$counts,
+            line = list(color = "#2c3e50", width = 2),
+            name = "Cas observés"
+          ) |>
+          plotly::add_lines(
+            y = d$thresholds,
+            line = list(color = "#e74c3c", width = 1.5, dash = "dash"),
+            name = paste0("Seuil Farrington (α=", d$alpha, ")")
+          ) |>
+          plotly::add_lines(
+            y = d$expected,
+            line = list(color = "#3498db", width = 1, dash = "dot"),
+            name = "Espérance (modèle)"
+          ) |>
+          plotly::add_markers(
+            y = ifelse(d$alarms, r$counts, NA),
+            marker = list(color = "#e74c3c", size = 10,
+                          symbol = "triangle-up",
+                          line = list(color = "#c0392b", width = 2)),
+            name = "Alerte"
+          ) |>
+          plotly::layout(
+            xaxis = list(title = ""),
+            yaxis = list(title = "Cas", rangemode = "tozero"),
+            hovermode = "x unified",
+            legend = list(orientation = "h", y = -0.2)
+          )
+      } else if (r$type == "cusum") {
+        d <- r$data
+        plotly::plot_ly(x = r$dates) |>
+          plotly::add_lines(
+            y = d$cusum_pos,
+            line = list(color = "#e74c3c", width = 2),
+            name = "CUSUM+ (hausse)"
+          ) |>
+          plotly::add_lines(
+            y = d$cusum_neg,
+            line = list(color = "#3498db", width = 2),
+            name = "CUSUM- (baisse)"
+          ) |>
+          plotly::add_lines(
+            y = rep(d$threshold, length(r$dates)),
+            line = list(color = "#2c3e50", dash = "dash", width = 1),
+            name = paste0("Seuil (H=", round(d$threshold, 1), ")")
+          ) |>
+          plotly::layout(
+            xaxis = list(title = ""),
+            yaxis = list(title = "CUSUM"),
+            hovermode = "x unified",
+            legend = list(orientation = "h", y = -0.2)
+          )
+      }
+    })
+
+    output$alertes_resume <- shiny::renderUI({
+      r <- rv_alertes$result
+      shiny::req(!is.null(r))
+
+      n_alertes <- if (r$type == "canal") {
+        sum(r$data$epidemie, na.rm = TRUE)
+      } else {
+        r$data$n_alarms
+      }
+
+      methode_nom <- switch(r$type,
+        canal      = "Canal épidémique OMS",
+        farrington = r$data$method,
+        cusum      = "CUSUM"
+      )
+
+      cls <- if (n_alertes > 0) "alert alert-danger" else "alert alert-success"
+      shiny::div(
+        class = cls,
+        shiny::icon(if (isTRUE(n_alertes > 0)) "exclamation-triangle" else "check-circle"),
+        shiny::strong(glue::glue(
+          " {methode_nom} : {n_alertes} alerte(s) détectée(s)"
+        )),
+        if (n_alertes > 0 && r$type == "farrington") {
+          shiny::p(
+            class = "small mt-1",
+            "Les alertes Farrington signalent des périodes où le nombre de cas ",
+            "dépasse le seuil quasi-Poisson à α=", r$data$alpha,
+            ". Ces périodes nécessitent une investigation épidémiologique."
+          )
+        }
+      )
+    })
+
   })
 }

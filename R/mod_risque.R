@@ -253,7 +253,7 @@ mod_risque_server <- function(id, df) {
       d |>
         dplyr::select(
           District = district_nom,
-          Région = region_nom,
+          Region = region_nom,
           `Score (%)` = score_risque,
           Niveau = niveau_risque,
           TPR = tpr_moyen

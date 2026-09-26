@@ -903,9 +903,9 @@ mod_epidemio_server <- function(id, df, rv_global) {
         far |>
           dplyr::filter(alerte) |>
           dplyr::transmute(
-            Méthode    = "Farrington",
+            Methode    = "Farrington",
             Semaine    = semaine,
-            Observés   = observes,
+            Observes   = observes,
             Attendus   = attendus,
             Seuil      = seuil
           )
@@ -913,9 +913,9 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
       alertes_cusum <- if (length(cs$alerte) > 0 && any(cs$alerte, na.rm = TRUE)) {
         tibble::tibble(
-          Méthode  = "CUSUM",
+          Methode  = "CUSUM",
           Semaine  = lubridate::isoweek(s$periode[cs$alerte]),
-          Observés = s$valeur[cs$alerte],
+          Observes = s$valeur[cs$alerte],
           Attendus = NA_real_,
           Seuil    = cs$h
         )
@@ -930,7 +930,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
         rownames = FALSE
       ) |>
         DT::formatStyle(
-          "Méthode",
+          "Methode",
           backgroundColor = DT::styleEqual(
             c("Farrington", "CUSUM"),
             c("#fff3cd", "#f8d7da")

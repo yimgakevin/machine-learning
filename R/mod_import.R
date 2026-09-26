@@ -17,14 +17,18 @@ lire_fichier <- function(path, ext, has_header = TRUE,
   tryCatch({
     switch(ext,
       # ── Texte délimité ──────────────────────────────────────────────────
-      "csv"  = readr::read_delim(path, delim = sep, col_names = has_header,
-                                  show_col_types = FALSE,
-                                  locale = readr::locale(encoding = encoding)),
+      "csv"  = readr::read_delim(
+                 path, delim = sep, col_names = has_header,
+                 show_col_types = FALSE,
+                 locale = readr::locale(encoding = encoding)
+               ),
       "tsv"  = readr::read_tsv(path, col_names = has_header,
                                 show_col_types = FALSE),
-      "txt"  = readr::read_delim(path, delim = sep, col_names = has_header,
-                                  show_col_types = FALSE,
-                                  locale = readr::locale(encoding = encoding)),
+      "txt"  = readr::read_delim(
+                 path, delim = sep, col_names = has_header,
+                 show_col_types = FALSE,
+                 locale = readr::locale(encoding = encoding)
+               ),
       # ── Excel ────────────────────────────────────────────────────────────
       "xlsx" = ,
       "xls"  = ,
@@ -164,134 +168,184 @@ mod_import_ui <- function(id) {
 
   shiny::tagList(
 
-    # ── Onglets sources ────────────────────────────────────────────────────
-    bs4Dash::bs4TabCard(
-      id = ns("tabs_source"),
-      title = shiny::tagList(shiny::icon("database"), " Source de données"),
-      status = "primary", solidHeader = TRUE, width = 12,
+    # ── Titre principal ──────────────────────────────────────────────────────
+    shiny::h3(
+      shiny::icon("file-import"),
+      " Import de données",
+      style = "margin-bottom: 20px; color: #2c3e50;"
+    ),
 
-      # ── Onglet 1 : Fichier local ──────────────────────────────────────
-      shiny::tabPanel(
-        title = shiny::tagList(shiny::icon("file-upload"), " Fichier"),
+    # ── ZONE DRAG-AND-DROP ───────────────────────────────────────────────────
+    shiny::fluidRow(
+      shiny::column(12,
+        shiny::div(
+          style = "
+            border: 3px dashed #3498db;
+            border-radius: 15px;
+            padding: 40px 20px;
+            text-align: center;
+            background: linear-gradient(135deg, #ebf5fb 0%, #d6eaf8 100%);
+            margin-bottom: 25px;
+            transition: all 0.3s ease;
+          ",
 
-        shiny::fluidRow(
-          shiny::column(4,
-            bs4Dash::bs4Card(
-              title = "Paramètres d'import", status = "info",
-              solidHeader = TRUE, width = 12,
+          shiny::div(
+            shiny::icon("cloud-arrow-up",
+              style = "font-size: 60px; color: #3498db; margin-bottom: 15px;"),
+            shiny::h4("Glissez-déposez votre fichier ici",
+              style = "color: #2c3e50; margin-bottom: 10px;"),
+            shiny::p("ou cliquez pour sélectionner un fichier",
+              style = "color: #7f8c8d; margin-bottom: 20px;"),
 
-              shiny::fileInput(
-                ns("file_upload"),
-                shiny::tagList(shiny::icon("upload"),
-                  " Choisir un fichier"),
-                accept = c(".csv",".tsv",".txt",".xlsx",".xls",".xlsm",
-                           ".ods",".dta",".sav",".zsav",".sas7bdat",
-                           ".parquet",".feather",".json",".rds"),
-                multiple = FALSE
-              ),
+            shiny::fileInput(
+              ns("file_upload"),
+              label = NULL,
+              accept = c(".csv", ".tsv", ".txt",
+                         ".xlsx", ".xls", ".xlsm", ".ods",
+                         ".dta", ".sav", ".zsav", ".sas7bdat", ".por",
+                         ".parquet", ".feather",
+                         ".json", ".rds", ".rdata", ".rda"),
+              multiple = FALSE,
+              width = "400px",
+              buttonLabel = shiny::tagList(
+                shiny::icon("folder-open"), " Parcourir..."),
+              placeholder = "Aucun fichier sélectionné"
+            ),
 
-              shiny::div(
-                class = "alert alert-light border",
-                shiny::strong("Formats supportés :"),
-                shiny::tags$ul(
-                  style = "margin:0; font-size:12px;",
-                  shiny::tags$li("CSV, TSV, TXT (toutes encodings)"),
-                  shiny::tags$li("Excel : xlsx, xls, xlsm, ods"),
-                  shiny::tags$li("Statistique : Stata (.dta), SPSS (.sav),",
-                                 " SAS (.sas7bdat)"),
-                  shiny::tags$li("Colonnes : Parquet, Feather"),
-                  shiny::tags$li("JSON / GeoJSON")
-                )
-              ),
-
-              shiny::conditionalPanel(
-                condition = paste0("output['", ns("is_csv"), "'] == true"),
-                shiny::selectInput(
-                  ns("sep"),
-                  "Séparateur CSV",
-                  choices = c("Virgule (,)" = ",", "Point-virgule (;)" = ";",
-                              "Tabulation" = "\t", "Pipe (|)" = "|"),
-                  selected = ","
-                ),
-                shiny::selectInput(
-                  ns("encoding"),
-                  "Encodage",
-                  choices = c("UTF-8", "UTF-8-BOM", "Latin1", "Windows-1252"),
-                  selected = "UTF-8"
-                )
-              ),
-
-              shiny::conditionalPanel(
-                condition = paste0("output['", ns("is_excel"), "'] == true"),
-                shiny::numericInput(ns("excel_sheet"), "Feuille n°", 1, 1, 50)
-              ),
-
-              shiny::checkboxInput(ns("has_header"),
-                "Première ligne = en-têtes", TRUE),
-              shiny::checkboxInput(ns("auto_map"),
-                "Reconnaissance automatique des variables", TRUE),
-
-              shiny::hr(),
-              shiny::actionButton(
-                ns("btn_preview"),
-                shiny::tagList(shiny::icon("eye"), " Analyser"),
-                class = "btn-info btn-block"
-              )
-            )
-          ),
-
-          shiny::column(8,
-            bs4Dash::bs4TabCard(
-              id = ns("preview_tabs"),
-              status = "secondary", width = 12,
-
-              shiny::tabPanel("Aperçu",
-                DT::DTOutput(ns("preview_table"))
-              ),
-              shiny::tabPanel("Reconnaissance",
-                shiny::uiOutput(ns("recon_ui"))
-              ),
-              shiny::tabPanel("Mapping manuel",
-                shiny::uiOutput(ns("manual_mapping_ui"))
-              ),
-              shiny::tabPanel("Validation",
-                shiny::uiOutput(ns("validation_ui"))
-              )
-            )
-          )
-        ),
-
-        shiny::hr(),
-        shiny::fluidRow(
-          shiny::column(4,
-            shiny::selectInput(
-              ns("target_table"),
-              "Importer dans la table :",
-              choices = c(
-                "Cas de paludisme"         = "cas_paludisme",
-                "Données climatiques"      = "donnees_climat",
-                "Districts de référence"   = "ref_districts",
-                "Interventions"            = "interventions",
-                "Alertes"                  = "alertes"
-              )
-            )
-          ),
-          shiny::column(4,
-            shiny::checkboxInput(ns("replace_dupes"),
-              "Remplacer les doublons (UPSERT)", FALSE),
-            shiny::checkboxInput(ns("dry_run"),
-              "Simulation (ne pas écrire en base)", FALSE)
-          ),
-          shiny::column(4,
-            shiny::br(),
-            shiny::actionButton(
-              ns("btn_import"),
-              shiny::tagList(shiny::icon("check-circle"), " Valider l'import"),
-              class = "btn-success btn-lg btn-block"
+            shiny::div(
+              style = "margin-top: 15px;",
+              shiny::tags$span(class = "badge badge-primary",
+                style = "font-size: 11px; margin: 2px;", "CSV"),
+              shiny::tags$span(class = "badge badge-primary",
+                style = "font-size: 11px; margin: 2px;", "Excel"),
+              shiny::tags$span(class = "badge badge-success",
+                style = "font-size: 11px; margin: 2px;", "Stata"),
+              shiny::tags$span(class = "badge badge-success",
+                style = "font-size: 11px; margin: 2px;", "SPSS"),
+              shiny::tags$span(class = "badge badge-success",
+                style = "font-size: 11px; margin: 2px;", "SAS"),
+              shiny::tags$span(class = "badge badge-warning",
+                style = "font-size: 11px; margin: 2px;", "Parquet"),
+              shiny::tags$span(class = "badge badge-warning",
+                style = "font-size: 11px; margin: 2px;", "Feather"),
+              shiny::tags$span(class = "badge badge-info",
+                style = "font-size: 11px; margin: 2px;", "JSON"),
+              shiny::tags$span(class = "badge badge-secondary",
+                style = "font-size: 11px; margin: 2px;", "RDS")
             )
           )
         )
+      )
+    ),
+
+    # ── Paramètres et aperçu ─────────────────────────────────────────────────
+    shiny::fluidRow(
+      shiny::column(4,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("sliders-h"),
+            " Paramètres d'import"),
+          status = "info", solidHeader = TRUE, width = 12,
+          collapsible = TRUE,
+
+          shiny::conditionalPanel(
+            condition = paste0("output['", ns("is_csv"), "'] == true"),
+            shiny::selectInput(
+              ns("sep"), "Séparateur CSV",
+              choices = c("Virgule (,)" = ",",
+                          "Point-virgule (;)" = ";",
+                          "Tabulation" = "\t",
+                          "Pipe (|)" = "|"),
+              selected = ","
+            ),
+            shiny::selectInput(
+              ns("encoding"), "Encodage",
+              choices = c("UTF-8", "UTF-8-BOM", "Latin1", "Windows-1252"),
+              selected = "UTF-8"
+            )
+          ),
+
+          shiny::conditionalPanel(
+            condition = paste0("output['", ns("is_excel"), "'] == true"),
+            shiny::numericInput(ns("excel_sheet"), "Feuille n°", 1, 1, 50)
+          ),
+
+          shiny::checkboxInput(ns("has_header"),
+            "Première ligne = en-têtes", TRUE),
+          shiny::checkboxInput(ns("auto_map"),
+            "Reconnaissance automatique des variables", TRUE),
+
+          shiny::hr(),
+          shiny::actionButton(
+            ns("btn_preview"),
+            shiny::tagList(shiny::icon("eye"), " Analyser le fichier"),
+            class = "btn-info btn-block"
+          )
+        )
       ),
+
+      shiny::column(8,
+        bs4Dash::bs4TabCard(
+          id = ns("preview_tabs"),
+          title = shiny::tagList(shiny::icon("table"), " Résultats"),
+          status = "secondary", width = 12,
+
+          shiny::tabPanel("Aperçu",
+            DT::DTOutput(ns("preview_table"))
+          ),
+          shiny::tabPanel("Reconnaissance",
+            shiny::uiOutput(ns("recon_ui"))
+          ),
+          shiny::tabPanel("Mapping manuel",
+            shiny::uiOutput(ns("manual_mapping_ui"))
+          ),
+          shiny::tabPanel("Validation",
+            shiny::uiOutput(ns("validation_ui"))
+          )
+        )
+      )
+    ),
+
+    # ── Bouton d'import en base ──────────────────────────────────────────────
+    shiny::hr(),
+    shiny::fluidRow(
+      shiny::column(4,
+        shiny::selectInput(
+          ns("target_table"),
+          "Importer dans la table :",
+          choices = c(
+            "Cas de paludisme"       = "cas_paludisme",
+            "Données climatiques"    = "donnees_climat",
+            "Districts de référence" = "ref_districts",
+            "Interventions"          = "interventions",
+            "Alertes"                = "alertes"
+          )
+        )
+      ),
+      shiny::column(4,
+        shiny::checkboxInput(ns("replace_dupes"),
+          "Remplacer les doublons (UPSERT)", FALSE),
+        shiny::checkboxInput(ns("dry_run"),
+          "Simulation (ne pas écrire en base)", FALSE)
+      ),
+      shiny::column(4,
+        shiny::br(),
+        shiny::actionButton(
+          ns("btn_import"),
+          shiny::tagList(shiny::icon("check-circle"), " Valider l'import"),
+          class = "btn-success btn-lg btn-block"
+        )
+      )
+    ),
+
+    shiny::hr(),
+
+    # ── Onglets sources API ──────────────────────────────────────────────────
+    bs4Dash::bs4TabCard(
+      id = ns("tabs_source"),
+      title = shiny::tagList(shiny::icon("cloud"),
+        " Sources externes (API)"),
+      status = "primary", solidHeader = TRUE, width = 12,
+      collapsible = TRUE, collapsed = TRUE,
 
       # ── Onglet 2 : KoBoToolbox ────────────────────────────────────────
       shiny::tabPanel(
@@ -329,8 +383,10 @@ mod_import_ui <- function(id) {
               shiny::br(),
               shiny::actionButton(
                 ns("btn_kobo_fetch"),
-                shiny::tagList(shiny::icon("cloud-download-alt"),
-                               " Télécharger les données"),
+                shiny::tagList(
+                  shiny::icon("cloud-download-alt"),
+                  " Télécharger les données"
+                ),
                 class = "btn-warning btn-block"
               )
             )
@@ -524,6 +580,9 @@ mod_import_server <- function(id, con, on_import = NULL) {
     detection_info  <- shiny::reactiveVal(NULL)
     source_label    <- shiny::reactiveVal("Fichier")
 
+    # btn_import désactivé tant qu'aucune donnée n'est analysée
+    shinyjs::disable("btn_import")
+
     # ── Indicateurs pour conditionalPanel ──────────────────────────────────
     output$is_csv <- shiny::reactive({
       req_f <- input$file_upload
@@ -549,11 +608,13 @@ mod_import_server <- function(id, con, on_import = NULL) {
 
       withProgress(message = "Lecture du fichier…", value = 0.3, {
         df <- tryCatch(
-          lire_fichier(path, ext,
-                       has_header = input$has_header,
-                       sep        = input$sep  %||% ",",
-                       encoding   = input$encoding %||% "UTF-8",
-                       sheet      = input$excel_sheet %||% 1),
+          lire_fichier(
+            path, ext,
+            has_header = input$has_header,
+            sep        = input$sep  %||% ",",
+            encoding   = input$encoding %||% "UTF-8",
+            sheet      = input$excel_sheet %||% 1
+          ),
           error = function(e) {
             shinyWidgets::sendSweetAlert(
               session, title = "Erreur de lecture",
@@ -568,7 +629,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
         # Nettoyage noms de colonnes
         names(df) <- normaliser_noms_colonnes_simple(names(df))
 
-        source_label("Fichier")
+        source_label(input$file_upload$name)
         charger_donnees(df)
         setProgress(1)
       })
@@ -589,7 +650,8 @@ mod_import_server <- function(id, con, on_import = NULL) {
           error = function(e) {
             shinyWidgets::sendSweetAlert(
               session, title = "Erreur KoBoToolbox",
-              text = e$message, type = "error")
+              text = e$message, type = "error"
+            )
             NULL
           }
         )
@@ -704,26 +766,53 @@ mod_import_server <- function(id, con, on_import = NULL) {
     charger_donnees <- function(df) {
       data_raw(df)
 
-      # Reconnaissance automatique
-      info <- detecter_type_donnees(df)
+      # Reconnaissance automatique (data_dictionary.R)
+      info <- tryCatch(detecter_type_donnees(df),
+                       error = function(e) list(
+                         type_detecte = "inconnu", n_colonnes = ncol(df),
+                         n_reconnues = 0L, n_inconnues = ncol(df),
+                         taux_reconnaissance = 0L,
+                         colonnes_inconnues = names(df)
+                       ))
       detection_info(info)
 
+      # Détection du niveau (individuel vs agrégé)
+      niveau <- detecter_niveau_donnees(df)
+
       # Mapping si activé
-      if (isTRUE(input$auto_map)) {
-        df_mapped <- normaliser_noms_colonnes(df)
-      } else {
-        df_mapped <- df
+      df_mapped <- tryCatch({
+        if (isTRUE(input$auto_map)) normaliser_noms_colonnes(df) else df
+      }, error = function(e) df)
+
+      # Si données individuelles, appliquer l'harmonisation complète
+      if (niveau == "individuel") {
+        df_mapped <- tryCatch(harmoniser_colonnes(df_mapped),
+                              error = function(e) df_mapped)
       }
+
       data_mapped(df_mapped)
+
+      # Activer le bouton d'import maintenant que les données sont prêtes
+      shinyjs::enable("btn_import")
+
+      # Message adapté au niveau de données
+      msg_niveau <- switch(niveau,
+        "individuel" = paste0(
+          "\n\u2139\ufe0f Données individuelles \u2192 agrégation automatique ",
+          "par district/mois lors de l'import."
+        ),
+        "agrege" = "\n\u2139\ufe0f Données agrégées \u2192 import direct.",
+        ""
+      )
 
       shinyWidgets::sendSweetAlert(
         session,
-        title = "Données chargées",
+        title = "Fichier analysé \u2014 prêt à importer",
         text  = glue::glue(
-          "{nrow(df)} lignes × {ncol(df)} colonnes.\n",
-          "Type détecté : {info$type_detecte}.\n",
+          "{scales::comma(nrow(df))} lignes \u00d7 {ncol(df)} colonnes.\n",
+          "Type : {info$type_detecte} | ",
           "{info$n_reconnues}/{info$n_colonnes} colonnes reconnues ",
-          "({info$taux_reconnaissance}%)."
+          "({info$taux_reconnaissance}%).{msg_niveau}"
         ),
         type = "success"
       )
@@ -742,8 +831,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
     })
 
     output$kobo_preview   <- DT::renderDT({
-      shiny::req(data_mapped(), source_label() %in%
-                   c(grep("KoBoToolbox", source_label(), value = TRUE)))
+      shiny::req(data_mapped(), grepl("KoBoToolbox", source_label(), fixed = TRUE))
       DT::datatable(head(data_mapped(), 50),
                     options = list(pageLength = 5, scrollX = TRUE))
     })
@@ -794,6 +882,28 @@ mod_import_server <- function(id, con, on_import = NULL) {
           style = "font-size:1em;",
           toupper(info$type_detecte)
         ),
+        # Niveau de données (individuel vs agrégé)
+        {
+          niveau <- detecter_niveau_donnees(data_raw())
+          if (niveau == "individuel") {
+            shiny::div(
+              class = "alert alert-info", style = "margin-top: 10px;",
+              shiny::icon("user-group"), " ",
+              shiny::strong("Données individuelles détectées."),
+              " L'import agrégera automatiquement par district/mois ",
+              "pour alimenter les modules épidémiologiques. ",
+              "Les données individuelles seront aussi conservées ",
+              "pour les analyses cliniques (survie, Cox, etc.)."
+            )
+          } else if (niveau == "agrege") {
+            shiny::div(
+              class = "alert alert-success", style = "margin-top: 10px;",
+              shiny::icon("chart-bar"), " ",
+              shiny::strong("Données agrégées détectées."),
+              " Import direct dans la table cas_paludisme."
+            )
+          }
+        },
         shiny::hr(),
         if (length(info$colonnes_inconnues) > 0) {
           shiny::tagList(
@@ -822,13 +932,40 @@ mod_import_server <- function(id, con, on_import = NULL) {
           "Aucun mapping manuel requis — toutes les colonnes sont reconnues."))
       }
 
-      # Cibles disponibles (colonnes de la table de destination)
-      cibles <- c("(ignorer)" = "",
-                  "date", "district_id", "district_nom", "region_nom",
-                  "cas_confirmes", "cas_testes", "deces", "guerisons",
-                  "cas_hospitalises", "tpr", "incidence_pour_1000",
-                  "sexe", "age_groupe", "espece_plasmodium",
-                  "latitude", "longitude", "population_totale")
+      # Cibles disponibles (colonnes standardisées)
+      cibles <- c(
+        "(ignorer)" = "",
+        # Géographie
+        "region_nom", "district_sanitaire", "aire_sante", "milieu",
+        "cluster_id", "latitude", "longitude", "altitude_m",
+        "distance_csi_km",
+        # Démographie
+        "individu_id", "menage_id", "age", "sexe", "grossesse",
+        "niveau_education", "poids_individu", "poids_menage",
+        # Diagnostic
+        "test_TDR", "goutte_epaisse", "espece_plasmodium",
+        "densite_parasitaire_ul", "classification_oms",
+        "hemoglobine_g_dl", "temperature_axillaire_c",
+        # Prévention
+        "utilisation_MII", "nombre_moustiquaires", "pulverisation_IRS",
+        "moustiquaire_traitee_insecticide",
+        # Essai clinique
+        "protocol_id", "site_id", "subject_id", "bras_etude",
+        "date_inclusion", "date_visite_1", "date_visite_2",
+        "statut_suivi",
+        # Traitement
+        "traitement_recu", "voie_administration",
+        "evolution_clinique", "guerison_parasitologique_j28",
+        "hospitalisation_paludisme", "hospitalisation_duree_jours",
+        # Environnement
+        "saison_enquete", "pluviometrie_annuelle_mm",
+        "indice_vegetation_ndvi",
+        # Agrégés DHIS2
+        "date", "cas_confirmes", "cas_testes", "deces",
+        "tpr", "incidence_pour_1000", "population_totale",
+        # Richesse
+        "score_richesse_quintile", "revenu_mensuel_fcfa"
+      )
 
       shiny::tagList(
         shiny::h5("Mapper manuellement les colonnes non reconnues :"),
@@ -866,7 +1003,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
       has_dist    <- "district_id" %in% names(df)
       items[[2]] <- shiny::div(
         class = glue::glue("alert alert-{if (has_date && has_dist) 'success' else 'warning'}"),
-        shiny::icon(if (has_date && has_dist) "check" else "exclamation-triangle"),
+        shiny::icon(if (isTRUE(has_date && has_dist)) "check" else "exclamation-triangle"),
         glue::glue(
           " Colonne 'date' : {if (has_date) '✓' else '✗'}  |  ",
           " Colonne 'district_id' : {if (has_dist) '✓' else '✗'}"
@@ -905,41 +1042,81 @@ mod_import_server <- function(id, con, on_import = NULL) {
     # IMPORT EN BASE
     # ------------------------------------------------------------------
     shiny::observeEvent(input$btn_import, {
-      df     <- data_mapped()
-      shiny::req(df)
-      shiny::req(!is.null(con), DBI::dbIsValid(con))
+      df <- data_mapped()
+
+      # Garde-fou : données non encore analysées
+      if (is.null(df) || nrow(df) == 0) {
+        shinyWidgets::sendSweetAlert(session,
+          title = "Aucune donnée chargée",
+          text  = "Veuillez d'abord sélectionner un fichier et cliquer sur \"Analyser le fichier\".",
+          type  = "warning")
+        return()
+      }
+
+      if (is.null(con) || !DBI::dbIsValid(con)) {
+        shinyWidgets::sendSweetAlert(session,
+          title = "Connexion base de données perdue",
+          text  = "Impossible d'importer : la connexion DuckDB est invalide.",
+          type  = "error")
+        return()
+      }
 
       # Appliquer le mapping manuel si présent
       info <- detection_info()
       if (!is.null(info) && length(info$colonnes_inconnues) > 0) {
         for (col in info$colonnes_inconnues) {
           cible <- input[[paste0("map_", col)]]
-          if (!is.null(cible) && nzchar(cible)) {
-            if (!cible %in% names(df)) {
-              df[[cible]] <- df[[col]]
-            }
+          if (!is.null(cible) && nzchar(cible) && !cible %in% names(df)) {
+            df[[cible]] <- df[[col]]
           }
         }
       }
 
-      target <- input$target_table %||% "cas_paludisme"
-      dry    <- isTRUE(input$dry_run)
+      target  <- input$target_table %||% "cas_paludisme"
+      dry     <- isTRUE(input$dry_run)
+      replace <- isTRUE(input$replace_dupes)
 
-      withProgress(message = "Import en cours…", value = 0.2, {
+      withProgress(message = "Import en cours…", value = 0.1, {
+
+        # ── Vider les tables si UPSERT demandé ─────────────────────────
+        if (!dry && replace && target == "cas_paludisme") {
+          setProgress(0.2, detail = "Suppression des données existantes…")
+          tryCatch({
+            DBI::dbExecute(con, "DELETE FROM cas_paludisme")
+            DBI::dbExecute(con, "DELETE FROM cas_individuels")
+            DBI::dbExecute(con, "DELETE FROM ref_districts")
+          }, error = function(e) {
+            logger::log_warn("Purge avant UPSERT échouée : {e$message}")
+          })
+        }
+
+        setProgress(0.3, detail = "Insertion des données…")
+
         n <- tryCatch({
           if (dry) {
-            nrow(df)   # Simulation
+            nrow(df)        # Simulation — rien n'est écrit
           } else {
             switch(target,
-              "cas_paludisme"  = inserer_cas(con, df, "import_manuel"),
+              "cas_paludisme" = inserer_cas(con, df, "import_manuel"),
               "donnees_climat" = {
                 DBI::dbWriteTable(con, "donnees_climat", df,
                                   append = TRUE, row.names = FALSE)
                 nrow(df)
               },
-              "ref_districts"  = {
-                DBI::dbWriteTable(con, "ref_districts", df,
-                                  append = TRUE, row.names = FALSE)
+              "ref_districts" = {
+                # Éviter les doublons sur district_id
+                if ("district_id" %in% names(df)) {
+                  existing_ids <- tryCatch(
+                    DBI::dbGetQuery(con,
+                      "SELECT district_id FROM ref_districts")$district_id,
+                    error = function(e) character(0)
+                  )
+                  df <- df[!df$district_id %in% existing_ids, , drop = FALSE]
+                }
+                if (nrow(df) > 0) {
+                  DBI::dbWriteTable(con, "ref_districts", df,
+                                    append = TRUE, row.names = FALSE)
+                }
                 nrow(df)
               },
               {
@@ -955,27 +1132,56 @@ mod_import_server <- function(id, con, on_import = NULL) {
             text = e$message, type = "error")
           -1L
         })
+
         setProgress(1)
-      })
+      })  # fin withProgress
 
-      if (n >= 0) {
-        if (!dry) {
-          log_audit(con, "IMPORT", target,
-            glue::glue("{n} lignes depuis {source_label()}"))
-        }
+      # ── Feedback selon résultat ─────────────────────────────────────
+      if (is.null(n) || n < 0) {
+        # Erreur déjà affichée via sendSweetAlert dans le tryCatch
+        return()
+      }
 
-        shinyWidgets::sendSweetAlert(
-          session,
-          title = if (dry) "Simulation terminée" else "Import réussi",
-          text  = glue::glue(
-            "{scales::comma(n)} lignes {if (dry) 'seraient' else 'ont été'} ",
-            "importées dans '{target}'.",
-            if (dry) "\n(Mode simulation — aucune donnée écrite)" else ""
+      if (!dry && n == 0) {
+        shinyWidgets::sendSweetAlert(session,
+          title = "Aucune ligne insérée",
+          text  = paste0(
+            "L'import n'a produit aucun enregistrement. ",
+            "Vérifiez que les colonnes requises (date, district) sont ",
+            "présentes et correctement nommées, ou consultez l'onglet ",
+            "\"Mapping manuel\"."
           ),
-          type = if (dry) "info" else "success"
-        )
+          type = "warning")
+        return()
+      }
 
-        if (!dry && !is.null(on_import)) on_import()
+      # Succès
+      if (!dry) {
+        log_audit(con, "IMPORT", target,
+          glue::glue("{n} lignes depuis {source_label()}",
+                     "{if (replace) ' [UPSERT]' else ''}"))
+      }
+
+      shinyWidgets::sendSweetAlert(
+        session,
+        title = if (dry) "Simulation terminée" else "Import réussi \u2714",
+        text  = glue::glue(
+          "{scales::comma(n)} ligne{if (n > 1) 's' else ''} ",
+          "{if (dry) 'seraient importées' else 'importées'} ",
+          "dans '{target}'.",
+          "{if (replace && !dry) '\n\u26a0\ufe0f Données précédentes remplacées.' else ''}",
+          "{if (dry) '\n(Simulation \u2014 aucune donnée écrite)' else ''}"
+        ),
+        type = if (dry) "info" else "success"
+      )
+
+      # Réinitialiser l'état pour éviter les doubles imports accidentels
+      if (!dry) {
+        data_mapped(NULL)
+        data_raw(NULL)
+        detection_info(NULL)
+        shinyjs::disable("btn_import")
+        if (!is.null(on_import)) on_import()
       }
     })
 

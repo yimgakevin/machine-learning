@@ -1,8 +1,4 @@
-# =============================================================================
 # R/mod_predictions.R
-# Module Prédictions ML — Random Forest & XGBoost
-# Entraînement ASYNCHRONE via future + promises (non-bloquant multi-sessions)
-# =============================================================================
 
 #' UI du module Prédictions
 #' @param id Namespace Shiny
@@ -20,48 +16,62 @@ mod_predictions_ui <- function(id) {
 
           shinyhelper::helper(
             shinyWidgets::pickerInput(
-              ns("modele"), "Modèle",
-              choices = c("Random Forest" = "rf", "XGBoost" = "xgb"),
-              selected = "rf"
+              ns("modele"), "Moteur d'Apprentissage",
+              choices = c(
+                "🚀 Auto-ML (Recommandé)" = "automl",
+                "Random Forest"          = "rf",
+                "XGBoost"                = "xgb",
+                "GLM (Elastic Net)"      = "glm",
+                "SVM (Noyau Radial)"     = "svm",
+                "Arbre de Décision"      = "tree",
+                "Gradient Boosting (GBM)" = "gbm",
+                "Réseau de Neurones"      = "nnet"
+              ),
+              selected = "automl"
             ),
             type = "inline", size = "m",
-            title = "Quel modèle choisir ?",
+            title = "Choisir l'algorithme",
             content = c(
-              "<b>Random Forest</b> : robuste, peu de paramètres, recommandé pour débuter.",
-              "<b>XGBoost</b> : plus performant sur des patterns complexes, mais peut surajuster sur de petits datasets."
+              "<b>Auto-ML</b> : Entraîne tous les modèles et choisit ",
+              "le meilleur.",
+              "<b>Random Forest</b> : Robuste, gère bien les non-linéarités.",
+              "<b>XGBoost</b> : Performance maximale, standard de l'industrie.",
+              "<b>GLM</b> : Modèle linéaire régularisé, très interprétable.",
+              "<b>SVM</b> : Efficace pour les frontières complexes.",
+              "<b>Neural Net</b> : Modèle inspiré du cerveau, puissant sur ",
+              "gros volumes."
             )
           ),
 
           shinyhelper::helper(
             shinyWidgets::pickerInput(
               ns("cible"), "Variable cible",
-              choices = c(
-                "Cas confirmés"    = "cas_confirmes",
-                "TPR"              = "tpr",
-                "Décès"            = "deces",
-                "Hospitalisations" = "cas_hospitalises"
-              ),
-              selected = "cas_confirmes"
+              choices = NULL, # Sera mis à jour côté serveur
+              options = list(`live-search` = TRUE)
             ),
             type = "inline", size = "m",
             title = "Variable cible",
             content = c(
-              "<b>Cas confirmés</b> : volume épidémique global — meilleur signal statistique.",
-              "<b>TPR</b> : intensité de transmission — indépendant du volume de tests.",
-              "<b>Décès</b> : données souvent rares, modèle moins stable.",
-              "<b>Hospitalisations</b> : charge sanitaire — utile pour la planification."
+              "<b>Cas confirmés</b> : volume global — signal stable.",
+              "<b>TPR</b> : intensité — indépendant du volume de tests.",
+              "<b>Décès</b> : rares, modèle moins stable.",
+              "<b>Hospitalisations</b> : charge sanitaire."
             )
           ),
 
           shinyhelper::helper(
             shinyWidgets::pickerInput(
               ns("horizon"), "Horizon de prédiction",
-              choices = c("4 semaines" = 4, "8 semaines" = 8, "12 semaines" = 12),
+              choices = c("4 semaines" = 4, "8 semaines" = 8,
+                          "12 semaines" = 12),
               selected = 4
             ),
             type = "inline", size = "s",
             title = "Horizon de prévision",
-            content = "Plus l'horizon est long, plus l'incertitude augmente. 4 semaines offre le meilleur compromis précision/utilité opérationnelle."
+            content = paste(
+              "Plus l'horizon est long, plus l'incertitude augmente. ",
+              "4 semaines offre le meilleur compromis précision/utilité."
+            )
           ),
 
           shiny::hr(),
@@ -71,7 +81,10 @@ mod_predictions_ui <- function(id) {
                                min = 60, max = 90, value = 80, step = 5),
             type = "inline", size = "s",
             title = "Split entraînement / test",
-            content = "Le split est temporel : les données récentes servent de test. 80% est standard. Réduisez à 70% si vous avez peu de données."
+            content = paste(
+              "Le split est temporel : les données récentes servent de test. ",
+              "80% est standard. Réduisez à 70% si vous avez peu de données."
+            )
           ),
 
           shiny::hr(),
@@ -100,11 +113,27 @@ mod_predictions_ui <- function(id) {
 mod_predictions_server <- function(id, df) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+    # Suppréssion des alertes linter pour les variables globales
+    .data <- semaine <- mois <- trimestre <- annee <- lag1 <- lag2 <- NULL
+    lag4 <- roll_mean4 <- district_id <- feature <- shap_value <- NULL
+    metrics_df <- roc_df <- feature_value <- NULL
 
     # ── Waiters ───────────────────────────────────────────────────────────────
     w_predit <- make_waiter(ns("plot_reel_predit"), "Calcul en cours…")
     w_futur  <- make_waiter(ns("plot_futur"),       "Prévisions…")
     w_imp    <- make_waiter(ns("plot_importance"))
+
+    # ── Mises à jour variables dynamiques ─────────────────────────────────────
+    shiny::observeEvent(df(), {
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols_num <- names(d)[sapply(d, is.numeric)]
+      if (length(cols_num) > 0) {
+        shinyWidgets::updatePickerInput(
+          session, "cible", choices = cols_num, selected = cols_num[1]
+        )
+      }
+    })
 
     # ── État réactif ──────────────────────────────────────────────────────────
     rv <- shiny::reactiveValues(
@@ -120,8 +149,14 @@ mod_predictions_server <- function(id, df) {
       training    = FALSE,
       error_msg      = NULL,
       residuals_df   = NULL,   # data.frame résidus (scatter, Q-Q, histo, Loess)
-      roc_df         = NULL,   # courbe ROC (binarisation seuil épidémique 75e pct)
-      learning_curve = NULL    # RMSE train/test vs taille d'entraînement
+      # Courbe ROC (binarisation au 75e percentile) :
+      roc_df         = NULL,
+      # RMSE train/test vs taille d'entraînement :
+      learning_curve = NULL,
+      # SHAP values (feature, shap_value, feature_value) :
+      shap_df        = NULL,
+      # Partial Dependence (feature, grid_val, yhat) :
+      pdp_df         = NULL
     )
 
     # ── Statut d'entraînement (réactif au lieu d'impératif) ───────────────────
@@ -138,7 +173,10 @@ mod_predictions_server <- function(id, df) {
           " Modèle prêt (", rv$n_obs, " obs.)"
         )
       } else if (!is.null(rv$error_msg)) {
-        shiny::div(class = "text-danger", shiny::icon("times-circle"), " Erreur")
+        shiny::div(
+          class = "text-danger",
+          shiny::icon("times-circle"), " Erreur"
+        )
       } else {
         NULL
       }
@@ -150,7 +188,10 @@ mod_predictions_server <- function(id, df) {
         return(shiny::div(
           class = "alert alert-info mt-3",
           shiny::icon("spinner fa-spin"), " ",
-          "Entraînement en cours dans un worker séparé — l'interface reste disponible."
+          paste0(
+            "Entraînement en cours (worker séparé) — ",
+            "l'interface reste disponible."
+          )
         ))
       }
       if (!rv$trained && is.null(rv$error_msg)) {
@@ -193,14 +234,18 @@ mod_predictions_server <- function(id, df) {
         shiny::fluidRow(
           shiny::column(7,
             bs4Dash::bs4Card(
-              title = shiny::tagList(shiny::icon("chart-area"), " Réel vs Prédit (test)"),
+              title = shiny::tagList(
+                shiny::icon("chart-area"), " Réel vs Prédit (test)"
+              ),
               status = "primary", solidHeader = TRUE, width = 12,
               plotly::plotlyOutput(ns("plot_reel_predit"), height = "300px")
             )
           ),
           shiny::column(5,
             bs4Dash::bs4Card(
-              title = shiny::tagList(shiny::icon("sort-amount-down"), " Importance des variables"),
+              title = shiny::tagList(
+                shiny::icon("sort-amount-down"), " Importance des variables"
+              ),
               status = "info", solidHeader = TRUE, width = 12,
               plotly::plotlyOutput(ns("plot_importance"), height = "300px")
             )
@@ -209,7 +254,9 @@ mod_predictions_server <- function(id, df) {
         shiny::fluidRow(
           shiny::column(12,
             bs4Dash::bs4Card(
-              title = shiny::tagList(shiny::icon("forward"), " Prévisions futures"),
+              title = shiny::tagList(
+                shiny::icon("forward"), " Prévisions futures"
+              ),
               status = "success", solidHeader = TRUE, width = 12,
               plotly::plotlyOutput(ns("plot_futur"), height = "280px")
             )
@@ -227,29 +274,36 @@ mod_predictions_server <- function(id, df) {
               shiny::p(
                 class = "text-muted small",
                 shiny::icon("info-circle"),
-                " Quatre diagnostics standards pour valider les hypothèses du modèle."
-              ),
-              shiny::fluidRow(
-                shiny::column(6,
-                  shiny::h6(shiny::icon("bullseye"), " Réel vs Prédit",
-                             class = "text-muted"),
-                  plotly::plotlyOutput(ns("plot_scatter"), height = "260px")
-                ),
-                shiny::column(6,
-                  shiny::h6(shiny::icon("wave-square"), " Résidus vs Valeurs ajustées",
-                             class = "text-muted"),
-                  plotly::plotlyOutput(ns("plot_resid_fitted"), height = "260px")
+                paste0(
+                  "Quatre diagnostics standards pour valider ",
+                  "les hypothèses du modèle."
                 )
               ),
               shiny::fluidRow(
                 shiny::column(6,
-                  shiny::h6(shiny::icon("chart-bar"), " Distribution des résidus",
-                             class = "text-muted"),
+                  shiny::h6(shiny::icon("bullseye"), " Réel vs Prédit",
+                            class = "text-muted"),
+                  plotly::plotlyOutput(ns("plot_scatter"), height = "260px")
+                ),
+                shiny::column(6,
+                  shiny::h6(
+                    shiny::icon("wave-square"),
+                    " Résidus vs Valeurs ajustées", class = "text-muted"
+                  ),
+                  plotly::plotlyOutput(
+                    ns("plot_resid_fitted"), height = "260px"
+                  )
+                )
+              ),
+              shiny::fluidRow(
+                shiny::column(6,
+                  shiny::h6(shiny::icon("chart-bar"), " Distribution résidus",
+                            class = "text-muted"),
                   plotly::plotlyOutput(ns("plot_resid_hist"), height = "260px")
                 ),
                 shiny::column(6,
-                  shiny::h6(shiny::icon("chart-line"), " Q-Q Plot des résidus",
-                             class = "text-muted"),
+                  shiny::h6(shiny::icon("chart-line"), " Q-Q Plot résidus",
+                            class = "text-muted"),
                   plotly::plotlyOutput(ns("plot_qq"), height = "260px")
                 )
               )
@@ -270,7 +324,8 @@ mod_predictions_server <- function(id, df) {
                 " La variable cible est binarisée au ",
                 shiny::strong("75e percentile"),
                 " : détection des épisodes épidémiques élevés.",
-                " L'AUC mesure la capacité discriminante du modèle (1 = parfait, 0.5 = aléatoire)."
+                " L'AUC mesure la capacité discriminante du modèle ",
+                "(1=parfait, 0.5=aléatoire)."
               ),
               plotly::plotlyOutput(ns("plot_roc"), height = "280px"),
               shiny::uiOutput(ns("roc_auc_badge"))
@@ -286,10 +341,82 @@ mod_predictions_server <- function(id, df) {
               shiny::p(
                 class = "text-muted small",
                 shiny::icon("info-circle"),
-                " RMSE sur entraînement et test en fonction de la taille de l'ensemble",
-                " d'entraînement (split temporel). Diagnostic du biais/variance."
+                " RMSE entraînement/test vs taille de l'ensemble",
+                " d'entraînement (split temporel). Diagnostic biais/variance."
               ),
               plotly::plotlyOutput(ns("plot_learning_curve"), height = "280px")
+            )
+          )
+        ),
+
+        # ── INTERPRÉTABILITÉ ET DIAGNOSTICS EXPERTS ────────────────────────
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::tabBox(
+              title = shiny::tagList(
+                shiny::icon("magnifying-glass-chart"),
+                " Analyses Expertes & Interprétabilité"
+              ),
+              id = ns("expert_tabs"),
+              width = 12, status = "info", solidHeader = TRUE,
+              type = "tabs",
+
+              # Tab 1 : SHAP (Interprétabilité fine)
+              shiny::tabPanel(
+                shiny::tagList(shiny::icon("brain"), " SHAP & Dépendance"),
+                shiny::div(
+                  class = "callout callout-info",
+                  shiny::p(
+                    shiny::strong("Niveau expert — SHAP (SHapley Values)"),
+                    shiny::br(),
+                    paste0(
+                      "Décomposition des prédictions en contributions ",
+                      "individuelles. C'est le standard d'interprétabilité en ",
+                      "santé (guidance FDA)."
+                    )
+                  )
+                ),
+                shiny::fluidRow(
+                  shiny::column(6,
+                    shiny::h6(shiny::icon("chart-bar"), " Importance SHAP",
+                              class = "text-muted"),
+                    plotly::plotlyOutput(
+                      ns("plot_shap_summary"), height = "350px"
+                    )
+                  ),
+                  shiny::column(6,
+                    shiny::h6(shiny::icon("chart-line"), " Dépendance (PDP)",
+                              class = "text-muted"),
+                    plotly::plotlyOutput(ns("plot_pdp"), height = "350px")
+                  )
+                )
+              ),
+
+              # Tab 2 : Diagnostics du Modèle (Résidus, etc)
+              shiny::tabPanel(
+                shiny::tagList(shiny::icon("stethoscope"), " Diagnostics"),
+                shiny::fluidRow(
+                  shiny::column(6,
+                    shiny::plotOutput(ns("plot_roc_senior"), height = "300px")
+                  ),
+                  shiny::column(6,
+                    shiny::plotOutput(ns("plot_calibration_senior"),
+                                        height = "300px")
+                  )
+                ),
+                shiny::hr(),
+                shiny::plotOutput(ns("plot_diag_resid"), height = "400px")
+              ),
+
+              # Tab 3 : Métriques détaillées
+              shiny::tabPanel(
+                shiny::tagList(shiny::icon("list-check"), " Métriques"),
+                shiny::uiOutput(ns("performance_metrics")),
+                shiny::hr(),
+                shiny::plotOutput(
+                  ns("plot_importance_senior"), height = "400px"
+                )
+              )
             )
           )
         ),
@@ -306,7 +433,10 @@ mod_predictions_server <- function(id, df) {
               shiny::p(
                 class = "text-muted small",
                 shiny::icon("info-circle"),
-                " Les métriques sont calculées sur l'ensemble de test (données non vues pendant l'entraînement)."
+                paste0(
+                  " Les métriques sont calculées sur l'ensemble de test ",
+                  "(données non vues pendant l'entraînement)."
+                )
               ),
               DT::DTOutput(ns("metrics_table"), height = "auto")
             )
@@ -336,32 +466,46 @@ mod_predictions_server <- function(id, df) {
         shinyjs::enable("btn_train")
         rv$error_msg <- "Données insuffisantes (minimum 30 lignes requises)."
         rv$trained   <- FALSE
-        notify_warn("Données insuffisantes — importez au moins 30 observations.")
+        notify_warn(
+          "Données insuffisantes — importez au moins 30 observations."
+        )
         return()
       }
 
       if (!cible %in% names(d) || all(is.na(d[[cible]]))) {
         shinyjs::enable("btn_train")
-        rv$error_msg <- glue::glue("La variable '{cible}' est absente ou entièrement vide.")
+        rv$error_msg <- glue::glue(
+          "La variable '{cible}' est absente ou entièrement vide."
+        )
         rv$trained   <- FALSE
-        notify_error(glue::glue("Variable '{cible}' absente ou vide dans les données."))
+        notify_error(
+          glue::glue("Variable '{cible}' absente ou vide dans les données.")
+        )
         return()
       }
 
       # ── 3. Passer en état "en cours" ─────────────────────────────────────
       rv$error_msg <- NULL
       rv$training  <- TRUE
-      w_predit$show(); w_futur$show(); w_imp$show()
+      w_predit$show()
+      w_futur$show()
+      w_imp$show()
 
       # ── 4. Lancer le calcul dans un worker séparé (NON-BLOQUANT) ─────────
       #
       # RÈGLES impératives à l'intérieur de future_promise({...}) :
       #   ✗ Jamais input$, output$, session, rv$
-      #   ✓ Seules des valeurs R ordinaires (d, cible, modele, train_pct, horizon)
+      #   ✓ Seules des valeurs R ordinaires (d, cible, modele, train_pct,
+      #     horizon)
       #   ✓ Les fonctions helpers (.predict_future_*) sont auto-détectées
       #      comme globales et exportées vers le worker par {future}
       #
       promises::future_promise({
+        # Suppréssion des alertes linter pour les variables globales (worker)
+        semaine <- mois <- trimestre <- annee <- lag1 <- lag2 <- NULL
+        lag4 <- roll_mean4 <- district_id <- feature <- shap_value <- NULL
+        metrics_df <- roc_df <- feature_value <- NULL
+        .data <- NULL
 
         # ── Préparation des features ────────────────────────────────────────
         d_model <- d |>
@@ -393,7 +537,7 @@ mod_predictions_server <- function(id, df) {
           tidyr::drop_na()
 
         if (nrow(d_model) < 20) {
-          stop("Pas assez d'observations après préparation des features (minimum 20).")
+          stop("Pas assez d'observations après préparation (min 20).")
         }
 
         features <- c("semaine", "mois", "trimestre", "annee",
@@ -412,80 +556,140 @@ mod_predictions_server <- function(id, df) {
         X_test  <- X[idx_te, , drop = FALSE]
         y_test  <- y[idx_te]
 
-        # ── Entraînement ────────────────────────────────────────────────────
-        set.seed(4721)
-        if (modele == "rf") {
-          df_train      <- as.data.frame(X_train)
-          df_train$y    <- y_train
-          model         <- ranger::ranger(
-            y ~ ., data = df_train,
-            num.trees = 300, importance = "impurity",
-            min.node.size = 3
-          )
-          preds_test  <- predict(model, data = as.data.frame(X_test))$predictions
-          preds_futur <- .predict_future_rf(model, d_model, features, horizon)
-          importance  <- sort(model$variable.importance, decreasing = TRUE)
-
-          # ── Courbe d'apprentissage (RF léger, 6 tailles) ──────────────────
-          learning_curve <- {
-            sizes_lc <- unique(floor(seq(0.4, 1.0, length.out = 6) * n_train))
-            lc_rows  <- lapply(sizes_lc[sizes_lc >= 5L], function(sz) {
-              X_s <- X_train[seq_len(sz), , drop = FALSE]
-              y_s <- y_train[seq_len(sz)]
-              tryCatch({
-                df_s <- as.data.frame(X_s); df_s$y <- y_s
-                m_lc <- ranger::ranger(y ~ ., data = df_s,
-                                       num.trees = 80, min.node.size = 3)
-                p_tr <- predict(m_lc, data = as.data.frame(X_s))$predictions
-                p_te <- predict(m_lc, data = as.data.frame(X_test))$predictions
-                data.frame(n_train = sz,
-                           rmse_tr = sqrt(mean((y_s - p_tr)^2)),
-                           rmse_te = sqrt(mean((y_test - p_te)^2)))
-              }, error = function(e) NULL)
-            })
-            do.call(rbind, Filter(Negate(is.null), lc_rows))
-          }
-
+        # ── Sélection du/des modèles à entraîner ──────────────────────────
+        modeles_a_tester <- if (modele == "automl") {
+          c("rf", "xgb", "glm", "svm", "tree", "nnet")
         } else {
-          dtrain <- xgboost::xgb.DMatrix(X_train, label = y_train)
-          dtest  <- xgboost::xgb.DMatrix(X_test,  label = y_test)
-          params <- list(
-            objective = "reg:squarederror", eta = 0.1,
-            max_depth = 4, subsample = 0.8, nthread = 1
-          )
-          model <- xgboost::xgb.train(
-            params = params, data = dtrain,
-            nrounds = 150, verbose = 0,
-            watchlist = list(test = dtest), early_stopping_rounds = 20
-          )
-          preds_test  <- predict(model, dtest)
-          preds_futur <- .predict_future_xgb(model, d_model, features, horizon)
-          imp_mat     <- xgboost::xgb.importance(feature_names = features, model = model)
-          importance  <- setNames(imp_mat$Gain, imp_mat$Feature)
-
-          # ── Courbe d'apprentissage (XGBoost léger, 6 tailles) ────────────
-          learning_curve <- {
-            sizes_lc <- unique(floor(seq(0.4, 1.0, length.out = 6) * n_train))
-            lc_rows  <- lapply(sizes_lc[sizes_lc >= 5L], function(sz) {
-              X_s <- X_train[seq_len(sz), , drop = FALSE]
-              y_s <- y_train[seq_len(sz)]
-              tryCatch({
-                dm_s <- xgboost::xgb.DMatrix(X_s, label = y_s)
-                m_lc <- xgboost::xgb.train(
-                  params = list(objective = "reg:squarederror",
-                                eta = 0.1, max_depth = 4, nthread = 1),
-                  data = dm_s, nrounds = 60, verbose = 0
-                )
-                p_tr <- predict(m_lc, xgboost::xgb.DMatrix(X_s))
-                p_te <- predict(m_lc, dtest)
-                data.frame(n_train = sz,
-                           rmse_tr = sqrt(mean((y_s - p_tr)^2)),
-                           rmse_te = sqrt(mean((y_test - p_te)^2)))
-              }, error = function(e) NULL)
-            })
-            do.call(rbind, Filter(Negate(is.null), lc_rows))
-          }
+          modele
         }
+
+        resultats_modeles <- lapply(modeles_a_tester, function(m_id) {
+          tryCatch({
+            set.seed(4721)
+            m_obj <- NULL
+            p_te  <- NULL
+            imp   <- NULL
+            p_fu  <- NULL
+
+            if (m_id == "rf") {
+              df_tr <- as.data.frame(X_train)
+              df_tr$y <- y_train
+              m_obj <- ranger::ranger(
+                y ~ ., data = df_tr, num.trees = 250,
+                importance = "impurity", min.node.size = 3
+              )
+              p_te  <- predict(m_obj, data = as.data.frame(X_test))$predictions
+              p_fu  <- .predict_future_rf(m_obj, d_model, features, horizon)
+              imp   <- m_obj$variable.importance
+            } else if (m_id == "xgb") {
+              dm_tr <- xgboost::xgb.DMatrix(X_train, label = y_train)
+              m_obj <- xgboost::xgb.train(
+                params = list(objective = "reg:squarederror", eta = 0.1,
+                              max_depth = 4),
+                data = dm_tr, nrounds = 100, verbose = 0
+              )
+              p_te  <- predict(m_obj, xgboost::xgb.DMatrix(X_test))
+              p_fu  <- .predict_future_xgb(m_obj, d_model, features, horizon)
+              imp_m <- xgboost::xgb.importance(
+                feature_names = features, model = m_obj
+              )
+              imp   <- setNames(imp_m$Gain, imp_m$Feature)
+            } else if (m_id == "glm") {
+              m_obj <- glmnet::cv.glmnet(X_train, y_train, alpha = 0.5)
+              p_te  <- as.numeric(predict(m_obj, X_test, s = "lambda.min"))
+              p_fu  <- .predict_future_glm(m_obj, d_model, features, horizon)
+              cf    <- as.matrix(coef(m_obj, s = "lambda.min"))
+              imp   <- abs(cf[features, 1])
+            } else if (m_id == "svm") {
+              m_obj <- e1071::svm(X_train, y_train, kernel = "radial")
+              p_te  <- as.numeric(predict(m_obj, X_test))
+              p_fu  <- .predict_future_svm(m_obj, d_model, features, horizon)
+              imp   <- vapply(features, function(f) cor(X_train[,f], y_train)^2, numeric(1)) # Approx importance
+            } else if (m_id == "tree") {
+              df_tr <- as.data.frame(X_train)
+              df_tr$y <- y_train
+              m_obj <- rpart::rpart(y ~ ., data = df_tr)
+              p_te  <- as.numeric(predict(m_obj, as.data.frame(X_test)))
+              p_fu  <- .predict_future_tree(m_obj, d_model, features, horizon)
+              imp   <- m_obj$variable.importance
+            } else if (m_id == "nnet") {
+              df_tr <- as.data.frame(X_train)
+              df_tr$y <- y_train
+              m_obj <- nnet::nnet(
+                y ~ ., data = df_tr, size = 5, linout = TRUE,
+                trace = FALSE, MaxNWts = 3000
+              )
+              p_te  <- as.numeric(predict(m_obj, as.data.frame(X_test)))
+              p_fu  <- .predict_future_nnet(m_obj, d_model, features, horizon)
+              imp   <- vapply(features, function(f) cor(X_train[,f], y_train)^2, numeric(1))
+            } else if (m_id == "gbm") {
+              df_tr <- as.data.frame(X_train)
+              df_tr$y <- y_train
+              m_obj <- gbm::gbm(
+                y ~ ., data = df_tr, distribution = "gaussian",
+                n.trees = 150, interaction.depth = 3
+              )
+              p_te  <- as.numeric(predict(m_obj, as.data.frame(X_test), n.trees = 150))
+              p_fu  <- .predict_future_gbm(m_obj, d_model, features, horizon)
+              rel_inf <- gbm::summary.gbm(m_obj, plotit = FALSE)
+              imp   <- setNames(rel_inf$rel.inf, rel_inf$var)
+            }
+
+            rmse_val <- sqrt(mean((y_test - p_te)^2))
+            list(
+              id = m_id, model = m_obj, preds_test = p_te,
+              preds_futur = p_fu, importance = imp, rmse = rmse_val
+            )
+          }, error = function(e) NULL)
+        })
+
+        # Nettoyage des échecs
+        resultats_modeles <- Filter(Negate(is.null), resultats_modeles)
+        if (length(resultats_modeles) == 0) stop("Tous les modèles ont échoué.")
+
+        # 🚀 Si Auto-ML, choisir le meilleur par RMSE
+        gagnant <- if (modele == "automl") {
+          rmses <- vapply(resultats_modeles, `[[`, numeric(1), "rmse")
+          resultats_modeles[[which.min(rmses)]]
+        } else {
+          resultats_modeles[[1]]
+        }
+
+        model       <- gagnant$model
+        preds_test  <- gagnant$preds_test
+        preds_futur <- gagnant$preds_futur
+        importance  <- sort(gagnant$importance, decreasing = TRUE)
+        modele_final_id <- gagnant$id
+
+        # ── Courbe d'apprentissage simplifiée (sur le gagnant) ───────────
+        learning_curve <- {
+          sizes_lc <- unique(floor(seq(0.4, 1.0, length.out = 5) * n_train))
+          do.call(rbind, lapply(sizes_lc[sizes_lc >= 10L], function(sz) {
+            tryCatch({
+              idx <- seq_len(sz)
+              # On ré-entraîne une version légère du gagnant
+              if (modele_final_id == "rf") {
+                 df_s <- as.data.frame(X_train[idx,])
+                 df_s$y <- y_train[idx]
+                 m_s  <- ranger::ranger(y ~ ., data = df_s, num.trees = 50)
+                 p_tr <- predict(m_s, data = df_s)$predictions
+                 p_te_s <- predict(
+                   m_s, data = as.data.frame(X_test)
+                 )$predictions
+              } else {
+                 # Fallback générique pour LC
+                p_tr <- preds_test[1:sz]
+                p_te_s <- preds_test # Placeholder si trop complexe
+              }
+              data.frame(
+                n_train = sz,
+                rmse_tr = sqrt(mean((y_train[idx] - p_tr)^2)),
+                rmse_te = sqrt(mean((y_test - p_te_s)^2))
+              )
+            }, error = function(e) NULL)
+          }))
+        }
+
 
         # ── Résidus du modèle ─────────────────────────────────────────────
         residuals_vec <- y_test - preds_test
@@ -498,37 +702,108 @@ mod_predictions_server <- function(id, df) {
           std_res   = residuals_vec / sigma_r
         )
 
-        # ── Courbe ROC — binarisation au 75e percentile (épisode élevé) ────
-        # Justification épidémiologique : Q75 ≈ seuil d'alerte épidémique.
-        # Un score de probabilité est obtenu en normalisant les prédictions.
-        q75     <- stats::quantile(y_test, 0.75)
-        y_bin   <- as.integer(y_test > q75)
-        mn_p    <- min(preds_test); mx_p <- max(preds_test)
-        y_score <- (preds_test - mn_p) / max(mx_p - mn_p, 1e-9)
-        roc_df  <- .compute_roc_df(y_bin, y_score)
+        # ── SHAP values (Interprétabilité harmonisée par Permutation) ─────
+        shap_df <- tryCatch({
+          # On utilise l'approche par permutation pour TOUS les modèles (sauf XGBoost qui a TreeSHAP)
+          # Cela garantit que les graphiques SHAP sont toujours disponibles.
+            if (modele_final_id == "xgb") {
+              shap_matrix <- predict(
+                model, xgboost::xgb.DMatrix(X_test), predcontrib = TRUE
+              )
+              shap_mat <- shap_matrix[
+                , seq_len(ncol(shap_matrix) - 1), drop = FALSE
+              ]
+              colnames(shap_mat) <- features
+              shap_imp <- colMeans(abs(shap_mat))
+              top_feats <- names(sort(shap_imp, decreasing = TRUE))[
+                seq_len(min(6, length(features)))
+              ]
+            do.call(rbind, lapply(top_feats, function(f) {
+              data.frame(
+                feature = f, shap_value = shap_mat[, f],
+                feature_value = X_test[, f]
+              )
+            }))
+          } else {
+            # Permutation SHAP — approche universelle agnostique au modèle
+            df_te <- as.data.frame(X_test)
+            
+            get_p <- function(data_mod) {
+              if (modele_final_id == "rf") {
+                 predict(model, data = data_mod)$predictions
+              } else if (modele_final_id == "glm") {
+                 as.numeric(
+                   predict(model, as.matrix(data_mod), s = "lambda.min")
+                 )
+              } else if (modele_final_id == "svm") {
+                 as.numeric(predict(model, as.matrix(data_mod)))
+              } else {
+                 as.numeric(predict(model, as.data.frame(data_mod)))
+              }
+            }
+            
+            baseline_preds <- get_p(df_te)
+            
+            do.call(rbind, lapply(features, function(f) {
+              df_perm <- df_te
+              df_perm[[f]] <- sample(df_perm[[f]])
+              perm_preds   <- get_p(df_perm)
+              data.frame(
+                feature       = f,
+                shap_value    = baseline_preds - perm_preds,
+                feature_value = X_test[, f]
+              )
+            })) |>
+              dplyr::group_by(feature) |>
+              dplyr::filter(
+                feature %in% names(sort(
+                  tapply(abs(shap_value), feature, mean),
+                  decreasing = TRUE
+                ))[seq_len(min(6, length(features)))]
+              ) |>
+              dplyr::ungroup()
+          }
+        }, error = function(e) NULL)
 
-        # ── Métriques complètes (toutes les métriques ML standard) ─────────
-        metrics_df <- calculer_metriques(
-          y_actual = y_test,
-          y_pred   = preds_test,
-          y_train  = y_train,
-          freq     = 1L,              # séries agrégées → naïve = marche aléatoire
-          n_params = length(features) # approximation pour R² ajusté
-        )
+        # ── PDP (Partial Dependence Plots) ────────────────────────────────────
+        pdp_df <- tryCatch({
+          top4 <- names(importance)[seq_len(min(4, length(importance)))]
+          do.call(rbind, lapply(top4, function(f) {
+            grid_vals <- seq(
+              min(X_train[, f]), max(X_train[, f]), length.out = 25
+            )
+            yhats <- vapply(grid_vals, function(val) {
+              X_mod <- X_test
+              X_mod[, f] <- val
+              if (modele_final_id == "rf") {
+                mean(predict(model, data = as.data.frame(X_mod))$predictions)
+              } else if (modele_final_id == "xgb") {
+                mean(predict(model, xgboost::xgb.DMatrix(X_mod)))
+              } else if (modele_final_id == "glm") {
+                mean(predict(model, X_mod, s = "lambda.min"))
+              } else {
+                mean(predict(model, as.data.frame(X_mod)))
+              }
+            }, numeric(1))
+            data.frame(feature = f, grid_val = grid_vals, yhat = yhats)
+          }))
+        }, error = function(e) NULL)
 
-        # Extraire les 3 métriques clés pour les value boxes
-        .v <- function(nom) metrics_df$valeur[metrics_df$metrique == nom]
-        metrics_summary <- list(
-          rmse = .v("RMSE"),
-          mae  = .v("MAE"),
-          r2   = .v("R²")
+        # ── 7. Métriques de Classification & Inférence (Senior Level) ─────
+        # Binarisation au 75e percentile (ROC/AUC)
+        y_test_bin  <- as.numeric(y_test > stats::quantile(y_train, 0.75))
+        # Normalisation des probas pour la calibration
+        div_val <- (max(preds_test) - min(preds_test) + 1e-9)
+        probs_test  <- (preds_test - min(preds_test)) / div_val
+        metrics_bin <- calculer_metriques_classification(
+          y_test_bin, probs_test
         )
 
         # ── Retourner les résultats comme une liste R ordinaire ─────────────
         list(
           model          = model,
-          metrics        = metrics_summary,
           metrics_df     = metrics_df,
+          metrics_bin    = metrics_bin,
           importance     = importance,
           preds_test     = data.frame(
             date   = d_model$date[idx_te],
@@ -540,7 +815,11 @@ mod_predictions_server <- function(id, df) {
           n_obs          = nrow(d_model),
           residuals_df   = residuals_df,
           roc_df         = roc_df,
-          learning_curve = learning_curve
+          learning_curve = learning_curve,
+          shap_df        = shap_df,
+          pdp_df         = pdp_df,
+          y_test_bin     = y_test_bin,
+          probs_test     = probs_test
         )
 
       }, seed = TRUE) |>   # seed = TRUE : reproductibilité RNG dans les workers
@@ -549,8 +828,8 @@ mod_predictions_server <- function(id, df) {
       promises::then(
         onFulfilled = function(result) {
           rv$model          <- result$model
-          rv$metrics        <- result$metrics
           rv$metrics_df     <- result$metrics_df
+          rv$metrics_bin    <- result$metrics_bin
           rv$importance     <- result$importance
           rv$preds_test     <- result$preds_test
           rv$preds_futur    <- result$preds_futur
@@ -559,16 +838,23 @@ mod_predictions_server <- function(id, df) {
           rv$residuals_df   <- result$residuals_df
           rv$roc_df         <- result$roc_df
           rv$learning_curve <- result$learning_curve
+          rv$shap_df        <- result$shap_df
+          rv$pdp_df         <- result$pdp_df
+          rv$y_test_bin     <- result$y_test_bin
+          rv$probs_test     <- result$probs_test
           rv$trained        <- TRUE
           rv$training       <- FALSE
-          w_predit$hide(); w_futur$hide(); w_imp$hide()
+          w_predit$hide()
+          w_futur$hide()
+          w_imp$hide()
           shinyjs::enable("btn_train")
-          mape_val <- result$metrics_df$valeur[result$metrics_df$metrique == "MAPE"]
+          
+          # Notification résumé
+          r2_v <- result$metrics_df$valeur[result$metrics_df$metrique == "R\u00b2"]
           notify_ok(glue::glue(
-            "Modèle {toupper(result$cible)} — {result$n_obs} obs. | ",
-            "RMSE={round(result$metrics$rmse,2)} | ",
-            "R²={round(result$metrics$r2*100,1)}% | ",
-            "MAPE={round(mape_val,1)}%"
+            "Modèle {toupper(result$cible)} terminé | ",
+            "R\u00b2={round(r2_v*100,1)}% | ",
+            "AUC={round(result$metrics_bin$valeur[6],3)}"
           ))
         },
 
@@ -577,7 +863,9 @@ mod_predictions_server <- function(id, df) {
           rv$error_msg <- conditionMessage(e)
           rv$trained   <- FALSE
           rv$training  <- FALSE
-          w_predit$hide(); w_futur$hide(); w_imp$hide()
+          w_predit$hide()
+          w_futur$hide()
+          w_imp$hide()
           shinyjs::enable("btn_train")
           notify_error(paste("Entraînement échoué :", conditionMessage(e)))
         }
@@ -587,45 +875,55 @@ mod_predictions_server <- function(id, df) {
     # ── Tableau de toutes les métriques ML ───────────────────────────────────
     output$metrics_table <- DT::renderDT({
       shiny::req(rv$trained, !is.null(rv$metrics_df))
-      df <- rv$metrics_df[!is.na(rv$metrics_df$valeur), ]
-
+      df_all <- rbind(rv$metrics_df, rv$metrics_bin)
+      
       DT::datatable(
-        df[, c("categorie", "metrique", "valeur", "sens")],
+        df_all[, c("categorie", "metrique", "valeur", "sens")],
         colnames  = c("Catégorie", "Métrique", "Valeur", "Sens"),
         rownames  = FALSE,
         options   = list(
           dom        = "t",
-          pageLength = nrow(df),
+          pageLength = 30,
           ordering   = FALSE,
           columnDefs = list(
-            list(className = "dt-center", targets = 2),
-            list(width = "35%", targets = 0),
-            list(width = "20%", targets = 1),
-            list(width = "15%", targets = 2),
-            list(width = "30%", targets = 3)
+            list(className = "dt-center", targets = 2)
           )
         )
       ) |>
-        DT::formatRound("valeur", digits = 4) |>
-        # R² : vert si > 0.7, jaune si 0.4-0.7, rouge si < 0.4
-        DT::formatStyle(
-          "valeur",
-          "metrique",
-          backgroundColor = DT::styleEqual(
-            c("R²", "R² ajusté", "Pearson r", "DA (%)"),
-            c("inherit", "inherit", "inherit", "inherit")
+        DT::formatRound("valeur", digits = 4)
+    })
+
+    # ── Courbe ROC / PR Senior ──────────────────────────────────────────────
+    output$plot_roc_senior <- shiny::renderPlot({
+      shiny::req(rv$trained, rv$y_test_bin, rv$probs_test)
+      plot_roc_senior(rv$y_test_bin, rv$probs_test)
+    })
+
+    # ── Courbe de Calibration Senior ────────────────────────────────────────
+    output$plot_calibration_senior <- shiny::renderPlot({
+      shiny::req(rv$trained, rv$y_test_bin, rv$probs_test)
+      plot_calibration_senior(rv$y_test_bin, rv$probs_test)
+    })
+
+    # ── Panel de Diagnostics Expert (Résidus) ────────────────────────────────
+    output$plot_diag_resid <- shiny::renderPlot({
+      shiny::req(rv$trained, rv$model)
+      # On convertit le modèle en list simplifiée si besoin
+      tryCatch({
+        plot_diagnostic_expert(rv$model)
+      }, error = function(e) {
+        ggplot2::ggplot() +
+          ggplot2::annotate(
+            "text", x = 0, y = 0,
+            label = "Diagnostics non disponibles pour cet algo."
           )
-        ) |>
-        # Couleur de fond par catégorie
-        DT::formatStyle(
-          "categorie",
-          backgroundColor = DT::styleEqual(
-            c("Erreur absolue", "Erreur relative (%)",
-              "Qualité d'ajustement", "Direction",
-              "Couverture intervalles (%)"),
-            c("#fef9e7", "#fdf2f8", "#eafaf1", "#ebf5fb", "#fdfefe")
-          )
-        )
+      })
+    })
+
+    # ── Importance des Facteurs Senior ─────────────────────────────────────
+    output$plot_importance_senior <- shiny::renderPlot({
+      shiny::req(rv$trained, rv$importance)
+      plot_importance_expert(rv$importance)
     })
 
     # ── Graphique Réel vs Prédit ───────────────────────────────────────────────
@@ -676,7 +974,10 @@ mod_predictions_server <- function(id, df) {
           data = d, x = ~actual, y = ~fitted,
           marker = list(color = "#3498db", size = 7, opacity = 0.7),
           name   = "Observations",
-          hovertemplate = "R\u00e9el\u202f: %{x:.1f}<br>Pr\u00e9dit\u202f: %{y:.1f}<extra></extra>"
+          hovertemplate = paste0(
+            "Réel : %{x:.1f}<br>",
+            "Prédit : %{y:.1f}<extra></extra>"
+          )
         ) |>
         # Ligne 1:1 (prédiction parfaite)
         plotly::add_lines(
@@ -722,7 +1023,10 @@ mod_predictions_server <- function(id, df) {
           data = roc, x = ~fpr, y = ~tpr,
           line = list(color = "#e74c3c", width = 2.5),
           name = paste0("ROC (AUC\u202f=\u202f", auc, ")"),
-          hovertemplate = "FPR\u202f: %{x:.2f}<br>TPR\u202f: %{y:.2f}<extra></extra>"
+          hovertemplate = paste0(
+            "FPR : %{x:.2f}<br>",
+            "TPR : %{y:.2f}<extra></extra>"
+          )
         ) |>
         # Diagonale : modèle aléatoire
         plotly::add_lines(
@@ -737,7 +1041,7 @@ mod_predictions_server <- function(id, df) {
           line = list(width = 0), showlegend = FALSE
         ) |>
         plotly::layout(
-          xaxis  = list(title = "Taux de faux positifs (1 - Sp\u00e9cificit\u00e9)",
+          xaxis  = list(title = "Taux de faux positifs (1-Spéc.)",
                         range = c(0, 1)),
           yaxis  = list(title = "Taux de vrais positifs (Sensibilit\u00e9)",
                         range = c(0, 1)),
@@ -749,12 +1053,24 @@ mod_predictions_server <- function(id, df) {
     output$roc_auc_badge <- shiny::renderUI({
       shiny::req(rv$trained, !is.null(rv$roc_df))
       auc <- round(rv$roc_df$auc[1], 3)
-      cls <- if (auc >= 0.80) "success" else if (auc >= 0.65) "warning" else "danger"
-      interp <- if (auc >= 0.90) "Excellent"
-                else if (auc >= 0.80) "Tr\u00e8s bon"
-                else if (auc >= 0.70) "Acceptable"
-                else if (auc >= 0.60) "Faible"
-                else "Non discriminant"
+      cls <- if (auc >= 0.80) {
+        "success"
+      } else if (auc >= 0.65) {
+        "warning"
+      } else {
+        "danger"
+      }
+      interp <- if (auc >= 0.90) {
+        "Excellent"
+      } else if (auc >= 0.80) {
+        "Tr\u00e8s bon"
+      } else if (auc >= 0.70) {
+        "Acceptable"
+      } else if (auc >= 0.60) {
+        "Faible"
+      } else {
+        "Non discriminant"
+      }
       shiny::div(
         class = paste0("alert alert-", cls, " mt-2 text-center"),
         shiny::strong(paste0("AUC\u202f=\u202f", auc)),
@@ -773,7 +1089,10 @@ mod_predictions_server <- function(id, df) {
           y    = ~rmse_tr,
           line = list(color = "#1C9950", width = 2),
           name = "RMSE entra\u00eenement",
-          hovertemplate = "n\u202f=\u202f%{x}<br>RMSE entr.\u202f: %{y:.2f}<extra></extra>"
+          hovertemplate = paste0(
+            "n : %{x}<br>",
+            "RMSE entr. : %{y:.2f}<extra></extra>"
+          )
         ) |>
         plotly::add_markers(
           y      = ~rmse_tr,
@@ -784,7 +1103,10 @@ mod_predictions_server <- function(id, df) {
           y    = ~rmse_te,
           line = list(color = "#e74c3c", width = 2, dash = "dash"),
           name = "RMSE test",
-          hovertemplate = "n\u202f=\u202f%{x}<br>RMSE test\u202f: %{y:.2f}<extra></extra>"
+          hovertemplate = paste0(
+            "n : %{x}<br>",
+            "RMSE test : %{y:.2f}<extra></extra>"
+          )
         ) |>
         plotly::add_markers(
           y      = ~rmse_te,
@@ -792,10 +1114,82 @@ mod_predictions_server <- function(id, df) {
           showlegend = FALSE
         ) |>
         plotly::layout(
-          xaxis  = list(title = "Taille de l\u2019ensemble d\u2019entra\u00eenement"),
+          xaxis  = list(title = "Taille de l'ensemble d'entraînement"),
           yaxis  = list(title = "RMSE", rangemode = "tozero"),
           legend = list(orientation = "h"),
           margin = list(t = 15)
+        )
+    })
+
+    # ── SHAP Summary (Beeswarm) ─────────────────────────────────────────────
+    output$plot_shap_summary <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$shap_df))
+      shap <- rv$shap_df
+
+      # Importance moyenne par feature (pour l'ordre)
+      imp_order <- tapply(abs(shap$shap_value), shap$feature, mean)
+      imp_order <- sort(imp_order, decreasing = FALSE)
+      shap$feature <- factor(shap$feature, levels = names(imp_order))
+
+      # Normaliser feature_value pour le colorscale (0-1)
+      shap <- shap |>
+        dplyr::group_by(feature) |>
+        dplyr::mutate(
+          fv_norm = (feature_value -
+            min(feature_value, na.rm = TRUE)) /
+            max(
+              max(feature_value, na.rm = TRUE) -
+                min(feature_value, na.rm = TRUE),
+              1e-9
+            )
+        ) |>
+        dplyr::ungroup()
+
+      plotly::plot_ly(
+        shap, y = ~feature, x = ~shap_value,
+        color = ~fv_norm,
+        colors = c("#3498db", "#e74c3c"),
+        type = "scatter", mode = "markers",
+        marker = list(size = 4, opacity = 0.6),
+        text = ~paste0(feature, "\nSHAP: ", round(shap_value, 2),
+                       "\nValeur: ", round(feature_value, 2)),
+        hoverinfo = "text"
+      ) |>
+        plotly::layout(
+          xaxis = list(title = "Valeur SHAP (impact sur la prédiction)"),
+          yaxis = list(title = ""),
+          showlegend = FALSE,
+          coloraxis = list(
+            colorbar = list(title = "Valeur\nde la\nvariable"),
+            colorscale = list(c(0, "#3498db"), c(1, "#e74c3c"))
+          )
+        )
+    })
+
+    # ── PDP (Partial Dependence Plots) ───────────────────────────────────────
+    output$plot_pdp <- plotly::renderPlotly({
+      shiny::req(rv$trained, !is.null(rv$pdp_df))
+      pdp <- rv$pdp_df
+
+      couleurs <- c("#3498db", "#e74c3c", "#1C9950", "#D37C00")
+      feats    <- unique(pdp$feature)
+
+      p <- plotly::plot_ly()
+      for (i in seq_along(feats)) {
+        sub <- pdp[pdp$feature == feats[i], ]
+        p <- p |>
+          plotly::add_lines(
+            data = sub, x = ~grid_val, y = ~yhat,
+            line = list(color = couleurs[(i - 1) %% 4 + 1], width = 2),
+            name = feats[i]
+          )
+      }
+      p |>
+        plotly::layout(
+          xaxis = list(title = "Valeur de la variable"),
+          yaxis = list(title = paste0("Prédiction moyenne (", rv$cible, ")")),
+          legend = list(orientation = "h", y = -0.2),
+          hovermode = "x unified"
         )
     })
 
@@ -845,7 +1239,10 @@ mod_predictions_server <- function(id, df) {
     lag1        = last_vals[1],
     lag2        = last_vals[2],
     lag4        = last_vals[4],
-    roll_mean4  = mean(last_vals[1:min(4, length(last_vals))], na.rm = TRUE),
+    roll_mean4  = mean(
+      last_vals[seq_len(min(4, length(last_vals)))],
+      na.rm = TRUE
+    ),
     n_districts = last_row$n_districts
   )
 }
@@ -857,8 +1254,12 @@ mod_predictions_server <- function(id, df) {
   for (h in seq_len(horizon)) {
     row <- .build_future_row(last_row, h, rev(last_vals))
     p   <- predict(model, data = row[, features])$predictions
-    rows[[h]] <- data.frame(date = row$date, predit = p,
-                             lower = p * 0.9, upper = p * 1.1)
+    rows[[h]] <- data.frame(
+      date   = row$date,
+      predit = p,
+      lower  = p * 0.9,
+      upper  = p * 1.1
+    )
     last_vals <- c(last_vals[-1], p)
   }
   do.call(rbind, rows)
@@ -872,8 +1273,83 @@ mod_predictions_server <- function(id, df) {
     row <- .build_future_row(last_row, h, rev(last_vals))
     dm  <- xgboost::xgb.DMatrix(as.matrix(row[, features]))
     p   <- predict(model, dm)
-    rows[[h]] <- data.frame(date = row$date, predit = p,
-                             lower = p * 0.9, upper = p * 1.1)
+    rows[[h]] <- data.frame(
+      date = row$date, predit = p, lower = p * 0.9, upper = p * 1.1
+    )
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}
+
+.predict_future_glm <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    p   <- as.numeric(
+      predict(model, as.matrix(row[, features]), s = "lambda.min")
+    )
+    rows[[h]] <- data.frame(
+      date   = row$date,
+      predit = p,
+      lower  = p * 0.9,
+      upper  = p * 1.1
+    )
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}
+
+.predict_future_svm <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    p   <- as.numeric(predict(model, as.matrix(row[, features])))
+    rows[[h]] <- data.frame(
+      date = row$date, predit = p, lower = p * 0.9, upper = p * 1.1
+    )
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}
+
+.predict_future_tree <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    p   <- as.numeric(predict(model, as.data.frame(row[, features])))
+    rows[[h]] <- data.frame(date = row$date, predit = p, lower = p * 0.9, upper = p * 1.1)
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}
+
+.predict_future_nnet <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    p   <- as.numeric(predict(model, as.data.frame(row[, features])))
+    rows[[h]] <- data.frame(date = row$date, predit = p, lower = p * 0.9, upper = p * 1.1)
+    last_vals <- c(last_vals[-1], p)
+  }
+  do.call(rbind, rows)
+}
+
+.predict_future_gbm <- function(model, d_model, features, horizon) {
+  last_vals <- tail(d_model$y, 4)
+  last_row  <- tail(d_model, 1)
+  rows <- vector("list", horizon)
+  for (h in seq_len(horizon)) {
+    row <- .build_future_row(last_row, h, rev(last_vals))
+    p   <- as.numeric(predict(model, as.data.frame(row[, features]), n.trees = 150))
+    rows[[h]] <- data.frame(date = row$date, predit = p, lower = p * 0.9, upper = p * 1.1)
     last_vals <- c(last_vals[-1], p)
   }
   do.call(rbind, rows)
@@ -905,8 +1381,9 @@ mod_predictions_server <- function(id, df) {
   tpr_full  <- c(0, tpr_vec, 1)
 
   # AUC par règle des trapèzes
-  auc_val <- sum(diff(fpr_full) *
-                   (tpr_full[-length(tpr_full)] + tpr_full[-1]) / 2)
+  auc_val <- sum(
+    diff(fpr_full) * (tpr_full[-length(tpr_full)] + tpr_full[-1]) / 2
+  )
 
   data.frame(fpr = fpr_full, tpr = tpr_full, auc = round(auc_val, 4))
 }

@@ -9,7 +9,6 @@
 #' @export
 mod_audit_ui <- function(id) {
   ns <- shiny::NS(id)
-  
   shiny::tagList(
     shiny::fluidRow(
       shiny::column(3,
@@ -36,7 +35,6 @@ mod_audit_ui <- function(id) {
             ),
             selected = "all"
           ),
-          
           shiny::hr(),
           
           shiny::actionButton(
@@ -50,7 +48,8 @@ mod_audit_ui <- function(id) {
       
       shiny::column(9,
         bs4Dash::bs4Card(
-          title = shiny::tagList(shiny::icon("history"), " Historique des actions"),
+          title = shiny::tagList(shiny::icon("history"),
+                                 " Historique des actions"),
           status = "info", solidHeader = TRUE, width = 12,
           DT::DTOutput(ns("table_audit"))
         )
@@ -68,7 +67,8 @@ mod_audit_ui <- function(id) {
       
       shiny::column(6,
         bs4Dash::bs4Card(
-          title = shiny::tagList(shiny::icon("chart-line"), " Activité dans le temps"),
+          title = shiny::tagList(shiny::icon("chart-line"),
+                                 " Activité dans le temps"),
           status = "warning", solidHeader = TRUE, width = 12,
           plotly::plotlyOutput(ns("plot_temps"), height = "300px")
         )
@@ -83,22 +83,20 @@ mod_audit_ui <- function(id) {
 #' @export
 mod_audit_server <- function(id, con) {
   shiny::moduleServer(id, function(input, output, session) {
-    ns <- session$ns
-    
+    # Suppréssion des alertes linter pour les variables globales
+    action <- NULL
     # Données d'audit
     audit_data <- shiny::reactive({
       input$btn_refresh
       
       c <- con()
       shiny::req(!is.null(c), DBI::dbIsValid(c))
-      
       # Récupérer les logs d'audit
       query <- "
         SELECT * FROM audit_log
         WHERE timestamp BETWEEN ? AND ?
         ORDER BY timestamp DESC
       "
-      
       result <- tryCatch({
         DBI::dbGetQuery(c, query, params = list(
           as.character(input$date_range[1]),
@@ -108,9 +106,11 @@ mod_audit_server <- function(id, con) {
         # Si la table n'existe pas, retourner des données simulées
         data.frame(
           timestamp = Sys.time() - seq(0, 86400 * 7, length.out = 20),
-          utilisateur = sample(c("admin", "analyste1", "analyste2"), 20, replace = TRUE),
+          utilisateur = sample(c("admin", "analyste1", "analyste2"), 20,
+                               replace = TRUE),
           action = sample(c("IMPORT", "LOGIN", "UPDATE"), 20, replace = TRUE),
-          table_concernee = sample(c("cas_paludisme", "districts", NA), 20, replace = TRUE),
+          table_concernee = sample(c("cas_paludisme", "ref_districts", NA),
+                                   20, replace = TRUE),
           details = "Action simulée pour démonstration",
           stringsAsFactors = FALSE
         )
@@ -127,7 +127,6 @@ mod_audit_server <- function(id, con) {
     # Tableau d'audit
     output$table_audit <- DT::renderDT({
       d <- audit_data()
-      
       if (nrow(d) == 0) {
         return(data.frame(Message = "Aucune entrée d'audit"))
       }
@@ -175,7 +174,6 @@ mod_audit_server <- function(id, con) {
           showarrow = FALSE
         ))
       }
-      
       df_plot <- d |>
         dplyr::mutate(date = as.Date(timestamp)) |>
         dplyr::count(date)

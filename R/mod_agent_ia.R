@@ -199,7 +199,7 @@ mod_agent_ia_ui <- function(id) {
           ),
 
           # Spinner pendant la génération
-          waiter::waiterOutput(ns("loading")),
+          shiny::uiOutput(ns("loading_ui")),
 
           # Raccourcis de questions suggérées
           shiny::div(
@@ -332,8 +332,8 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
           style = "text-align:center; padding:40px; color:#95a5a6;",
           shiny::icon("robot", style = "font-size:3rem; color:#dee2e6;"),
           shiny::br(), shiny::br(),
-          shiny::p("Posez votre première question à l'agent IA."),
-          shiny::small("L'agent analysera les données épidémiologiques disponibles.")
+          shiny::p("Posez votre première question à l'assistant de code R."),
+          shiny::small("Gemini va écrire et exécuter du code R sur le dataframe `d_app`.")
         ))
       }
 
@@ -345,21 +345,27 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
                        format(m$time, "%H:%M:%S"))
           )
         } else {
+          exec <- m$meta$execution
           shiny::div(
             shiny::div(
               class = "chat-bubble-agent",
-              shiny::markdown(m$content)
+              shiny::markdown(m$content),
+              if (!is.null(exec)) shiny::tagList(
+                shiny::hr(),
+                shiny::tags$details(
+                  shiny::tags$summary(shiny::icon("code"), " Code R exécuté", style="cursor:pointer; font-weight:bold;"),
+                  shiny::pre(shiny::code(exec$code))
+                ),
+                if (nchar(exec$output) > 0) shiny::tags$details(
+                  shiny::tags$summary(shiny::icon("terminal"), " Sortie Console", style="cursor:pointer; font-weight:bold;"),
+                  shiny::pre(exec$output)
+                ),
+                if (!is.null(exec$plot)) shiny::img(src = knitr::image_uri(exec$plot), style="max-width:100%; border-radius:5px; margin-top:10px;")
+              )
             ),
             shiny::div(
               class = "chat-meta",
-              format(m$time, "%H:%M:%S"),
-              if (!is.null(m$meta)) shiny::tagList(
-                " | ",
-                private_score_badge(m$meta$validation$score),
-                sprintf(" | %.1f min | %d tokens",
-                        m$meta$duration_minutes,
-                        m$meta$tokens_total)
-              )
+              format(m$time, "%H:%M:%S")
             )
           )
         }
@@ -396,21 +402,57 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
       # Données contextuelles
       data_ctx <- if (isTRUE(input$use_data)) r_data() else NULL
 
-      # Appel à l'agent (synchrone — dans un future idéalement)
+      # Appel à l'agent
       result <- tryCatch({
         rv$agent$analyze(
           query = query,
           data  = data_ctx,
-          depth = input$depth %||% "standard"
+          depth = "code"
         )
       }, error = function(e) {
         list(
           final            = paste("**Erreur :**", conditionMessage(e)),
-          validation       = list(score = 0),
           duration_minutes = 0,
           tokens_total     = 0
         )
       })
+
+      # ── Exécution locale du code R ──────────────────────────────────────────
+      final_text <- result$final
+      code_blocks <- regmatches(final_text, gregexpr("```r\\s*(.*?)\\s*```", final_text, perl = TRUE))[[1]]
+      
+      execution_result <- NULL
+      if (length(code_blocks) > 0) {
+        code_raw <- gsub("```r\\s*|\\s*```", "", code_blocks[1], perl = TRUE)
+        code_raw <- trimws(code_raw)
+        
+        exec_env <- new.env()
+        assign("d_app", data_ctx, envir = exec_env)
+        
+        tmp_plot <- tempfile(fileext = ".png")
+        grDevices::png(tmp_plot, width = 800, height = 600, res = 120)
+        
+        console_out <- tryCatch({
+          utils::capture.output({
+            eval(parse(text = code_raw), envir = exec_env)
+          })
+        }, error = function(e) {
+          paste("Erreur d'exécution R :", conditionMessage(e))
+        })
+        
+        grDevices::dev.off()
+        
+        has_plot <- file.exists(tmp_plot) && file.info(tmp_plot)$size > 150
+        
+        execution_result <- list(
+          code = code_raw,
+          output = paste(console_out, collapse = "\n"),
+          plot = if(has_plot) tmp_plot else NULL
+        )
+      }
+      
+      result$execution <- execution_result
+      # ───────────────────────────────────────────────────────────────────────
 
       rv$is_loading  <- FALSE
       rv$last_result <- result
@@ -429,11 +471,11 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
     # ── Exemples de questions ─────────────────────────────────────────────
     shiny::observeEvent(input$example_btn, {
       examples <- c(
-        "Quels sont les districts avec le TPR le plus élevé ce mois-ci ?",
-        "Y a-t-il une corrélation entre les précipitations et les pics épidémiques ?",
-        "Quelles tranches d'âge sont les plus touchées par le paludisme ?",
-        "Compare la situation de cette année avec l'année précédente.",
-        "Quelles interventions ont eu le plus d'impact sur la réduction des cas ?"
+        "Trace un histogramme de l'âge des patients.",
+        "Fais un tableau croisé dynamique entre le Sexe et le Résultat du TDR.",
+        "Affiche les 5 districts avec le TPR le plus élevé sous forme de Barplot.",
+        "Calcule la moyenne des températures par région.",
+        "Affiche un nuage de points entre l'âge et la densité parasitaire."
       )
       chosen <- sample(examples, 1)
       shiny::updateTextAreaInput(session, "user_query", value = chosen)
@@ -469,6 +511,19 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
       )
     })
 
+    # ── UI du spinner de chargement ───────────────────────────────────────
+    output$loading_ui <- shiny::renderUI({
+      if (isTRUE(rv$is_loading)) {
+        shiny::div(
+          style = "text-align: center; padding: 20px;",
+          waiter::spin_loaders(12, color = "#c0392b"),
+          shiny::p("Génération en cours...", style = "color: #c0392b; margin-top: 10px;")
+        )
+      } else {
+        NULL
+      }
+    })
+
     # ── Détails de la dernière analyse ────────────────────────────────────
     output$last_result_details <- shiny::renderUI({
       res <- rv$last_result
@@ -494,7 +549,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
             bs4Dash::bs4InfoBox(
               title    = "Score qualité",
               value    = paste0(round((val$score %||% 0) * 100), "%"),
-              icon     = "star",
+              icon     = shiny::icon("star"),
               color    = if ((val$score %||% 0) >= 0.8) "success"
                          else if ((val$score %||% 0) >= 0.6) "warning" else "danger",
               width    = 12
@@ -504,7 +559,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
             bs4Dash::bs4InfoBox(
               title = "Durée",
               value = paste0(round(res$duration_minutes, 1), " min"),
-              icon  = "clock",
+              icon  = shiny::icon("clock"),
               color = "primary",
               width = 12
             )
@@ -513,7 +568,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
             bs4Dash::bs4InfoBox(
               title = "Tokens utilisés",
               value = format(res$tokens_total, big.mark = " "),
-              icon  = "coins",
+              icon  = shiny::icon("coins"),
               color = "info",
               width = 12
             )
@@ -522,7 +577,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
             bs4Dash::bs4InfoBox(
               title = "Fiabilité",
               value = toupper(val$reliability %||% "—"),
-              icon  = "shield-alt",
+              icon  = shiny::icon("shield-alt"),
               color = if ((val$reliability %||% "") == "high") "success"
                       else if ((val$reliability %||% "") == "medium") "warning" else "danger",
               width = 12

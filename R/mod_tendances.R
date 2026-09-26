@@ -23,14 +23,8 @@ mod_tendances_ui <- function(id) {
               shinyWidgets::pickerInput(
                 ns("var_analyse"),
                 "Variable à analyser",
-                choices = c(
-                  "Cas confirmés" = "cas_confirmes",
-                  "TPR" = "tpr",
-                  "Décès" = "deces",
-                  "Guérisons" = "guerisons",
-                  "Hospitalisations" = "cas_hospitalises"
-                ),
-                selected = "cas_confirmes"
+                choices = NULL, # Peuplé dynamiquement
+                options = list(`live-search` = TRUE)
               )
             ),
             shiny::column(3,
@@ -131,7 +125,7 @@ mod_tendances_ui <- function(id) {
       # Tableau des données
       shiny::column(12,
         bs4Dash::bs4Card(
-          title = shiny::tagList(shiny::icon("table"), " Données détaillées"),
+          title = shiny::tagList(shiny::icon("table"), " Données agrégées"),
           status = "secondary", solidHeader = FALSE, width = 12,
           collapsible = TRUE, collapsed = TRUE,
           DT::DTOutput(ns("table_donnees"))
@@ -150,34 +144,59 @@ mod_tendances_server <- function(id, df, granularite) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
-    # Données agrégées selon la granularité
-    df_agg <- shiny::reactive({
+    # ── Peuplement dynamique ────────────────────────────────────────────────
+    shiny::observe({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols_num <- names(d)[sapply(d, is.numeric)]
+      
+      shinyWidgets::updatePickerInput(
+        session, "var_analyse",
+        choices = cols_num,
+        selected = intersect(c("cas_confirmes", "deces", "tpr", cols_num[1]), cols_num)[1]
+      )
+    })
+
+    # Données préparées avec marqueurs temporels
+    df_base <- shiny::reactive({
       d <- df()
       shiny::req(nrow(d) > 0)
       
-      gran <- granularite() %||% "month"
+      # Si pas de colonne date, chercher une alternative
+      date_col <- intersect(c("date", "date_consultation", "date_inclusion"), names(d))[1]
+      shiny::req(!is.na(date_col))
+      
+      gran <- tryCatch(granularite(), error = function(e) "month") %||% "month"
       
       d |>
         dplyr::mutate(
+          .date_tmp = as.Date(.data[[date_col]]),
           periode = dplyr::case_when(
-            gran == "day" ~ as.character(date),
-            gran == "week" ~ as.character(lubridate::floor_date(date, "week")),
-            gran == "month" ~ format(date, "%Y-%m"),
-            gran == "year" ~ format(date, "%Y"),
-            TRUE ~ format(date, "%Y-%m")
+            gran == "day" ~ as.character(.date_tmp),
+            gran == "week" ~ as.character(lubridate::floor_date(.date_tmp, "week")),
+            gran == "month" ~ format(.date_tmp, "%Y-%m"),
+            gran == "year" ~ format(.date_tmp, "%Y"),
+            TRUE ~ format(.date_tmp, "%Y-%m")
           ),
-          annee = lubridate::year(date),
-          mois = lubridate::month(date),
-          semaine = lubridate::isoweek(date)
-        ) |>
+          annee = lubridate::year(.date_tmp),
+          mois = lubridate::month(.date_tmp),
+          semaine = lubridate::isoweek(.date_tmp)
+        )
+    })
+
+    # Données agrégées selon la granularité (sur toutes les vars numériques)
+    df_agg <- shiny::reactive({
+      d <- df_base()
+      methode <- input$methode_agg %||% "sum"
+      
+      agg_func <- if (methode == "sum") sum
+                  else if (methode == "mean") mean
+                  else median
+                  
+      d |>
         dplyr::group_by(periode, annee, mois, semaine) |>
         dplyr::summarise(
-          cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
-          cas_testes = sum(cas_testes, na.rm = TRUE),
-          deces = sum(deces, na.rm = TRUE),
-          guerisons = sum(guerisons, na.rm = TRUE),
-          cas_hospitalises = sum(cas_hospitalises, na.rm = TRUE),
-          tpr = mean(tpr, na.rm = TRUE),
+          dplyr::across(where(is.numeric), ~ agg_func(.x, na.rm = TRUE)),
           .groups = "drop"
         ) |>
         dplyr::arrange(periode)
@@ -189,14 +208,8 @@ mod_tendances_server <- function(id, df, granularite) {
       var <- input$var_analyse
       shiny::req(nrow(d) > 0, var)
       
-      # Calcul de la variable selon la méthode d'agrégation
-      if (input$methode_agg == "sum") {
-        d$y <- d[[var]]
-      } else if (input$methode_agg == "mean") {
-        d$y <- d[[var]]
-      } else {
-        d$y <- d[[var]]
-      }
+      # Calcul dynamique selon la sélection
+      d$y <- d[[var]]
       
       # Moyenne mobile (7 périodes)
       if (nrow(d) >= 7) {
@@ -207,24 +220,22 @@ mod_tendances_server <- function(id, df, granularite) {
       
       p <- plotly::plot_ly()
       
-      # Barres pour les cas, ligne pour TPR
-      if (var == "tpr") {
+      # Barres / Lignes (TPR et Taux en lignes, reste en barres)
+      is_rate <- grepl("tpr|taux|rate|pct|pourcentage", tolower(var))
+      
+      if (is_rate) {
         p <- p |> plotly::add_lines(
-          data = d, x = ~periode, y = ~y * 100,
+          data = d, x = ~periode, y = ~y,
           line = list(color = "#c0392b", width = 2),
-          name = "TPR (%)",
-          hovertemplate = "%{x}<br>TPR: %{y:.1f}%<extra></extra>"
+          name = var,
+          hovertemplate = "%{x}<br>Valeur: %{y:.2f}<extra></extra>"
         )
       } else {
         p <- p |> plotly::add_bars(
           data = d, x = ~periode, y = ~y,
           marker = list(color = "#2980b9"),
-          name = names(which(c(
-            cas_confirmes = "Cas confirmés", tpr = "TPR",
-            deces = "Décès", guerisons = "Guérisons",
-            cas_hospitalises = "Hospitalisations"
-          ) == var)),
-          hovertemplate = "%{x}<br>Valeur: %{y:,}<extra></extra>"
+          name = var,
+          hovertemplate = "%{x}<br>Valeur: %{y:,.2f}<extra></extra>"
         )
       }
       
@@ -241,7 +252,7 @@ mod_tendances_server <- function(id, df, granularite) {
       p |> plotly::layout(
         xaxis = list(title = "", tickangle = -45),
         yaxis = list(
-          title = ifelse(var == "tpr", "TPR (%)", "Nombre"),
+          title = var,
           type = ifelse(input$log_scale, "log", "linear")
         ),
         hovermode = "x unified",
@@ -251,17 +262,20 @@ mod_tendances_server <- function(id, df, granularite) {
     
     # Saisonnalité
     output$plot_saisonnalite <- plotly::renderPlotly({
-      d <- df()
+      d <- df_base()
       shiny::req(nrow(d) > 0)
       
       var <- input$var_analyse
       type <- input$saison_type
+      methode <- input$methode_agg %||% "sum"
+      
+      agg_func <- if (methode == "sum") sum else if (methode == "mean") mean else median
       
       if (type == "month") {
         df_season <- d |>
-          dplyr::group_by(mois = lubridate::month(date, label = TRUE, abbr = TRUE)) |>
+          dplyr::group_by(mois = lubridate::month(.date_tmp, label = TRUE, abbr = TRUE)) |>
           dplyr::summarise(
-            valeur = sum(.data[[var]], na.rm = TRUE),
+            valeur = agg_func(.data[[var]], na.rm = TRUE),
             .groups = "drop"
           )
         
@@ -269,9 +283,9 @@ mod_tendances_server <- function(id, df, granularite) {
         x_vals <- df_season$mois
       } else {
         df_season <- d |>
-          dplyr::group_by(semaine = lubridate::isoweek(date)) |>
+          dplyr::group_by(semaine = lubridate::isoweek(.date_tmp)) |>
           dplyr::summarise(
-            valeur = sum(.data[[var]], na.rm = TRUE),
+            valeur = agg_func(.data[[var]], na.rm = TRUE),
             .groups = "drop"
           )
         
@@ -294,18 +308,17 @@ mod_tendances_server <- function(id, df, granularite) {
     
     # Comparaison inter-annuelle
     output$plot_comparaison_annee <- plotly::renderPlotly({
-      d <- df()
+      d <- df_base()
       shiny::req(nrow(d) > 0)
       
       var <- input$var_analyse
+      methode <- input$methode_agg %||% "sum"
+      
+      agg_func <- if (methode == "sum") sum else if (methode == "mean") mean else median
       
       df_year <- d |>
-        dplyr::mutate(
-          annee = lubridate::year(date),
-          mois = lubridate::month(date)
-        ) |>
         dplyr::group_by(annee, mois) |>
-        dplyr::summarise(valeur = sum(.data[[var]], na.rm = TRUE), .groups = "drop")
+        dplyr::summarise(valeur = agg_func(.data[[var]], na.rm = TRUE), .groups = "drop")
       
       annees <- unique(df_year$annee)
       
@@ -336,14 +349,15 @@ mod_tendances_server <- function(id, df, granularite) {
     output$table_donnees <- DT::renderDT({
       d <- df_agg()
       shiny::req(nrow(d) > 0)
+      var <- input$var_analyse
       
       d |>
-        dplyr::select(periode, cas_confirmes, cas_testes, tpr, deces, guerisons) |>
-        dplyr::mutate(tpr = round(tpr * 100, 2)) |>
+        dplyr::select(periode, annee, mois, semaine, dplyr::all_of(var)) |>
         DT::datatable(
           options = list(pageLength = 25, scrollX = TRUE),
-          colnames = c("Période", "Cas confirmés", "Cas testés", "TPR (%)", "Décès", "Guérisons")
-        )
+          rownames = FALSE
+        ) |>
+        DT::formatRound(columns = var, digits = 2)
     })
     
     # Export CSV

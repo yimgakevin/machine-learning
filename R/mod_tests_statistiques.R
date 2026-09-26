@@ -37,12 +37,12 @@ mod_tests_statistiques_ui <- function(id) {
             shinyWidgets::pickerInput(
               ns("var_quant"),
               "Variable quantitative",
-              choices = c("cas_confirmes", "tpr", "deces", "incidence_pour_1000")
+              choices = NULL, options = list(`live-search` = TRUE)
             ),
             shinyWidgets::pickerInput(
               ns("var_binaire"),
               "Variable binaire",
-              choices = c("sexe", "age_groupe")
+              choices = NULL, options = list(`live-search` = TRUE)
             )
           ),
           
@@ -51,12 +51,12 @@ mod_tests_statistiques_ui <- function(id) {
             shinyWidgets::pickerInput(
               ns("var_quant_anova"),
               "Variable dépendante",
-              choices = c("cas_confirmes", "tpr", "deces")
+              choices = NULL, options = list(`live-search` = TRUE)
             ),
             shinyWidgets::pickerInput(
               ns("var_factor"),
               "Variable factorielle",
-              choices = c("district_nom", "region_nom", "age_groupe")
+              choices = NULL, options = list(`live-search` = TRUE)
             )
           ),
           
@@ -65,12 +65,12 @@ mod_tests_statistiques_ui <- function(id) {
             shinyWidgets::pickerInput(
               ns("var_x"),
               "Variable X",
-              choices = c("cas_confirmes", "tpr", "deces", "precipitations_mm_7j")
+              choices = NULL, options = list(`live-search` = TRUE)
             ),
             shinyWidgets::pickerInput(
               ns("var_y"),
               "Variable Y",
-              choices = c("tpr", "deces", "cas_confirmes", "temperature_moy_c")
+              choices = NULL, options = list(`live-search` = TRUE)
             )
           ),
           
@@ -132,6 +132,35 @@ mod_tests_statistiques_ui <- function(id) {
 mod_tests_statistiques_server <- function(id, df) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+    
+    # Mise à jour dynamique des pickers
+    shiny::observeEvent(df(), {
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols <- names(d)
+      cols_num <- cols[sapply(d, is.numeric)]
+      cols_cat <- cols[sapply(d, function(x) is.character(x) || is.factor(x))]
+      cols_bin <- cols[sapply(d, function(x) { 
+        u <- sort(unique(stats::na.omit(x)))
+        length(u) == 2 
+      })]
+      if (length(cols_bin) == 0 && length(cols_cat) > 0) cols_bin <- cols_cat 
+      
+      if(length(cols_num) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_quant", choices = cols_num, selected = cols_num[1])
+        shinyWidgets::updatePickerInput(session, "var_quant_anova", choices = cols_num, selected = cols_num[1])
+        shinyWidgets::updatePickerInput(session, "var_x", choices = cols_num, selected = cols_num[1])
+        shinyWidgets::updatePickerInput(session, "var_y", choices = cols_num, selected = if(length(cols_num) > 1) cols_num[2] else cols_num[1])
+      }
+      
+      if(length(cols_cat) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_factor", choices = cols_cat, selected = cols_cat[1])
+      }
+      
+      if(length(cols_bin) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_binaire", choices = cols_bin, selected = cols_bin[1])
+      }
+    })
     
     # Résultat du test réactif
     test_result <- shiny::eventReactive(input$btn_run_test, {
@@ -260,7 +289,7 @@ mod_tests_statistiques_server <- function(id, df) {
       } else {
         # Résumé des groupes
         data.frame(
-          Paramètre = c("Statistique", "p-value", "Degrés de liberté", "Alpha"),
+          Parametre = c("Statistique", "p-value", "Degres de liberte", "Alpha"),
           Valeur = c(
             round(res$statistic %||% NA, 4),
             format(res$p_value, digits = 4, scientific = TRUE),

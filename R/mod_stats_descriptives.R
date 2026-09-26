@@ -17,29 +17,14 @@ mod_stats_descriptives_ui <- function(id) {
           title = shiny::tagList(shiny::icon("filter"), " Variables"),
           status = "primary", solidHeader = TRUE, width = 12,
           
-          shinyWidgets::pickerInput(
-            ns("var_select"),
-            "Variable quantitative",
-            choices = c(
-              "Cas confirmés" = "cas_confirmes",
-              "TPR" = "tpr",
-              "Incidence" = "incidence_pour_1000",
-              "Décès" = "deces"
-            ),
-            selected = "cas_confirmes"
-          ),
+          shiny::uiOutput(ns("var_select_ui")),
           
           shinyWidgets::pickerInput(
             ns("var_group"),
             "Variable de groupement",
-            choices = c(
-              "Aucune" = "none",
-              "District" = "district_nom",
-              "Région" = "region_nom",
-              "Groupe d'âge" = "age_groupe",
-              "Sexe" = "sexe"
-            ),
-            selected = "none"
+            choices = c("Aucune" = "none"), # Mis à jour par le serveur
+            selected = "none",
+            options = list(`live-search` = TRUE)
           ),
           
           shiny::hr(),
@@ -98,15 +83,42 @@ mod_stats_descriptives_ui <- function(id) {
 #' @param id Namespace
 #' @param df Reactive — tibble de cas
 #' @export
-mod_stats_descriptives_server <- function(id, df) {
+mod_stats_descriptives_server <- function(id, df, df_individuel = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
-    # Données filtrées
+    # Préférer les données individuelles (plus riches) quand disponibles
     df_filtered <- shiny::reactive({
-      d <- df()
+      d_indiv <- if (!is.null(df_individuel)) df_individuel() else tibble::tibble()
+      d <- if (!is.null(d_indiv) && nrow(d_indiv) > 0) d_indiv else df()
       shiny::req(nrow(d) > 0)
       d
+    })
+
+    # Variables numériques dynamiques
+    output$var_select_ui <- shiny::renderUI({
+      d <- df_filtered()
+      shiny::req(nrow(d) > 0)
+
+      cols_num <- names(d)[sapply(d, is.numeric)]
+      if (length(cols_num) == 0) cols_num <- c("(aucune variable numérique)" = "")
+
+      shinyWidgets::pickerInput(
+        ns("var_select"),
+        "Variable quantitative",
+        choices = cols_num,
+        selected = cols_num[1],
+        options = list(`live-search` = TRUE)
+      )
+    })
+    
+    # Mise à jour de la variable de groupement
+    shiny::observeEvent(df_filtered(), {
+      d <- df_filtered()
+      shiny::req(nrow(d) > 0)
+      cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
+      choices_grp <- c("Aucune" = "none", cols_cat)
+      shinyWidgets::updatePickerInput(session, "var_group", choices = choices_grp, selected = "none")
     })
     
     # Statistiques récapitulatives

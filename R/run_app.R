@@ -1,6 +1,6 @@
 # =============================================================================
 # R/run_app.R
-# Point d'entrée de l'application Shiny
+# Point d'entrée de l'application Shiny - VERSION CORRIGÉE
 # Malaria AI Decision System
 # =============================================================================
 
@@ -11,10 +11,116 @@
 #' @export
 run_app <- function(...) {
 
-  # -- Plan async : workers séparés pour les calculs ML non-bloquants ----------
-  # workers = 2 : un pour les prédictions, un de secours (ajuster selon RAM)
-  future::plan(future::multisession, workers = 2)
-  logger::log_info("Plan async : multisession ({future::nbrOfWorkers()} workers)")
+  # Allow run_app() to be called directly from RStudio. Previously it assumed
+  # that app.R had already sourced every module.
+  app_ready <- exists("app_ui", mode = "function", inherits = TRUE) &&
+    exists("app_server", mode = "function", inherits = TRUE)
+
+  if (!app_ready) {
+    r_dir <- file.path(getwd(), "R")
+    if (!dir.exists(r_dir)) {
+      stop(
+        "Impossible de trouver le dossier R/. Ouvrez le projet malaria_shiny.Rproj puis relancez.",
+        call. = FALSE
+      )
+    }
+
+    source_global <- function(file_name) {
+      source(file.path(r_dir, file_name), local = FALSE)
+    }
+
+    # Same dependency order as app.R, without recursively sourcing run_app.R.
+    if (!exists("app_sys", mode = "function", inherits = TRUE)) source_global("utils.R")
+    if (!exists("get_config", mode = "function", inherits = TRUE)) source_global("app_config.R")
+
+    skip_files <- c(
+      "00_startup.R", "utils.R", "app_config.R", "app_server.R", "app_ui.R",
+      "run_app.R", "config_logging.R", "diagnostic_app.R", "fix_rapide.R",
+      "RVALIDATION_MODULES_EPIDEMIO.R", "mod_selecteur_variables.R"
+    )
+    module_files <- sort(setdiff(
+      list.files(r_dir, pattern = "\\.R$", full.names = FALSE),
+      skip_files
+    ))
+    for (file_name in module_files) source_global(file_name)
+
+    source_global("app_ui.R")
+    source_global("app_server.R")
+  }
+
+  # ── 0. Chargement des fonctions utilitaires CRITIQUES ───────────────────────
+  # Ces fonctions sont nécessaires pour le bon fonctionnement des modules
+  # Le fichier utils_ux.R contient: notify_*, make_waiter
+  
+  if (file.exists("R/utils_ux.R")) {
+    source("R/utils_ux.R", local = FALSE)
+    logger::log_info("Fichier utils_ux.R chargé avec succès")
+  } else {
+    logger::log_warn("Fichier utils_ux.R non trouvé - définitions de secours")
+  }
+  
+  # Définitions de secours si utils_ux.R n'a pas été chargé
+  if (!exists("make_waiter")) {
+    make_waiter <- function(id, msg = NULL) {
+      html <- if (!is.null(msg)) {
+        shiny::tagList(
+          waiter::spin_loaders(12, color = "#3498db"),
+          shiny::br(),
+          shiny::p(msg, style = "color:#555; font-size:13px; margin-top:8px;")
+        )
+      } else {
+        waiter::spin_loaders(12, color = "#3498db")
+      }
+      waiter::Waiter$new(
+        id     = id,
+        html   = html,
+        color  = "rgba(255,255,255,0.85)"
+      )
+    }
+    assign("make_waiter", make_waiter, envir = .GlobalEnv)
+  }
+  
+  if (!exists("notify_ok")) {
+    notify_ok <- function(msg, duration = 4) {
+      shiny::showNotification(
+        shiny::tagList(shiny::icon("check-circle"), " ", msg),
+        type = "message", duration = duration
+      )
+    }
+    assign("notify_ok", notify_ok, envir = .GlobalEnv)
+  }
+  
+  if (!exists("notify_warn")) {
+    notify_warn <- function(msg, duration = 6) {
+      shiny::showNotification(
+        shiny::tagList(shiny::icon("exclamation-triangle"), " ", msg),
+        type = "warning", duration = duration
+      )
+    }
+    assign("notify_warn", notify_warn, envir = .GlobalEnv)
+  }
+  
+  if (!exists("notify_error")) {
+    notify_error <- function(msg, duration = 8) {
+      shiny::showNotification(
+        shiny::tagList(shiny::icon("times-circle"), " ", msg),
+        type = "error", duration = duration
+      )
+    }
+    assign("notify_error", notify_error, envir = .GlobalEnv)
+  }
+  
+  if (!exists("%||%")) {
+    `%||%` <- function(x, y) if (is.null(x)) y else x
+    assign("%||%", `%||%`, envir = .GlobalEnv)
+  }
+  
+  logger::log_info("Fonctions utilitaires initialisées")
+
+  # A single R process keeps startup reliable on desktops and Shiny Server.
+  # Modules can opt into a background plan when their workload requires it.
+  future::plan(future::sequential)
+  logger::log_info("Plan async initialise en mode sequentiel")
 
   # -- Nettoyer tout verrou DuckDB résiduel d'une session précédente ----------
   db_path <- tryCatch(get_db_path(), error = function(e) NULL)
@@ -24,23 +130,11 @@ run_app <- function(...) {
       logger::log_warn("Verrou DuckDB résiduel détecté — suppression avant démarrage")
       file.remove(lock_file)
     }
-    # Force-release toute connexion encore ouverte sur ce fichier
-    tryCatch({
-      tmp <- DBI::dbConnect(duckdb::duckdb(), dbdir = db_path, read_only = FALSE)
-      DBI::dbDisconnect(tmp, shutdown = TRUE)
-    }, error = function(e) NULL)
   }
 
-  # -- Connexion globale partagée par toutes les sessions ----------------------
-  .app_con <<- tryCatch({
-    c <- open_db()
-    initialize_schema(c)
-    logger::log_info("Connexion DuckDB app-level ouverte")
-    c
-  }, error = function(e) {
-    logger::log_error("Impossible d'ouvrir DuckDB : {e$message}")
-    NULL
-  })
+  # The database is opened when a Shiny session starts. This keeps application
+  # construction fast and avoids a file lock before the server is listening.
+  .app_con <<- NULL
 
   app <- shiny::shinyApp(
     ui     = app_ui,
@@ -48,7 +142,7 @@ run_app <- function(...) {
     onStart = function() {
       # Fermeture propre quand l'app s'arrête (bouton Stop inclus)
       shiny::onStop(function() {
-        close_db(.app_con)
+        if (!is.null(.app_con)) close_db(.app_con)
         logger::log_info("Connexion DuckDB app-level fermée (onStop)")
       })
     },

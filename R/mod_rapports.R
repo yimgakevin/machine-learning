@@ -33,6 +33,10 @@ mod_rapports_ui <- function(id) {
           ),
 
           shiny::hr(),
+          shiny::strong("Mappage des Variables"),
+          shiny::uiOutput(ns("mapping_ui")),
+
+          shiny::hr(),
           shiny::strong("Sections à inclure"),
           shiny::checkboxGroupInput(
             ns("sections"), NULL,
@@ -90,20 +94,40 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    # ── Mappage Dynamique ───────────────────────────────────────────────────
+    output$mapping_ui <- shiny::renderUI({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols_num <- names(d)[sapply(d, is.numeric)]
+      cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
+      
+      shiny::tagList(
+        shinyWidgets::pickerInput(ns("col_cas"), "Colonne des Cas", choices = cols_num, selected = intersect(c("cas_confirmes", cols_num), names(d))[1], options=list(`live-search`=TRUE)),
+        shinyWidgets::pickerInput(ns("col_deces"), "Colonne des Décès", choices = cols_num, selected = intersect(c("deces", cols_num), names(d))[1], options=list(`live-search`=TRUE)),
+        shinyWidgets::pickerInput(ns("col_tpr"), "Colonne du TPR", choices = cols_num, selected = intersect(c("tpr", cols_num), names(d))[1], options=list(`live-search`=TRUE)),
+        shinyWidgets::pickerInput(ns("col_district"), "Colonne des Districts", choices = cols_cat, selected = intersect(c("district_id", "district_nom", "district", cols_cat), names(d))[1], options=list(`live-search`=TRUE))
+      )
+    })
+
     # ── KPIs calculés ───────────────────────────────────────────────────────
     kpis <- shiny::reactive({
       d <- df()
       if (is.null(d) || nrow(d) == 0) return(NULL)
+      v_cas <- input$col_cas
+      v_dec <- input$col_deces
+      v_tpr <- input$col_tpr
+      v_dist <- input$col_district
+      
+      shiny::req(v_cas, v_dec, v_tpr, v_dist)
+      
       list(
-        cas      = sum(d$cas_confirmes,    na.rm = TRUE),
-        deces    = sum(d$deces,            na.rm = TRUE),
-        hosp     = sum(d$cas_hospitalises, na.rm = TRUE),
-        tpr      = round(mean(d$tpr,       na.rm = TRUE) * 100, 1),
-        cfr      = round(sum(d$deces, na.rm=TRUE) /
-                         pmax(sum(d$cas_confirmes, na.rm=TRUE), 1) * 100, 2),
-        districts = dplyr::n_distinct(d$district_id),
-        n_alertes = if (!is.null(alertes()) && nrow(alertes()) > 0)
-                      nrow(alertes()) else 0L
+        cas      = sum(d[[v_cas]], na.rm = TRUE),
+        deces    = sum(d[[v_dec]], na.rm = TRUE),
+        hosp     = if("cas_hospitalises" %in% names(d)) sum(d$cas_hospitalises, na.rm = TRUE) else 0,
+        tpr      = round(mean(d[[v_tpr]], na.rm = TRUE) * 100, 1),
+        cfr      = round(sum(d[[v_dec]], na.rm=TRUE) / pmax(sum(d[[v_cas]], na.rm=TRUE), 1) * 100, 2),
+        districts = dplyr::n_distinct(d[[v_dist]]),
+        n_alertes = if (!is.null(alertes()) && nrow(alertes()) > 0) nrow(alertes()) else 0L
       )
     })
 
@@ -201,27 +225,37 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin) {
     # Plot tendance pour l'aperçu
     output$plot_tendance_preview <- shiny::renderPlot({
       d <- df()
-      shiny::req(!is.null(d), nrow(d) > 0)
+      v_cas <- input$col_cas
+      shiny::req(!is.null(d), nrow(d) > 0, v_cas %in% names(d))
+      date_col <- intersect(c("date_inclusion", "date", "date_visite_1"), names(d))[1]
+      shiny::req(!is.na(date_col))
+      
+      d$dt <- as.Date(d[[date_col]], origin="1970-01-01")
       d |>
-        dplyr::group_by(date) |>
-        dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE), .groups = "drop") |>
-        ggplot2::ggplot(ggplot2::aes(x = date, y = cas)) +
+        dplyr::group_by(dt) |>
+        dplyr::summarise(cas = sum(.data[[v_cas]], na.rm = TRUE), .groups = "drop") |>
+        ggplot2::ggplot(ggplot2::aes(x = dt, y = cas)) +
         ggplot2::geom_line(color = "#2980b9", linewidth = 1) +
         ggplot2::geom_area(fill = "#2980b9", alpha = 0.15) +
-        ggplot2::labs(x = NULL, y = "Cas confirmés") +
+        ggplot2::labs(x = NULL, y = paste("Somme de", v_cas)) +
         ggplot2::theme_minimal(base_size = 11)
     }, bg = "transparent")
 
     # Table districts pour l'aperçu
     output$table_districts_preview <- shiny::renderTable({
       d <- df()
-      shiny::req(!is.null(d), nrow(d) > 0)
+      v_cas <- input$col_cas
+      v_dec <- input$col_deces
+      v_tpr <- input$col_tpr
+      v_dist <- input$col_district
+      shiny::req(!is.null(d), nrow(d) > 0, v_dist, v_cas, v_tpr, v_dec)
+      
       d |>
-        dplyr::group_by(district_nom) |>
+        dplyr::group_by(district = .data[[v_dist]]) |>
         dplyr::summarise(
-          Cas    = sum(cas_confirmes, na.rm = TRUE),
-          `TPR%` = round(mean(tpr, na.rm = TRUE) * 100, 1),
-          Décès  = sum(deces, na.rm = TRUE),
+          Cas    = sum(.data[[v_cas]], na.rm = TRUE),
+          `TPR%` = round(mean(.data[[v_tpr]], na.rm = TRUE) * 100, 1),
+          Deces  = sum(.data[[v_dec]], na.rm = TRUE),
           .groups = "drop"
         ) |>
         dplyr::arrange(dplyr::desc(Cas)) |>
@@ -348,13 +382,17 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin) {
     doc <- doc |>
       officer::body_add_par("3. Analyse par district", style = "heading 2")
 
+    v_cas <- input$col_cas
+    v_dec <- input$col_deces
+    v_tpr <- input$col_tpr
+    v_dist <- input$col_district
+
     top10 <- d |>
-      dplyr::group_by(district_nom, region_nom) |>
+      dplyr::group_by(District = .data[[v_dist]]) |>
       dplyr::summarise(
-        `Cas confirmés`   = sum(cas_confirmes, na.rm = TRUE),
-        `Décès`           = sum(deces,         na.rm = TRUE),
-        `TPR moyen (%)`   = round(mean(tpr,    na.rm = TRUE) * 100, 1),
-        `Incidence /1000` = round(mean(incidence_pour_1000, na.rm = TRUE), 2),
+        `Cas confirmés`   = sum(.data[[v_cas]], na.rm = TRUE),
+        `Décès`           = sum(.data[[v_dec]], na.rm = TRUE),
+        `TPR moyen (%)`   = round(mean(.data[[v_tpr]],    na.rm = TRUE) * 100, 1),
         .groups = "drop"
       ) |>
       dplyr::arrange(dplyr::desc(`Cas confirmés`)) |>

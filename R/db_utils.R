@@ -20,11 +20,21 @@ open_db <- function(read_only = FALSE, path = NULL) {
   
   con <- DBI::dbConnect(duckdb::duckdb(), dbdir = path, read_only = read_only)
 
-  # Désactiver la barre de progression via SET (évite le spam console)
-  tryCatch(
-    DBI::dbExecute(con, "SET enable_progress_bar = false"),
-    error = function(e) NULL
+  # ── PRAGMAs de performance ─────────────────────────────────────────────────
+  pragmas <- list(
+    "SET enable_progress_bar = false",
+    # Parallélisme : auto-détecte les cœurs disponibles (max 4 pour Shiny)
+    "SET threads = 4",
+    # Limite mémoire : évite les swap sous Shiny (ajuster selon serveur)
+    "SET memory_limit = '512MB'",
+    # Cache des objets (plans de requête, statistiques) entre appels
+    "SET enable_object_cache = true",
+    # Statistiques automatiques pour l'optimiseur de requêtes
+    "SET enable_optimizer = true"
   )
+  for (sql in pragmas) {
+    tryCatch(DBI::dbExecute(con, sql), error = function(e) NULL)
+  }
 
   logger::log_debug("Connexion DuckDB ouverte : {path} (read_only={read_only})")
   con
@@ -40,6 +50,55 @@ close_db <- function(con) {
     DBI::dbDisconnect(con, shutdown = TRUE)
     logger::log_debug("Connexion DuckDB fermée")
   }
+}
+
+
+#' Optimise la base DuckDB après un import massif
+#'
+#' Lance ANALYZE (mise à jour des statistiques), CHECKPOINT (flush WAL),
+#' et vide le cache de performance applicatif.
+#'
+#' @param con Connexion DBI
+#' @return Invisible NULL
+#' @export
+optimize_db <- function(con) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+  t0 <- proc.time()
+
+  tryCatch({
+    # Met à jour les statistiques pour l'optimiseur de requêtes
+    DBI::dbExecute(con, "ANALYZE")
+    # Flush le WAL (Write-Ahead Log) vers le fichier principal
+    DBI::dbExecute(con, "CHECKPOINT")
+    dt <- round((proc.time() - t0)[["elapsed"]], 2)
+    logger::log_info("DuckDB optimisé (ANALYZE + CHECKPOINT) en {dt}s")
+  }, error = function(e) {
+    logger::log_warn("optimize_db: {e$message}")
+  })
+
+  # Vide le cache applicatif (les KPIs/agrégats sont périmés après import)
+  if (exists("vider_cache", mode = "function")) vider_cache()
+
+  invisible(NULL)
+}
+
+
+#' Affiche le plan d'exécution d'une requête (debug perf)
+#'
+#' @param con   Connexion DBI
+#' @param query Requête SQL (character)
+#' @return Data frame du plan (invisible)
+#' @export
+explain_query <- function(con, query) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+  plan <- tryCatch(
+    DBI::dbGetQuery(con, paste("EXPLAIN ANALYZE", query)),
+    error = function(e) { logger::log_warn(e$message); NULL }
+  )
+  if (!is.null(plan)) {
+    cat(paste(plan[[1]], collapse = "\n"), "\n")
+  }
+  invisible(plan)
 }
 
 
@@ -174,13 +233,106 @@ initialize_schema <- function(con) {
     )
   ")
   
-  # Index pour les performances
-  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_cas_date ON cas_paludisme(date)")
-  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_cas_district ON cas_paludisme(district_id)")
-  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_cas_date_district ON cas_paludisme(date, district_id)")
-  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_climat_date ON donnees_climat(date)")
-  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_alertes_date ON alertes(date_detection)")
-  
+  # ── Table des données individuelles (essais cliniques / enquêtes) ──────────
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS cas_individuels (
+      id VARCHAR PRIMARY KEY,
+      subject_id VARCHAR,
+      date DATE,
+      date_inclusion DATE,
+      date_visite_1 DATE,
+      date_visite_2 DATE,
+      district_id VARCHAR,
+      district_nom VARCHAR,
+      region_nom VARCHAR,
+      latitude DOUBLE,
+      longitude DOUBLE,
+
+      -- Démographie
+      age INTEGER,
+      age_groupe VARCHAR(10),
+      sexe VARCHAR(10),
+      grossesse VARCHAR(10),
+
+      -- Diagnostic
+      test_TDR VARCHAR(20),
+      goutte_epaisse VARCHAR(20),
+      espece_plasmodium VARCHAR(50),
+      densite_parasitaire_ul DOUBLE,
+      classification_oms VARCHAR(50),
+
+      -- Clinique
+      temperature_axillaire_c DOUBLE,
+      hemoglobine_g_dl DOUBLE,
+      poids_kg DOUBLE,
+      taille_cm DOUBLE,
+      evolution_clinique VARCHAR(30),
+      hospitalisation_paludisme VARCHAR(5),
+      hospitalisation_duree_jours INTEGER,
+
+      -- Traitement
+      traitement_recu VARCHAR(50),
+      voie_administration VARCHAR(20),
+      duree_traitement_jours INTEGER,
+      guerison_parasitologique_j28 VARCHAR(20),
+
+      -- Suivi
+      bras_etude VARCHAR(50),
+      statut_suivi VARCHAR(30),
+      delai_suivi_jours INTEGER,
+
+      -- Prévention
+      utilisation_MII VARCHAR(20),
+      nombre_moustiquaires INTEGER,
+      pulverisation_IRS VARCHAR(5),
+
+      -- Indicateurs dérivés
+      cas_positif INTEGER,
+      deces_bin INTEGER,
+      guerison_bin INTEGER,
+      hospitalisation_bin INTEGER,
+
+      -- Métadonnées
+      date_import TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      source VARCHAR,
+      valide BOOLEAN DEFAULT TRUE
+    )
+  ")
+
+  # ── Index pour les performances ─────────────────────────────────────────────
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_indiv_date    ON cas_individuels(date)")
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_indiv_district ON cas_individuels(district_id)")
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_indiv_subject  ON cas_individuels(subject_id)")
+
+  # Index simples
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_cas_date       ON cas_paludisme(date)")
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_cas_district   ON cas_paludisme(district_id)")
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_climat_date    ON donnees_climat(date)")
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_alertes_date   ON alertes(date_detection)")
+  DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_alertes_statut ON alertes(statut)")
+
+  # Index composites — couvrent le filtre WHERE valide=TRUE AND date BETWEEN
+  # et la jointure avec ref_districts (patron le plus fréquent de requeter_cas)
+  DBI::dbExecute(con, "
+    CREATE INDEX IF NOT EXISTS idx_cas_valide_date_district
+    ON cas_paludisme(valide, date, district_id)
+  ")
+  # Index partiel sur les cas valides uniquement (DuckDB >= 0.9)
+  tryCatch(
+    DBI::dbExecute(con, "
+      CREATE INDEX IF NOT EXISTS idx_cas_valide_date
+      ON cas_paludisme(date, district_id)
+      WHERE valide = TRUE
+    "),
+    error = function(e) NULL  # fallback si index partiel non supporté
+  )
+
+  # Statistiques de l'optimiseur (à jour après chaque import massif)
+  tryCatch(DBI::dbExecute(con, "ANALYZE cas_paludisme"), error = function(e) NULL)
+
+  # ── Tables TES (Études d'Efficacité Thérapeutique — Protocole OMS) ──────────
+  .init_tes_tables(con)
+
   logger::log_info("Schéma DuckDB initialisé")
   invisible(NULL)
 }  # fin .init_schema_impl
@@ -266,57 +418,210 @@ requeter_cas <- function(
 
 #' Insère des cas de paludisme en batch
 #'
+#' Détecte automatiquement si les données sont individuelles ou agrégées.
+#' Si individuelles : harmonise, stocke dans cas_individuels, agrège et
+#' insère l'agrégat dans cas_paludisme.
+#' Si agrégées : insère directement dans cas_paludisme.
+#'
 #' @param con Connexion DBI
 #' @param df Dataframe de cas à insérer
 #' @param source Source des données
-#' @return Nombre de lignes insérées
+#' @param freq Fréquence d'agrégation pour données individuelles ("day", "week", "month")
+#' @return Nombre de lignes insérées dans cas_paludisme
 #' @export
-inserer_cas <- function(con, df, source = "import") {
-  shiny::req(!is.null(con), DBI::dbIsValid(con))
-  
-  if (nrow(df) == 0) {
+inserer_cas <- function(con, df, source = "import", freq = "month") {
+  if (is.null(con) || !DBI::dbIsValid(con)) {
+    logger::log_error("Connexion DB invalide pour inserer_cas")
     return(0L)
   }
-  
-  # Générer les IDs si manquants
-  if (!"id" %in% names(df) || any(is.na(df$id))) {
-    df$id <- paste0(
-      "CAS_",
-      format(Sys.time(), "%Y%m%d%H%M%S"),
-      "_",
-      seq_len(nrow(df))
-    )
+
+  if (is.null(df) || nrow(df) == 0) {
+    return(0L)
   }
-  
-  # Ajouter la source
+
+  # Timestamp unique pour cette session d'import
+  ts <- format(Sys.time(), "%Y%m%d%H%M%S")
+
+  type_data <- detecter_niveau_donnees(df)
+
+  if (type_data == "individuel") {
+    # ── Données individuelles : adapter puis insérer ──────────────────────
+    result <- tryCatch(
+      adapter_donnees(df, freq = freq),
+      error = function(e) {
+        logger::log_warn("adapter_donnees échoué : {e$message} — tentative harmonisation simple")
+        list(type = "inconnu", individuel = harmoniser_colonnes(df), agrege = tibble::tibble())
+      }
+    )
+
+    # 1. Insérer les données individuelles harmonisées
+    df_indiv <- result$individuel
+    if (!is.null(df_indiv) && nrow(df_indiv) > 0) {
+      df_indiv$source <- source
+      df_indiv$date_import <- Sys.time()
+      df_indiv$id <- paste0("IND_", ts, "_", seq_len(nrow(df_indiv)))
+
+      # Colonnes acceptées par la table cas_individuels
+      cols_indiv <- c(
+        "id", "subject_id", "date", "date_inclusion", "date_visite_1", "date_visite_2",
+        "district_id", "district_nom", "region_nom", "latitude", "longitude",
+        "age", "age_groupe", "sexe", "grossesse",
+        "test_TDR", "goutte_epaisse", "espece_plasmodium", "densite_parasitaire_ul",
+        "classification_oms", "temperature_axillaire_c", "hemoglobine_g_dl",
+        "poids_kg", "taille_cm", "evolution_clinique", "hospitalisation_paludisme",
+        "hospitalisation_duree_jours", "traitement_recu", "voie_administration",
+        "duree_traitement_jours", "guerison_parasitologique_j28",
+        "bras_etude", "statut_suivi", "delai_suivi_jours",
+        "utilisation_MII", "nombre_moustiquaires", "pulverisation_IRS",
+        "cas_positif", "deces_bin", "guerison_bin", "hospitalisation_bin",
+        "date_import", "source", "valide"
+      )
+      cols_present <- intersect(cols_indiv, names(df_indiv))
+      df_indiv_insert <- df_indiv[, cols_present, drop = FALSE]
+
+      tryCatch({
+        DBI::dbWriteTable(con, "cas_individuels", df_indiv_insert,
+                          append = TRUE, row.names = FALSE)
+        logger::log_info("{nrow(df_indiv_insert)} cas individuels insérés")
+      }, error = function(e) {
+        logger::log_warn("Insertion cas_individuels échouée : {e$message}")
+      })
+    }
+
+    # 2. Insérer les districts de référence (ignorer doublons silencieusement)
+    tryCatch({
+      ref_dist <- extraire_ref_districts(df_indiv)
+      if (nrow(ref_dist) > 0) {
+        # Supprimer les districts déjà existants avant d'insérer
+        existing <- tryCatch(
+          DBI::dbGetQuery(con, "SELECT district_id FROM ref_districts")$district_id,
+          error = function(e) character(0)
+        )
+        ref_dist <- ref_dist[!ref_dist$district_id %in% existing, , drop = FALSE]
+        if (nrow(ref_dist) > 0) {
+          DBI::dbWriteTable(con, "ref_districts", ref_dist,
+                            append = TRUE, row.names = FALSE)
+        }
+      }
+    }, error = function(e) {
+      logger::log_warn("Insertion ref_districts échouée : {e$message}")
+    })
+
+    # 3. Préparer les données agrégées
+    df_agg <- result$agrege
+    if (!is.null(df_agg) && nrow(df_agg) > 0) {
+      df_agg$source <- source
+      df_agg$date_import <- Sys.time()
+      df <- df_agg
+    } else {
+      logger::log_info("Pas de données agrégées — insertion individuelle uniquement")
+      return(nrow(df_indiv))
+    }
+
+  } else {
+    # ── Données déjà agrégées : harmoniser les noms ────────────────────────
+    df <- harmoniser_colonnes(df)
+  }
+
+  # ── Insertion dans cas_paludisme ─────────────────────────────────────────
+  # Toujours regénérer des IDs uniques (timestamp + séquence)
+  df$id <- paste0("CAS_", ts, "_", seq_len(nrow(df)))
   df$source <- source
   df$date_import <- Sys.time()
-  
-  # S'assurer que toutes les colonnes existent
+
+  # S'assurer que toutes les colonnes requises existent (NA si absentes)
   cols_requises <- c(
     "id", "date", "district_id", "district_nom", "region_nom",
     "cas_confirmes", "cas_testes", "deces", "guerisons"
   )
-  
   for (col in cols_requises) {
     if (!col %in% names(df)) {
       df[[col]] <- NA
     }
   }
-  
-  # Calculer TPR si manquant
+
+  # Calculer TPR si possible
   if ("cas_confirmes" %in% names(df) && "cas_testes" %in% names(df)) {
     df$tpr <- ifelse(
-      df$cas_testes > 0,
+      !is.na(df$cas_testes) & df$cas_testes > 0,
       df$cas_confirmes / df$cas_testes,
-      0
+      NA_real_
     )
   }
-  
-  DBI::dbWriteTable(con, "cas_paludisme", df, append = TRUE, row.names = FALSE)
-  
-  logger::log_info("{nrow(df)} cas insérés dans la base")
-  nrow(df)
+
+  # Sélectionner uniquement les colonnes du schéma cas_paludisme
+  cols_cas <- c(
+    "id", "date", "district_id", "district_nom", "region_nom",
+    "latitude", "longitude", "population_totale",
+    "cas_confirmes", "cas_testes", "cas_hospitalises", "deces", "guerisons",
+    "tpr", "incidence_pour_1000",
+    "sexe", "age_groupe", "espece_plasmodium",
+    "date_import", "source", "valide"
+  )
+  cols_present <- intersect(cols_cas, names(df))
+  df_insert <- df[, cols_present, drop = FALSE]
+
+  tryCatch({
+    DBI::dbWriteTable(con, "cas_paludisme", df_insert,
+                      append = TRUE, row.names = FALSE)
+    logger::log_info("{nrow(df_insert)} cas agrégés insérés dans la base")
+  }, error = function(e) {
+    # Si l'erreur est une violation de clé primaire, tenter sans la colonne id
+    # en regénérant des IDs totalement aléatoires
+    if (grepl("PRIMARY KEY|UNIQUE|duplicate", e$message, ignore.case = TRUE)) {
+      logger::log_warn("Conflit de clé — regénération d'IDs aléatoires")
+      df_insert$id <- paste0("CAS_", ts, "_R",
+                              sample(100000:999999, nrow(df_insert), replace = FALSE))
+      DBI::dbWriteTable(con, "cas_paludisme", df_insert,
+                        append = TRUE, row.names = FALSE)
+      logger::log_info("{nrow(df_insert)} cas insérés (IDs regénérés)")
+    } else {
+      stop(e)
+    }
+  })
+
+  # Mise à jour des statistiques de l'optimiseur après un import significatif
+  if (nrow(df_insert) >= 100L) {
+    tryCatch(DBI::dbExecute(con, "ANALYZE cas_paludisme"), error = function(e) NULL)
+  }
+
+  nrow(df_insert)
+}
+
+
+#' Requête les données individuelles
+#'
+#' @param con Connexion DBI
+#' @param date_debut Date de début
+#' @param date_fin Date de fin
+#' @param districts Vecteur d'IDs de districts (NULL = tous)
+#' @return Tibble des cas individuels
+#' @export
+requeter_cas_individuels <- function(
+    con,
+    date_debut = as.Date("2000-01-01"),
+    date_fin   = Sys.Date(),
+    districts  = NULL
+) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+
+  # Vérifier que la table existe
+  tables <- DBI::dbListTables(con)
+  if (!"cas_individuels" %in% tables) return(tibble::tibble())
+
+  query <- "SELECT * FROM cas_individuels WHERE date BETWEEN ? AND ?"
+  params <- list(as.character(date_debut), as.character(date_fin))
+
+  if (!is.null(districts) && length(districts) > 0) {
+    placeholders <- paste(rep("?", length(districts)), collapse = ", ")
+    query <- paste(query, sprintf("AND district_id IN (%s)", placeholders))
+    params <- c(params, as.list(districts))
+  }
+
+  result <- DBI::dbGetQuery(con, query, params = params)
+  if (nrow(result) == 0) return(tibble::tibble())
+  result$date <- as.Date(result$date)
+  tibble::as_tibble(result)
 }
 
 
@@ -401,6 +706,381 @@ log_audit <- function(
 }
 
 
+# =============================================================================
+# TES — Études d'Efficacité Thérapeutique (Protocole OMS WHO/HTM/GMP/2009.3)
+# =============================================================================
+
+# Initialisation des tables TES (appelée depuis .init_schema_impl)
+.init_tes_tables <- function(con) {
+  # Données baseline par patient
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS patients_tes (
+      id                VARCHAR PRIMARY KEY,
+      date_inclusion    DATE NOT NULL,
+      site_id           VARCHAR,
+      district_id       VARCHAR,
+      protocole         VARCHAR,
+      bras_traitement   VARCHAR NOT NULL,
+      age_mois          INTEGER,
+      sexe              VARCHAR(1),
+      poids_kg          DOUBLE,
+      temperature_j0    DOUBLE,
+      parasitemie_j0    DOUBLE,
+      hemoglobine_j0    DOUBLE,
+      espece            VARCHAR DEFAULT 'P.falciparum',
+      signes_danger_j0  BOOLEAN DEFAULT FALSE,
+      statut            VARCHAR DEFAULT 'actif',
+      saisi_par         VARCHAR,
+      date_import       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  ")
+
+  # Une ligne par patient par jour d'étude (J0-J42)
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS visites_tes (
+      id              VARCHAR PRIMARY KEY,
+      patient_id      VARCHAR NOT NULL,
+      jour_etude      INTEGER NOT NULL,
+      date_visite     DATE NOT NULL,
+      present         BOOLEAN DEFAULT TRUE,
+      temperature     DOUBLE,
+      parasitemie     DOUBLE,
+      tdr_positif     BOOLEAN,
+      hemoglobine     DOUBLE,
+      fievre          BOOLEAN,
+      signes_danger   BOOLEAN DEFAULT FALSE,
+      observations    TEXT,
+      saisi_par       VARCHAR,
+      date_saisie     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  ")
+
+  # Classification OMS finale (1 ligne par patient)
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS outcomes_tes (
+      patient_id           VARCHAR PRIMARY KEY,
+      classification       VARCHAR,
+      jour_classification  INTEGER,
+      motif                TEXT,
+      pcr_corrige          BOOLEAN DEFAULT FALSE,
+      classification_pcr   VARCHAR,
+      date_classification  DATE,
+      saisi_par            VARCHAR,
+      date_saisie          TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  ")
+
+  # Index TES
+  DBI::dbExecute(con, "
+    CREATE INDEX IF NOT EXISTS idx_tes_patient_jour
+    ON visites_tes(patient_id, jour_etude)
+  ")
+  DBI::dbExecute(con, "
+    CREATE INDEX IF NOT EXISTS idx_tes_inclusion
+    ON patients_tes(date_inclusion, bras_traitement)
+  ")
+}
+
+
+#' Insère un patient dans une étude TES
+#'
+#' @param con   Connexion DBI
+#' @param df    Data frame avec les colonnes attendues (voir patients_tes)
+#' @return Nombre de lignes insérées
+#' @export
+inserer_patient_tes <- function(con, df) {
+  if (is.null(con) || !DBI::dbIsValid(con) || nrow(df) == 0L) return(0L)
+  if (!"id" %in% names(df) || any(is.na(df$id))) {
+    df$id <- paste0("PAT_", format(Sys.time(), "%Y%m%d%H%M%S"), "_",
+                    seq_len(nrow(df)))
+  }
+  DBI::dbWriteTable(con, "patients_tes", df, append = TRUE, row.names = FALSE)
+  logger::log_info("{nrow(df)} patient(s) TES enregistré(s)")
+  nrow(df)
+}
+
+
+#' Insère une visite TES
+#'
+#' @param con Connexion DBI
+#' @param df  Data frame avec les colonnes attendues (voir visites_tes)
+#' @return Nombre de lignes insérées
+#' @export
+inserer_visite_tes <- function(con, df) {
+  if (is.null(con) || !DBI::dbIsValid(con) || nrow(df) == 0L) return(0L)
+  if (!"id" %in% names(df) || any(is.na(df$id))) {
+    df$id <- paste0("VIS_", format(Sys.time(), "%Y%m%d%H%M%S"), "_",
+                    seq_len(nrow(df)))
+  }
+  DBI::dbWriteTable(con, "visites_tes", df, append = TRUE, row.names = FALSE)
+  logger::log_info("Visite TES J{df$jour_etude[1]} enregistrée — patient {df$patient_id[1]}")
+  nrow(df)
+}
+
+
+#' Requête les patients TES avec filtres
+#'
+#' @param con            Connexion DBI
+#' @param date_debut     Début de fenêtre d'inclusion
+#' @param date_fin       Fin de fenêtre d'inclusion
+#' @param bras           Vecteur de bras de traitement (NULL = tous)
+#' @param statut         Vecteur de statuts (NULL = tous)
+#' @return Tibble des patients
+#' @export
+requeter_patients_tes <- function(
+    con,
+    date_debut = Sys.Date() - 365,
+    date_fin   = Sys.Date(),
+    bras       = NULL,
+    statut     = NULL
+) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+  if (!DBI::dbExistsTable(con, "patients_tes"))   return(tibble::tibble())
+
+  query  <- "SELECT p.*, o.classification, o.jour_classification, o.motif
+             FROM patients_tes p
+             LEFT JOIN outcomes_tes o ON p.id = o.patient_id
+             WHERE p.date_inclusion BETWEEN ? AND ?"
+  params <- list(as.character(date_debut), as.character(date_fin))
+
+  if (!is.null(bras) && length(bras) > 0) {
+    ph <- paste(rep("?", length(bras)), collapse = ", ")
+    query  <- paste(query, sprintf("AND p.bras_traitement IN (%s)", ph))
+    params <- c(params, as.list(bras))
+  }
+  if (!is.null(statut) && length(statut) > 0) {
+    ph <- paste(rep("?", length(statut)), collapse = ", ")
+    query  <- paste(query, sprintf("AND p.statut IN (%s)", ph))
+    params <- c(params, as.list(statut))
+  }
+  query <- paste(query, "ORDER BY p.date_inclusion DESC")
+
+  result <- tryCatch(
+    DBI::dbGetQuery(con, query, params = params),
+    error = function(e) { logger::log_warn(e$message); data.frame() }
+  )
+  if (nrow(result) == 0) return(tibble::tibble())
+  result$date_inclusion <- as.Date(result$date_inclusion)
+  tibble::as_tibble(result)
+}
+
+
+#' Requête les visites TES d'un ou plusieurs patients
+#'
+#' @param con        Connexion DBI
+#' @param patient_ids Vecteur d'IDs patients (NULL = tous)
+#' @return Tibble des visites
+#' @export
+requeter_visites_tes <- function(con, patient_ids = NULL) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+  if (!DBI::dbExistsTable(con, "visites_tes")) return(tibble::tibble())
+
+  query  <- "SELECT v.*, p.bras_traitement, p.parasitemie_j0, p.temperature_j0
+             FROM visites_tes v
+             LEFT JOIN patients_tes p ON v.patient_id = p.id
+             WHERE 1=1"
+  params <- list()
+
+  if (!is.null(patient_ids) && length(patient_ids) > 0) {
+    ph <- paste(rep("?", length(patient_ids)), collapse = ", ")
+    query  <- paste(query, sprintf("AND v.patient_id IN (%s)", ph))
+    params <- as.list(patient_ids)
+  }
+  query <- paste(query, "ORDER BY v.patient_id, v.jour_etude")
+
+  result <- tryCatch(
+    DBI::dbGetQuery(con, query, params = params),
+    error = function(e) { logger::log_warn(e$message); data.frame() }
+  )
+  if (nrow(result) == 0) return(tibble::tibble())
+  result$date_visite <- as.Date(result$date_visite)
+  tibble::as_tibble(result)
+}
+
+
+#' Algorithme de classification OMS pour UN patient
+#'
+#' Implémente le protocole WHO/HTM/GMP/2009.3 (Day 28 endpoint).
+#' Fonction pure — aucune dépendance Shiny, compatible workers.
+#'
+#' @param visites_df Data frame des visites d'UN patient (colonnes :
+#'   jour_etude, present, fievre, signes_danger, parasitemie, parasitemie_j0)
+#' @param jour_final Jour d'endpoint (28 ou 42 selon protocole)
+#' @return Liste : classification, jour_classification, motif
+#' @export
+classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
+  if (is.null(visites_df) || nrow(visites_df) == 0L) {
+    return(list(classification = "Indéterminé", jour_classification = NA_integer_,
+                motif = "Aucune donnée de visite"))
+  }
+
+  # Extraire J0 (baseline)
+  j0 <- visites_df[visites_df$jour_etude == 0L & isTRUE(visites_df$present), ]
+  para_j0 <- if (nrow(j0) > 0 && !is.na(j0$parasitemie[1])) j0$parasitemie[1] else
+             if ("parasitemie_j0" %in% names(visites_df)) visites_df$parasitemie_j0[1] else NA_real_
+
+  # ── ETF : J1, J2, J3 ───────────────────────────────────────────────────────
+  for (j in c(1L, 2L, 3L)) {
+    v <- visites_df[visites_df$jour_etude == j & isTRUE(visites_df$present), ]
+    if (nrow(v) == 0L) next
+
+    para_j <- if (!is.na(v$parasitemie[1])) v$parasitemie[1] else 0
+    fievre  <- isTRUE(v$fievre[1])
+    danger  <- isTRUE(v$signes_danger[1])
+
+    # Critère 1 : signes de danger + parasitémie à J1/J2/J3
+    if (danger && para_j > 0) {
+      return(list(
+        classification     = "ETF",
+        jour_classification = j,
+        motif = glue::glue("Signes de danger avec parasitémie à J{j}")
+      ))
+    }
+
+    # Critère 2 : J2 — parasitémie > J0 avec fièvre
+    if (j == 2L && !is.na(para_j0) && para_j0 > 0 && fievre && para_j > para_j0) {
+      return(list(
+        classification     = "ETF",
+        jour_classification = 2L,
+        motif = glue::glue(
+          "Parasitémie J2 ({round(para_j)} p/µL) > J0 ({round(para_j0)} p/µL) avec fièvre"
+        )
+      ))
+    }
+
+    # Critère 3 : J3 — parasitémie > 25% de J0 (avec ou sans fièvre)
+    if (j == 3L && !is.na(para_j0) && para_j0 > 0 && para_j > 0.25 * para_j0) {
+      ratio <- round(para_j / para_j0 * 100)
+      return(list(
+        classification     = "ETF",
+        jour_classification = 3L,
+        motif = glue::glue(
+          "Parasitémie J3 représente {ratio}% de J0 (seuil OMS : 25%)"
+        )
+      ))
+    }
+
+    # Critère 4 : TDR+ à J3 avec fièvre (critère clinique simplifié)
+    if (j == 3L && isTRUE(v$tdr_positif[1]) && fievre) {
+      return(list(
+        classification     = "ETF",
+        jour_classification = 3L,
+        motif = "TDR positif à J3 avec fièvre"
+      ))
+    }
+  }
+
+  # ── LCF / LPF : J4 à J28 (ou J42) ─────────────────────────────────────────
+  jours_suivi <- c(4L, 5L, 6L, 7L, 14L, 21L, 28L, 35L, 42L)
+  jours_suivi <- jours_suivi[jours_suivi <= jour_final]
+
+  for (j in jours_suivi) {
+    v <- visites_df[visites_df$jour_etude == j & isTRUE(visites_df$present), ]
+    if (nrow(v) == 0L) next
+
+    para_j  <- if (!is.na(v$parasitemie[1])) v$parasitemie[1] else 0
+    tdr_pos <- isTRUE(v$tdr_positif[1])
+    fievre  <- isTRUE(v$fievre[1])
+    danger  <- isTRUE(v$signes_danger[1])
+
+    para_positive <- para_j > 0 || tdr_pos
+
+    if (para_positive) {
+      # LCF : parasitémie + fièvre OU signes de danger (J4-J_final)
+      if (fievre || danger) {
+        return(list(
+          classification     = "LCF",
+          jour_classification = j,
+          motif = glue::glue(
+            "{if(danger) 'Signes de danger' else 'Fièvre'} avec parasitémie à J{j}"
+          )
+        ))
+      }
+      # LPF : parasitémie sans fièvre (uniquement à partir de J7)
+      if (j >= 7L) {
+        return(list(
+          classification     = "LPF",
+          jour_classification = j,
+          motif = glue::glue("Parasitémie sans fièvre à J{j}")
+        ))
+      }
+    }
+  }
+
+  # ── LTFU : visite J_final absente ──────────────────────────────────────────
+  vf <- visites_df[visites_df$jour_etude == jour_final, ]
+  if (nrow(vf) == 0L || !isTRUE(vf$present[1])) {
+    # Vérifier s'il y a une visite récente (retrait volontaire vs LTFU)
+    max_j <- max(visites_df$jour_etude[visites_df$present == TRUE], na.rm = TRUE)
+    return(list(
+      classification     = "LTFU",
+      jour_classification = max_j,
+      motif = glue::glue("Perdu de vue — dernière visite connue : J{max_j}")
+    ))
+  }
+
+  # ── ACPR : J_final présent, aucun critère d'échec atteint ──────────────────
+  list(
+    classification     = "ACPR",
+    jour_classification = jour_final,
+    motif = glue::glue("Réponse clinique et parasitologique adéquate à J{jour_final}")
+  )
+}
+
+
+#' Classifie tous les patients d'une cohorte TES
+#'
+#' Applique \code{classifier_outcome_oms()} à chaque patient et
+#' écrit/met à jour la table \code{outcomes_tes}.
+#'
+#' @param con        Connexion DBI
+#' @param patient_ids Vecteur d'IDs (NULL = tous les patients actifs)
+#' @param jour_final  Endpoint (28 ou 42)
+#' @return Data frame des outcomes mis à jour
+#' @export
+classifier_tous_patients <- function(con,
+                                     patient_ids = NULL,
+                                     jour_final  = 28L) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+
+  visites_all <- requeter_visites_tes(con, patient_ids)
+  if (nrow(visites_all) == 0L) return(invisible(NULL))
+
+  ids <- unique(visites_all$patient_id)
+  outcomes <- purrr::map_dfr(ids, function(pid) {
+    v   <- visites_all[visites_all$patient_id == pid, ]
+    res <- classifier_outcome_oms(v, jour_final)
+    tibble::tibble(
+      patient_id          = pid,
+      classification      = res$classification,
+      jour_classification = as.integer(res$jour_classification),
+      motif               = res$motif,
+      date_classification = Sys.Date(),
+      saisi_par           = "système"
+    )
+  })
+
+  # Upsert dans outcomes_tes
+  tryCatch({
+    # Supprimer les anciennes classifications pour ces patients
+    if (!is.null(patient_ids)) {
+      ph <- paste(rep("?", length(ids)), collapse = ", ")
+      DBI::dbExecute(con,
+        sprintf("DELETE FROM outcomes_tes WHERE patient_id IN (%s)", ph),
+        params = as.list(ids)
+      )
+    } else {
+      DBI::dbExecute(con, "DELETE FROM outcomes_tes")
+    }
+    DBI::dbWriteTable(con, "outcomes_tes", as.data.frame(outcomes),
+                      append = TRUE, row.names = FALSE)
+    logger::log_info("{nrow(outcomes)} outcomes TES mis à jour")
+  }, error = function(e) logger::log_warn(e$message))
+
+  outcomes
+}
+
+
 #' Récupère l'historique des alertes
 #'
 #' @param con Connexion DBI
@@ -442,4 +1122,89 @@ requeter_alertes <- function(
   result$date_detection <- as.Date(result$date_detection)
   result$date_resolution <- as.Date(result$date_resolution)
   tibble::as_tibble(result)
+}
+
+
+# =============================================================================
+# PRÉCHARGEMENT DES DONNÉES DE DÉMONSTRATION
+# =============================================================================
+
+#' Précharge le CSV de démonstration si la base est vide
+#'
+#' Lit \code{data/base_paludisme_rang_mondial.csv} et l'insère via
+#' \code{inserer_cas()} uniquement si \code{cas_individuels} est encore vide.
+#' Sans effet si la base est déjà peuplée (idempotent).
+#'
+#' @param con Connexion DBI (DuckDB)
+#' @return Invisible NULL
+#' @export
+precharger_donnees_csv <- function(con) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+
+  # ── Vérifier si la base est déjà peuplée ────────────────────────────────
+  n_existants <- tryCatch(
+    DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM cas_individuels")$n,
+    error = function(e) 0L
+  )
+  if (!is.na(n_existants) && n_existants > 0L) {
+    logger::log_info("Base déjà peuplée ({n_existants} enreg.) — préchargement ignoré")
+    return(invisible(NULL))
+  }
+
+  # ── Localiser le CSV ─────────────────────────────────────────────────────
+  csv_candidates <- c(
+    # Chemin relatif lors du développement (run_app() depuis la racine du projet)
+    file.path("data", "base_paludisme_rang_mondial.csv"),
+    # Chemin absolu via system.file() (package installé)
+    system.file("extdata", "base_paludisme_rang_mondial.csv",
+                package = "malariaAISystem"),
+    # Chemin relatif depuis inst/app/ si déployé sur Shiny Server
+    file.path("..", "data", "base_paludisme_rang_mondial.csv")
+  )
+  csv_path <- Filter(nchar, csv_candidates)           # retirer les "" de system.file()
+  csv_path <- csv_path[vapply(csv_path, file.exists, logical(1))][1]
+
+  if (is.na(csv_path) || !nzchar(csv_path)) {
+    logger::log_warn("CSV démo introuvable — les modules resteront vides jusqu'au premier import")
+    return(invisible(NULL))
+  }
+
+  logger::log_info("Préchargement CSV démo : {csv_path}")
+
+  # ── Lire le CSV ──────────────────────────────────────────────────────────
+  df_csv <- tryCatch(
+    readr::read_csv(csv_path,
+                    show_col_types = FALSE,
+                    guess_max      = 5000,
+                    name_repair    = "minimal"),
+    error = function(e) {
+      logger::log_error("Lecture CSV échouée : {e$message}")
+      NULL
+    }
+  )
+
+  if (is.null(df_csv) || nrow(df_csv) == 0L) {
+    logger::log_warn("CSV démo vide ou illisible")
+    return(invisible(NULL))
+  }
+
+  logger::log_info("{nrow(df_csv)} lignes lues — insertion en cours…")
+
+  # ── Insérer via le pipeline standard (adapter + agrégation) ─────────────
+  n_inseres <- tryCatch(
+    inserer_cas(con, df_csv, source = "demo_csv", freq = "month"),
+    error = function(e) {
+      logger::log_error("Préchargement DB échoué : {e$message}")
+      0L
+    }
+  )
+
+  if (n_inseres > 0L) {
+    optimize_db(con)
+    logger::log_info("Préchargement terminé : {n_inseres} agrégat(s) inséré(s)")
+  } else {
+    logger::log_warn("Préchargement : aucun agrégat inséré (vérifier la structure du CSV)")
+  }
+
+  invisible(NULL)
 }

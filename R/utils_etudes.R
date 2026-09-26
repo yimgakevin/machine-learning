@@ -1,0 +1,556 @@
+# =============================================================================
+# R/utils_etudes.R
+# Utilitaires statistiques pour les 4 types d'études épidémiologiques
+# Malaria AI Decision System — DSAMID
+# =============================================================================
+
+# --- IC Wilson (proportion) ---
+ic_wilson <- function(x, n, niveau = 0.95) {
+  alpha <- 1 - niveau; z <- qnorm(1 - alpha / 2)
+  p <- x / n; denom <- 1 + z^2 / n
+  centre  <- (p + z^2 / (2 * n)) / denom
+  demi    <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / denom
+  c(estimate = p, lower = max(0, centre - demi), upper = min(1, centre + demi))
+}
+
+# --- IC Clopper-Pearson (exact binomial) ---
+ic_clopper_pearson <- function(x, n, niveau = 0.95) {
+  alpha <- 1 - niveau
+  lower <- if (x == 0) 0 else qbeta(alpha / 2, x, n - x + 1)
+  upper <- if (x == n) 1 else qbeta(1 - alpha / 2, x + 1, n - x)
+  c(estimate = x / n, lower = lower, upper = upper)
+}
+
+# --- Formater estimate (IC 95%) ---
+format_ic <- function(e, l, u, d = 2) {
+  f <- function(x) format(round(x, d), nsmall = d)
+  paste0(f(e), " (IC\u00a095\u00a0%\u00a0: ", f(l), "\u00a0\u2013\u00a0", f(u), ")")
+}
+
+# =============================================================================
+# ÉTUDES CAS-TÉMOIN
+# =============================================================================
+
+#' Odds Ratio brut avec IC 95% (table 2x2)
+#' @export
+calculate_odds_ratio <- function(data, var_exposition,
+                                  label_cas = "cas", label_expose = NULL) {
+  stopifnot("statut" %in% names(data), var_exposition %in% names(data))
+  expo <- as.character(data[[var_exposition]])
+  if (is.null(label_expose))
+    label_expose <- names(sort(table(expo), decreasing = TRUE))[1]
+
+  cas_b  <- data$statut == label_cas
+  exp_b  <- expo == label_expose
+  a <- sum( cas_b &  exp_b, na.rm = TRUE)
+  b <- sum(!cas_b &  exp_b, na.rm = TRUE)
+  c <- sum( cas_b & !exp_b, na.rm = TRUE)
+  d <- sum(!cas_b & !exp_b, na.rm = TRUE)
+
+  if (any(c(a, b, c, d) == 0)) { a <- a+.5; b <- b+.5; c <- c+.5; d <- d+.5 }
+
+  or <- (a * d) / (b * c)
+  se <- sqrt(1/a + 1/b + 1/c + 1/d)
+  lo <- exp(log(or) - 1.96 * se)
+  hi <- exp(log(or) + 1.96 * se)
+  chi <- tryCatch(
+    chisq.test(matrix(c(a,b,c,d), 2), correct = FALSE),
+    error = function(e) list(p.value = NA_real_)
+  )
+  list(or = or, lower = lo, upper = hi, p_value = chi$p.value,
+       label = format_ic(or, lo, hi),
+       table_2x2 = matrix(c(a,b,c,d), 2,
+         dimnames = list(c(label_cas,"temoin"), c(label_expose,"non_expose"))))
+}
+
+#' Odds Ratios multivariés — régression logistique
+#' @export
+calculate_or_multivariate <- function(data, var_reponse, covariables,
+                                       label_cas = NULL) {
+  if (!is.null(label_cas))
+    data$.y <- as.integer(data[[var_reponse]] == label_cas)
+  else
+    data$.y <- as.integer(data[[var_reponse]] %in% c("1","cas","TRUE"))
+
+  fm <- as.formula(paste(".y ~", paste(covariables, collapse = " + ")))
+  m  <- glm(fm, data = data, family = binomial(link = "logit"))
+  cf <- summary(m)$coefficients
+  ix <- which(rownames(cf) != "(Intercept)")
+  tibble::tibble(
+    variable = rownames(cf)[ix],
+    OR       = exp(cf[ix, 1]),
+    lower    = exp(cf[ix, 1] - 1.96 * cf[ix, 2]),
+    upper    = exp(cf[ix, 1] + 1.96 * cf[ix, 2]),
+    p_value  = cf[ix, 4],
+    label    = mapply(format_ic, exp(cf[ix,1]),
+                      exp(cf[ix,1]-1.96*cf[ix,2]),
+                      exp(cf[ix,1]+1.96*cf[ix,2]))
+  )
+}
+
+#' Test de McNemar (cas-témoin apparié)
+#' @export
+calculate_mcnemar <- function(data, col_expose_cas, col_expose_temoin) {
+  cas <- as.integer(as.logical(data[[col_expose_cas]]))
+  tem <- as.integer(as.logical(data[[col_expose_temoin]]))
+  b   <- sum(cas == 1 & tem == 0, na.rm = TRUE)
+  c   <- sum(cas == 0 & tem == 1, na.rm = TRUE)
+  or  <- if (c > 0) b / c else NA_real_
+  pv  <- tryCatch(mcnemar.test(table(cas, tem), correct = FALSE)$p.value,
+                  error = function(e) NA_real_)
+  list(OR_mcnemar = or, b = b, c = c, p_value = pv,
+       interpretation = if (!is.na(pv) && pv < 0.05)
+         "Association significative (p < 0.05)" else "Non significatif (p ≥ 0.05)")
+}
+
+# =============================================================================
+# ÉTUDES TRANSVERSALES
+# =============================================================================
+
+#' Prévalence avec IC de Wilson ou Clopper-Pearson
+#' @export
+calculate_prevalence <- function(data, var_cas, group_by = NULL,
+                                  methode = c("wilson", "clopper_pearson")) {
+  methode <- match.arg(methode)
+  ic_fn   <- if (methode == "wilson") ic_wilson else ic_clopper_pearson
+
+  calcul <- function(d) {
+    n <- nrow(d); x <- sum(d[[var_cas]], na.rm = TRUE)
+    if (n == 0) return(data.frame(n_total=0L, n_pos=0L,
+                                   prevalence=NA, lower=NA, upper=NA))
+    ic <- ic_fn(x, n)
+    data.frame(n_total = n, n_pos = x,
+               prevalence = ic["estimate"]*100,
+               lower = ic["lower"]*100, upper = ic["upper"]*100)
+  }
+
+  if (is.null(group_by)) return(tibble::as_tibble(calcul(data)))
+
+  data |>
+    dplyr::group_by(dplyr::across(dplyr::all_of(group_by))) |>
+    dplyr::group_modify(~ calcul(.x)) |>
+    dplyr::ungroup() |>
+    tibble::as_tibble()
+}
+
+#' Rapport de Prévalence entre deux groupes
+#' @export
+calculate_prevalence_ratio <- function(prev_expose, prev_non_expose,
+                                        n_expose, n_non_expose) {
+  p1 <- prev_expose / 100; p2 <- prev_non_expose / 100
+  rp <- if (p2 > 0) p1 / p2 else NA_real_
+  se <- sqrt((1-p1)/(n_expose*p1) + (1-p2)/(n_non_expose*p2))
+  lo <- exp(log(rp) - 1.96 * se)
+  hi <- exp(log(rp) + 1.96 * se)
+  chi <- tryCatch(
+    chisq.test(matrix(c(round(p1*n_expose), n_expose-round(p1*n_expose),
+                         round(p2*n_non_expose), n_non_expose-round(p2*n_non_expose)), 2),
+               correct = FALSE)$p.value,
+    error = function(e) NA_real_
+  )
+  list(rp = rp, lower = lo, upper = hi, p_value = chi,
+       label = format_ic(rp, lo, hi))
+}
+
+#' Analyse des facteurs de risque (OR ou RP) par covariable
+#' @export
+analyze_risk_factors <- function(data, var_cas, covariables,
+                                  mesure = c("OR", "RP")) {
+  mesure <- match.arg(mesure)
+  purrr::map_dfr(covariables, function(v) {
+    cats <- unique(na.omit(data[[v]]))
+    if (length(cats) < 2) return(NULL)
+    ref  <- cats[1]
+    purrr::map_dfr(cats[-1], function(cat) {
+      d_sub <- data[data[[v]] %in% c(ref, cat), ]
+      if (mesure == "OR") {
+        d_sub$statut <- ifelse(d_sub[[var_cas]] == 1, "cas", "temoin")
+        res <- tryCatch(
+          calculate_odds_ratio(d_sub, v,
+                               label_cas = "cas", label_expose = as.character(cat)),
+          error = function(e) list(or=NA,lower=NA,upper=NA,p_value=NA,label="—")
+        )
+        data.frame(variable=v, category=as.character(cat), reference=as.character(ref),
+                   estimate=res$or, lower=res$lower, upper=res$upper,
+                   p_value=res$p_value, label=res$label, mesure="OR",
+                   stringsAsFactors = FALSE)
+      } else {
+        d_ref <- data[data[[v]] == ref,  ]
+        d_cat <- data[data[[v]] == cat,  ]
+        p_ref <- 100 * sum(d_ref[[var_cas]], na.rm=TRUE) / max(nrow(d_ref),1)
+        p_cat <- 100 * sum(d_cat[[var_cas]], na.rm=TRUE) / max(nrow(d_cat),1)
+        res <- tryCatch(
+          calculate_prevalence_ratio(p_cat, p_ref, nrow(d_cat), nrow(d_ref)),
+          error = function(e) list(rp=NA,lower=NA,upper=NA,p_value=NA,label="—")
+        )
+        data.frame(variable=v, category=as.character(cat), reference=as.character(ref),
+                   estimate=res$rp, lower=res$lower, upper=res$upper,
+                   p_value=res$p_value, label=res$label, mesure="RP",
+                   stringsAsFactors = FALSE)
+      }
+    })
+  }) |> tibble::as_tibble()
+}
+
+# =============================================================================
+# ÉTUDES LONGITUDINALES
+# =============================================================================
+
+#' Taux d'incidence avec IC de Poisson (Garwood exact)
+#' @export
+calculate_incidence_rate_poisson <- function(n_ev, person_time,
+                                              unite = "personnes-années",
+                                              niveau = 0.95) {
+  alpha <- 1 - niveau
+  lo <- if (n_ev > 0) qchisq(alpha/2, 2*n_ev)/2 else 0
+  hi <- qchisq(1-alpha/2, 2*(n_ev+1))/2
+  taux <- 1000 * n_ev / person_time
+  list(taux  = taux,
+       lower = 1000 * lo / person_time,
+       upper = 1000 * hi / person_time,
+       label = format_ic(taux, 1000*lo/person_time, 1000*hi/person_time),
+       unite = paste("pour 1 000", unite))
+}
+
+#' Evolution longitudinale d'un biomarqueur (moyenne ± IC 95%)
+#' @export
+calculate_biomarker_trajectory <- function(data, col_temps, col_valeur,
+                                            col_groupe = NULL) {
+  grp <- if (!is.null(col_groupe) && col_groupe %in% names(data))
+    c(col_temps, col_groupe) else col_temps
+  data |>
+    dplyr::group_by(dplyr::across(dplyr::all_of(grp))) |>
+    dplyr::summarise(
+      n     = dplyr::n(),
+      moy   = mean(.data[[col_valeur]], na.rm = TRUE),
+      se    = sd(.data[[col_valeur]], na.rm = TRUE) / sqrt(dplyr::n()),
+      lower = moy - 1.96 * se,
+      upper = moy + 1.96 * se,
+      .groups = "drop"
+    ) |>
+    dplyr::arrange(dplyr::across(dplyr::all_of(col_temps)))
+}
+
+# =============================================================================
+# FONCTIONS EXPERTES — NIVEAU RECHERCHE
+# =============================================================================
+
+# --- Test exact de Fisher (petits effectifs) ---
+#' @export
+fisher_exact <- function(a, b, c, d) {
+  tab <- matrix(c(a, b, c, d), nrow = 2)
+  res <- tryCatch(fisher.test(tab, conf.int = TRUE, conf.level = 0.95),
+                  error = function(e) NULL)
+  if (is.null(res)) return(list(or=NA, lower=NA, upper=NA, p_value=NA))
+  list(or = res$estimate[[1]], lower = res$conf.int[1],
+       upper = res$conf.int[2], p_value = res$p.value,
+       label = format_ic(res$estimate[[1]], res$conf.int[1], res$conf.int[2]))
+}
+
+# --- E-value (VanderWeele & Ding 2017) ---
+# Quantifie la force minimale d'un facteur confondant non mesuré
+# nécessaire pour expliquer l'association observée
+#' @export
+calculate_evalue <- function(or, lower = NULL) {
+  ev_fn <- function(x) x + sqrt(x * (x - 1))
+  ev        <- ev_fn(or)
+  ev_lower  <- if (!is.null(lower) && lower > 1) ev_fn(lower) else NA_real_
+  list(
+    or       = or,
+    evalue   = ev,
+    evalue_lower = ev_lower,
+    interpretation = paste0(
+      "Un facteur confondant non mesuré devrait être associé à la fois à l'exposition ET à la maladie ",
+      "avec un RR d'au moins ", round(ev, 2),
+      " pour expliquer entièrement l'association observée (OR = ", round(or, 2), ")."
+    )
+  )
+}
+
+# --- ROC/AUC à partir d'un vecteur de scores et de labels binaires ---
+#' @export
+compute_roc_auc <- function(labels, scores) {
+  ord   <- order(scores, decreasing = TRUE)
+  lab_s <- labels[ord]
+  n_pos <- sum(labels == 1, na.rm = TRUE)
+  n_neg <- sum(labels == 0, na.rm = TRUE)
+  if (n_pos == 0 || n_neg == 0) return(NULL)
+
+  tp <- cumsum(lab_s == 1)
+  fp <- cumsum(lab_s == 0)
+  tpr <- tp / n_pos
+  fpr <- fp / n_neg
+
+  auc <- sum(diff(fpr) * (tpr[-1] + tpr[-length(tpr)])) / 2
+  auc <- abs(auc)
+  list(fpr = fpr, tpr = tpr, auc = auc,
+       auc_label = paste0("AUC = ", round(auc, 3)),
+       interpretation = if (auc >= .9) "Excellent (≥ 0.90)"
+                        else if (auc >= .8) "Bon (0.80–0.89)"
+                        else if (auc >= .7) "Acceptable (0.70–0.79)"
+                        else "Faible (< 0.70)")
+}
+
+# --- Risque Attribuable dans la Population (PAR / PAF) ---
+#' @export
+calculate_par <- function(or, p_expose) {
+  # p_expose = prévalence de l'exposition dans la population générale
+  par_pct <- p_expose * (or - 1) / (p_expose * (or - 1) + 1) * 100
+  list(
+    par_pct = round(par_pct, 1),
+    interpretation = paste0(
+      round(par_pct, 1), "% des cas pourraient être évités si",
+      " l'exposition était éliminée dans la population."
+    )
+  )
+}
+
+# --- NNT / NNH (Number Needed to Treat / Harm) ---
+#' @export
+calculate_nnt <- function(p_control, p_treatment) {
+  ard <- abs(p_control - p_treatment)  # Absolute Risk Difference
+  nnt <- if (ard > 0) ceiling(1 / ard) else Inf
+  list(ard = ard, nnt = nnt,
+       type = if (p_treatment < p_control) "NNT (bénéfice)" else "NNH (risque)")
+}
+
+# --- Standardisation directe par âge ---
+#' @export
+standardize_prevalence <- function(data, var_cas, var_age_grp,
+                                    pop_standard = NULL, group_by = NULL) {
+  if (is.null(pop_standard)) {
+    # Population standard OMS 2000 simplifiée (%)
+    pop_standard <- c("<5 ans" = 8.86, "5-14 ans" = 17.18,
+                      "15-49 ans" = 44.64, "≥50 ans" = 29.32)
+  }
+
+  compute <- function(d) {
+    grps  <- names(pop_standard)
+    rates <- sapply(grps, function(g) {
+      dg <- d[d[[var_age_grp]] == g, ]
+      if (nrow(dg) == 0) return(0)
+      sum(dg[[var_cas]], na.rm = TRUE) / nrow(dg)
+    })
+    std_prev <- sum(rates * pop_standard / 100, na.rm = TRUE) * 100
+    se_std   <- sqrt(sum((pop_standard/100)^2 * rates * (1-rates) /
+                           sapply(grps, function(g) max(1, nrow(d[d[[var_age_grp]]==g,]))),
+                         na.rm = TRUE)) * 100
+    data.frame(prevalence_std = round(std_prev, 2),
+               lower_std = round(max(0, std_prev - 1.96*se_std), 2),
+               upper_std = round(min(100, std_prev + 1.96*se_std), 2))
+  }
+
+  if (is.null(group_by)) return(tibble::as_tibble(compute(data)))
+
+  data |>
+    dplyr::group_by(dplyr::across(dplyr::all_of(group_by))) |>
+    dplyr::group_modify(~ compute(.x)) |>
+    dplyr::ungroup() |>
+    tibble::as_tibble()
+}
+
+# --- Analyse de Mantel-Haenszel stratifiée ---
+#' @export
+mantel_haenszel <- function(data, var_exposition, var_strate,
+                             label_cas = "cas", label_expose = "Oui") {
+  strates  <- unique(na.omit(data[[var_strate]]))
+
+  rows <- purrr::map_dfr(strates, function(s) {
+    ds   <- data[data[[var_strate]] == s, ]
+    expo <- as.character(ds[[var_exposition]])
+    cas  <- ds$statut == label_cas
+    a <- sum( cas & expo == label_expose, na.rm = TRUE)
+    b <- sum(!cas & expo == label_expose, na.rm = TRUE)
+    c <- sum( cas & expo != label_expose, na.rm = TRUE)
+    d <- sum(!cas & expo != label_expose, na.rm = TRUE)
+    n <- a + b + c + d
+    if (n == 0) return(NULL)
+    data.frame(strate=as.character(s), a=a, b=b, c=c, d=d, n=n,
+               or_strate = if (b*c>0) (a*d)/(b*c) else NA_real_,
+               ad_n = a*d/n, bc_n = b*c/n,
+               stringsAsFactors = FALSE)
+  })
+
+  shiny::req(nrow(rows) > 0)
+
+  or_mh  <- sum(rows$ad_n, na.rm=TRUE) / sum(rows$bc_n, na.rm=TRUE)
+  # Test de Cochran-Mantel-Haenszel
+  chi_mh <- tryCatch({
+    arr <- array(c(rows$a, rows$b, rows$c, rows$d),
+                 dim = c(2, 2, nrow(rows)))
+    mantelhaen.test(arr, correct = FALSE)$p.value
+  }, error = function(e) NA_real_)
+
+  list(or_mh = or_mh, p_value = chi_mh,
+       label = format_ic(or_mh, NA_real_, NA_real_),
+       strates = rows,
+       interpretation = paste0("OR de Mantel-Haenszel = ", round(or_mh, 2),
+                                " (p = ", round(chi_mh, 4), ")"))
+}
+
+# --- Test de tendance de Cochran-Armitage ---
+#' @export
+cochran_armitage_test <- function(data, var_cas, var_ordinal) {
+  niv  <- sort(unique(na.omit(data[[var_ordinal]])))
+  props <- sapply(niv, function(lv) {
+    d <- data[data[[var_ordinal]] == lv, ]
+    list(n = nrow(d), x = sum(d[[var_cas]], na.rm = TRUE))
+  })
+
+  ns    <- unlist(props["n",])
+  xs    <- unlist(props["x",])
+  scores <- seq_along(niv)
+  N     <- sum(ns); sb <- sum(xs); N_neg <- N - sb
+  p_bar <- sb / N
+
+  num   <- sum(scores * (xs - ns * p_bar))
+  denom <- sqrt(p_bar * (1 - p_bar) *
+    (sum(ns * scores^2) - sum(ns * scores)^2 / N))
+
+  T_stat <- if (denom > 0) num / denom else 0
+  p_val  <- 2 * (1 - pnorm(abs(T_stat)))
+
+  list(statistic = T_stat, p_value = p_val, levels = niv,
+       proportions = xs/ns,
+       interpretation = if (p_val < .05)
+         if (T_stat > 0) "Tendance croissante significative (p < 0.05)"
+         else "Tendance décroissante significative (p < 0.05)"
+       else "Pas de tendance linéaire significative (p ≥ 0.05)")
+}
+
+# --- Modèle binomial négatif (comptage avec surdispersion) ---
+#' @export
+fit_negative_binomial <- function(data, var_count, covariables,
+                                   var_offset = NULL) {
+  stopifnot(requireNamespace("MASS", quietly = TRUE))
+  fm_str <- paste(var_count, "~", paste(covariables, collapse = " + "))
+  if (!is.null(var_offset) && var_offset %in% names(data))
+    fm_str <- paste(fm_str, "+ offset(log(", var_offset, "))")
+
+  fm    <- as.formula(fm_str)
+  model <- tryCatch(
+    MASS::glm.nb(fm, data = data),
+    error = function(e) stop(paste("Modèle NB échoué :", e$message))
+  )
+  cf <- summary(model)$coefficients
+  ix <- which(rownames(cf) != "(Intercept)")
+  tibble::tibble(
+    variable = rownames(cf)[ix],
+    IRR      = exp(cf[ix, 1]),        # Incidence Rate Ratio
+    lower    = exp(cf[ix, 1] - 1.96 * cf[ix, 2]),
+    upper    = exp(cf[ix, 1] + 1.96 * cf[ix, 2]),
+    p_value  = cf[ix, 4],
+    label    = mapply(format_ic, exp(cf[ix,1]),
+                      exp(cf[ix,1]-1.96*cf[ix,2]),
+                      exp(cf[ix,1]+1.96*cf[ix,2]))
+  )
+}
+
+# --- Modèle mixte simplifié (lme4) pour données répétées ---
+#' @export
+fit_mixed_model <- function(data, var_outcome, var_temps,
+                             var_groupe = NULL, var_sujet = "sujet_id") {
+  stopifnot(requireNamespace("lme4", quietly = TRUE))
+  f_str <- if (!is.null(var_groupe) && var_groupe %in% names(data))
+    paste0(var_outcome, " ~ ", var_temps, " * ", var_groupe,
+           " + (1 | ", var_sujet, ")")
+  else
+    paste0(var_outcome, " ~ ", var_temps, " + (1 | ", var_sujet, ")")
+
+  model <- tryCatch(
+    lme4::lmer(as.formula(f_str), data = data, REML = FALSE),
+    error = function(e) stop(paste("lme4 échoué :", e$message))
+  )
+  cf <- summary(model)$coefficients
+  list(
+    model     = model,
+    summary   = cf,
+    formula   = f_str,
+    AIC       = AIC(model),
+    BIC       = BIC(model),
+    ICC       = tryCatch({
+      vc <- as.data.frame(lme4::VarCorr(model))
+      tau2 <- vc$vcov[1]; sigma2 <- summary(model)$sigma^2
+      tau2 / (tau2 + sigma2)
+    }, error = function(e) NA_real_)
+  )
+}
+
+# =============================================================================
+# DONNÉES SIMULÉES (DÉMONSTRATION)
+# =============================================================================
+
+#' Simuler données Cas-Témoin
+#' @export
+simulate_cas_temoin <- function(n_cas = 150, n_temoins = 300, seed = 42) {
+  set.seed(seed); n <- n_cas + n_temoins
+  tibble::tibble(
+    id = paste0("SUJ_", seq_len(n)),
+    statut = c(rep("cas", n_cas), rep("temoin", n_temoins)),
+    utilisation_mii  = sample(c("Oui","Non"), n, TRUE, c(.35,.65)),
+    pulverisation    = sample(c("Oui","Non"), n, TRUE, c(.25,.75)),
+    age_groupe       = sample(c("<5 ans","5-14 ans","15-49 ans","\u226550 ans"),
+                               n, TRUE, c(.35,.25,.30,.10)),
+    sexe             = sample(c("M","F"), n, TRUE),
+    zone_residence   = sample(c("Urbain","Rural"), n, TRUE, c(.4,.6)),
+    acces_eau        = sample(c("Oui","Non"), n, TRUE, c(.55,.45)),
+    date_inclusion   = sample(seq(as.Date("2024-01-01"),
+                                  as.Date("2025-12-31"), by="day"), n, TRUE)
+  )
+}
+
+#' Simuler données Transversale
+#' @export
+simulate_transversale <- function(n = 500, pays = "Mali", seed = 42) {
+  set.seed(seed)
+  tibble::tibble(
+    id          = paste0("ENQ_", seq_len(n)),
+    pays        = pays,
+    district    = sample(paste0("District_", LETTERS[1:6]), n, TRUE),
+    age         = sample(0:80, n, TRUE),
+    sexe        = sample(c("M","F"), n, TRUE),
+    milieu      = sample(c("Urbain","P\u00e9riurbain","Rural"), n, TRUE,
+                          c(.3,.2,.5)),
+    saison      = sample(c("S\u00e8che","Pluies"), n, TRUE),
+    tdr_positif = as.integer(rbinom(n, 1, .28)),
+    hb_g_dl     = round(rnorm(n, 10.5, 1.8), 1),
+    mii_utilisee = sample(c("Oui","Non"), n, TRUE, c(.55,.45)),
+    irs_maison   = sample(c("Oui","Non"), n, TRUE, c(.2,.8))
+  )
+}
+
+#' Simuler données Longitudinale (format long)
+#' @export
+simulate_longitudinale <- function(n_sujets = 200, n_visites = 6, seed = 42) {
+  set.seed(seed)
+  dates_incl <- sample(seq(as.Date("2023-01-01"), as.Date("2024-01-01"),
+                            by = "day"), n_sujets, TRUE)
+  sujets <- tibble::tibble(
+    sujet_id       = paste0("COH_", seq_len(n_sujets)),
+    date_inclusion = dates_incl,
+    sexe           = sample(c("M","F"), n_sujets, TRUE),
+    age            = sample(0:60,       n_sujets, TRUE),
+    groupe         = sample(c("Intervention","Contr\u00f4le"), n_sujets, TRUE),
+    bras           = sample(c("AL","ASAQ","DHP"), n_sujets, TRUE)
+  )
+  purrr::map_dfr(seq_len(n_sujets), function(i) {
+    s <- sujets[i, ]
+    purrr::map_dfr(seq_len(n_visites), function(v) {
+      j <- (v - 1L) * 60L
+      tibble::tibble(
+        sujet_id       = s$sujet_id,   sexe = s$sexe,
+        age            = s$age,        groupe = s$groupe,
+        bras           = s$bras,
+        date_inclusion = s$date_inclusion,
+        visite_num     = v,
+        jours_suivi    = j,
+        date_visite    = s$date_inclusion + j,
+        hb_g_dl        = round(pmax(3, rnorm(1, 9.5 + v*.4, 1.5)), 1),
+        parasitemie_ul = round(pmax(0, rnorm(1, 800 - v*120, 300)), 0),
+        tdr_positif    = as.integer(rbinom(1, 1, max(.05, .35 - v*.05))),
+        present        = as.integer(rbinom(1, 1, .92 - v*.01)),
+        episode        = as.integer(rbinom(1, 1, max(.02, .25 - v*.04)))
+      )
+    })
+  })
+}

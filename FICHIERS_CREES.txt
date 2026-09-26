@@ -1,0 +1,209 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                 ✅ KPIs AVANCÉS TES — FICHIERS CRÉÉS                         ║
+║                                                                              ║
+║           Implémentation Complète pour Essais Cliniques Contrôlés           ║
+║                          (28 Février 2026)                                  ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ 📦 FICHIERS CRÉÉS (5)                                                        │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+1️⃣  R/mod_tes_kpis_avances.R (40 KB, 1 100 lignes)
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ✓ Module Shiny complet avec UI + Server
+    ✓ 5 onglets interactifs (bs4Dash)
+    ✓ 60+ KPIs dynamiques (bs4ValueBox)
+    ✓ Graphiques plotly interactifs
+    ✓ Tableaux réactifs (renderTable)
+    ✓ Gestion des données manquantes
+
+    Contient:
+    ├── mod_tes_kpis_avances_ui()        [450 lignes]
+    │   ├── Onglet 1: Inclusion & Baseline
+    │   ├── Onglet 2: Efficacité
+    │   ├── Onglet 3: Observance & Sécurité
+    │   ├── Onglet 4: Attrition
+    │   └── Onglet 5: Paramètres Cliniques
+    │
+    └── mod_tes_kpis_avances_server()    [650 lignes]
+        ├── Réactifs & KPI rendering
+        ├── Graphiques plotly
+        ├── Tableaux shiny
+        └── Gestion événements
+
+2️⃣  R/utils_tes_advanced.R (17 KB, 850 lignes)
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ✓ 18 fonctions statistiques spécialisées
+    ✓ Calculs d'efficacité, observance, attrition
+    ✓ Tests χ², Kaplan-Meier, régression
+    ✓ Gestion données manquantes automatique
+    ✓ Documentation inline complète
+
+    Modules (6 sections):
+    
+    Équilibre & Baseline (3 fonctions)
+    ├── check_arm_balance()
+    ├── calculate_baseline_severity()
+    └── calculate_geographic_coverage()
+
+    Efficacité & Incidence (3 fonctions)
+    ├── calculate_incidence_density()
+    ├── calculate_rrr()
+    └── calculate_kaplan_meier()
+
+    Observance (2 fonctions)
+    ├── calculate_treatment_completion()
+    └── calculate_surveillance_density()
+
+    Attrition (4 fonctions)
+    ├── calculate_retention()
+    ├── analyze_dropout_types()
+    ├── calculate_monthly_churn()
+    └── analyze_differential_censoring()
+
+    Clinique (2 fonctions)
+    ├── calculate_parasitemia_trajectory()
+    └── calculate_hemoglobin_gain()
+
+    Wrapper (1 fonction)
+    └── summarize_tes_study()  [Résumé complet]
+
+3️⃣  TES_KPIS_AVANCES_GUIDE.md (12 KB, 450 lignes)
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ✓ Documentation complète et détaillée
+    ✓ Formules mathématiques (OMS)
+    ✓ Instructions d'intégration step-by-step
+    ✓ Exemples de code exécutables
+    ✓ Ressources et références
+
+    Sections:
+    ├── 📋 Vue d'ensemble des 5 onglets
+    ├── 🔧 Instructions intégration (4 étapes)
+    ├── 📊 Formules clés (RRR, densité incidence, K-M)
+    ├── ⚠️  Points critiques (censure différentielle, etc)
+    ├── ✅ Checklist déploiement
+    ├── 📦 Dépendances R requises
+    └── 📞 Dépannage courant
+
+4️⃣  INTEGRATION_EXEMPLE.R (18 KB, 500 lignes)
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ✓ Code exécutable et directement utile
+    ✓ 7 sections pratiques
+    ✓ Génération données test (generate_test_tes_data)
+    ✓ Validation données (validate_tes_data)
+    ✓ Analyse complète (example_analysis)
+    ✓ Exemples Quarto & tests unitaires
+
+    Sections:
+    1. ✓ Modifier mod_tes_ui()
+    2. ✓ Modifier mod_tes_server()
+    3. ✓ Charger utilitaires
+    4. ✓ Préparer données
+    5. ✓ Validation & gestion erreurs
+    6. ✓ Génération données test
+    7. ✓ Exemple analyse complet (exécutable!)
+
+    Bonus:
+    ├── Intégration Quarto (rapport PDF automatisé)
+    └── Template tests unitaires
+
+5️⃣  IMPLEMENTATION_SUMMARY.md (13 KB, 450 lignes)
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    ✓ Vue d'ensemble globale
+    ✓ Architecture détaillée
+    ✓ Description des 5 onglets (avec tableaux)
+    ✓ Instructions rapides
+    ✓ Checklist déploiement
+    ✓ Calendrier implémentation
+
+    Contient:
+    ├── Architecture globale (diagrame)
+    ├── Les 5 onglets détaillés (formules + seuils)
+    ├── Intégration rapide (4 étapes)
+    ├── Formules statistiques avec exemples
+    ├── Dépendances R complètes
+    ├── Checklist déploiement
+    ├── Dépannage courant (tableau)
+    ├── Ressources complémentaires
+    ├── Calendrier implémentation
+    └── Résumé des fonctionnalités
+
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                     📊 STRUCTURE DES 5 ONGLETS                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+┌─ ONGLET 1 : INCLUSION & BASELINE ──────────────────────────────────────────┐
+│                                                                             │
+│  KPIs:
+│  ✓ Total inclus                    ✓ Ratio sexe
+│  ✓ Équilibre des bras (1:1:1:1)    ✓ Couverture géographique (# sites)
+│
+│  Visualisations:
+│  ✓ Tableau équilibre (distribution %)
+│  ✓ Tableau gravité (parasitémie J0, Hb J0 par bras)
+│  ✓ Graphique répartition par site
+│  ✓ Tableau sites avec couverture %
+│
+│  Calculs: check_arm_balance(), calculate_baseline_severity()
+│
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─ ONGLET 2 : EFFICACITÉ ────────────────────────────────────────────────────┐
+│                                                                             │
+│  KPIs:
+│  ✓ Personne-mois total             ✓ Densité d'incidence (cas/100PM)
+│  ✓ RRR vs Placebo                  ✓ Délai médian 1er épisode
+│
+│  Visualisations:
+│  ✓ Tableau densité d'incidence (N cas, PM, densité par bras)
+│  ✓ Tableau RRR vs Placebo (RRR %, IC 95%)
+│  ✓ 🔴 KAPLAN-MEIER (courbes K-M) — Élément central !
+│
+│  Calculs: calculate_incidence_density(), calculate_rrr()
+│           calculate_kaplan_meier()
+│
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─ ONGLET 3 : OBSERVANCE & SÉCURITÉ ────────────────────────────────────────┐
+│                                                                             │
+│  KPIs:
+│  ✓ TCT (Taux Complétude Traitement)   ✓ AE (Événements indésirables)
+│  ✓ Indice densité surveillance       ✓ SAE (Événements graves)
+│
+│  Visualisations:
+│  ✓ Graphique TCT par bras (% complétude)
+│  ✓ Graphique indice surveillance (% visites effectuées)
+│  ✓ Tableau AE/SAE détaillé (nausées, céphalées, etc.)
+│
+│  Calculs: calculate_treatment_completion()
+│           calculate_surveillance_density()
+│
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─ ONGLET 4 : ATTRITION ────────────────────────────────────────────────────┐
+│                                                                             │
+│  KPIs:
+│  ✓ Taux rétention (%)                 ✓ Censure différentielle (test χ²)
+│  ✓ Churn rate mensuel (attrition)     ✓ LTFU (perdus de vue)
+│
+│  Visualisations:
+│  ✓ Graphique churn mensuel (courbes par bras → identifie pics)
+│  ✓ Graphique taille cohorte (effectifs restants au fil du temps)
+│  ✓ Graphique types sorties (stacked bar: Échecs/LTFU/Retrait)
+│
+│  Calculs: calculate_retention(), analyze_differential_censoring()
+│           calculate_monthly_churn(), analyze_dropout_types()
+│
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─ ONGLET 5 : PARAMÈTRES CLINIQUES ────────────────────────────────────────┐
+│                                                                             │
+│  KPIs:
+│  ✓ Parasitémie baseline (p/µL)        ✓ Gain d'Hb (M12 - J0)
+│  ✓ Hb baseline (g/dL)                 ✓ Parasitemia clearance J3 (%)
+│
+│  Visualisations:
+│  ✓ Graphique parasitémie longitudinale (J0 → M12, échelle log)
+│  ✓ Graphique hémoglobine longitudinale (courbes gain)
+│  ✓ Tableau récapitulatif clinique com

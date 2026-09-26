@@ -50,16 +50,7 @@ mod_anomalies_ui <- function(id) {
             content = "Seuil bas (1.5-2) = plus d'anomalies détectées, risque de faux positifs. Seuil haut (3-4) = seules les anomalies très marquées. Standard : 3."
           ),
           
-          shinyWidgets::pickerInput(
-            ns("var_analyse"),
-            "Variable à analyser",
-            choices = c(
-              "Cas confirmés" = "cas_confirmes",
-              "TPR" = "tpr",
-              "Décès" = "deces"
-            ),
-            selected = "cas_confirmes"
-          ),
+          shiny::uiOutput(ns("var_analyse_ui")),
           
           shiny::hr(),
           
@@ -111,6 +102,19 @@ mod_anomalies_server <- function(id, df) {
 
     w <- make_waiter(ns("plot_anomalies"), "Détection en cours…")
 
+    # Sélecteur dynamique de variable numérique
+    output$var_analyse_ui <- shiny::renderUI({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cols_num <- names(d)[sapply(d, is.numeric)]
+      shinyWidgets::pickerInput(
+        ns("var_analyse"), "Variable à analyser",
+        choices = cols_num,
+        selected = if (length(cols_num) > 0) cols_num[1] else NULL,
+        options = list(`live-search` = TRUE)
+      )
+    })
+
     # Détection des anomalies
     anomalies_result <- shiny::eventReactive(input$btn_detect, {
       w$show()
@@ -125,9 +129,25 @@ mod_anomalies_server <- function(id, df) {
       methode <- input$methode
       seuil <- input$seuil
       
+      # Trouver la colonne date dynamiquement
+      date_cols <- names(d)[sapply(d, function(x) inherits(x, "Date") || inherits(x, "POSIXt"))]
+      if (length(date_cols) == 0) {
+        # Chercher par nom
+        date_cols <- names(d)[grepl("date|jour|day", names(d), ignore.case = TRUE)]
+      }
+      if (length(date_cols) == 0) {
+        notify_warn("Aucune colonne de date détectée dans les données.")
+        return(NULL)
+      }
+      date_col <- date_cols[1]
+      d$date_agg <- tryCatch(as.Date(d[[date_col]]), error = function(e) {
+        as.Date(d[[date_col]], origin = "1970-01-01")
+      })
+      
       # Agréger par date
       df_agg <- d |>
-        dplyr::group_by(date) |>
+        dplyr::filter(!is.na(date_agg)) |>
+        dplyr::group_by(date = date_agg) |>
         dplyr::summarise(
           valeur = sum(.data[[var]], na.rm = TRUE),
           .groups = "drop"
