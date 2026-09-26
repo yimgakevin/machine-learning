@@ -11,39 +11,30 @@
 #' @export
 run_app <- function(...) {
 
-  # Allow run_app() to be called directly from RStudio. Previously it assumed
-  # that app.R had already sourced every module.
+  # Support direct calls from RStudio where app.R has not been sourced yet.
   app_ready <- exists("app_ui", mode = "function", inherits = TRUE) &&
     exists("app_server", mode = "function", inherits = TRUE)
-
   if (!app_ready) {
     r_dir <- file.path(getwd(), "R")
     if (!dir.exists(r_dir)) {
       stop(
-        "Impossible de trouver le dossier R/. Ouvrez le projet malaria_shiny.Rproj puis relancez.",
+        "Impossible de trouver le dossier R/. Ouvrez malaria_shiny.Rproj puis relancez.",
         call. = FALSE
       )
     }
-
     source_global <- function(file_name) {
       source(file.path(r_dir, file_name), local = FALSE)
     }
-
-    # Same dependency order as app.R, without recursively sourcing run_app.R.
     if (!exists("app_sys", mode = "function", inherits = TRUE)) source_global("utils.R")
     if (!exists("get_config", mode = "function", inherits = TRUE)) source_global("app_config.R")
-
     skip_files <- c(
       "00_startup.R", "utils.R", "app_config.R", "app_server.R", "app_ui.R",
       "run_app.R", "config_logging.R", "diagnostic_app.R", "fix_rapide.R",
-      "RVALIDATION_MODULES_EPIDEMIO.R", "mod_selecteur_variables.R"
+      "RVALIDATION_MODULES_EPIDEMIO.R"
     )
-    module_files <- sort(setdiff(
-      list.files(r_dir, pattern = "\\.R$", full.names = FALSE),
-      skip_files
-    ))
-    for (file_name in module_files) source_global(file_name)
-
+    for (file_name in sort(setdiff(
+      list.files(r_dir, pattern = "\\.R$", full.names = FALSE), skip_files
+    ))) source_global(file_name)
     source_global("app_ui.R")
     source_global("app_server.R")
   }
@@ -151,3 +142,4 @@ run_app <- function(...) {
 
   app
 }
+

@@ -31,7 +31,7 @@ all_r_files <- list.files("R", pattern = "\\.R$", full.names = FALSE)
 skip_files <- c(
   "00_startup.R", "utils.R", "app_config.R", "app_server.R", "app_ui.R",
   "run_app.R", "config_logging.R", "diagnostic_app.R", "fix_rapide.R",
-  "RVALIDATION_MODULES_EPIDEMIO.R", "mod_selecteur_variables.R"
+  "RVALIDATION_MODULES_EPIDEMIO.R"
 )
 
 for (file_name in sort(setdiff(all_r_files, skip_files))) {
