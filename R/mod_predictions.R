@@ -1123,6 +1123,8 @@ mod_predictions_server <- function(id, df) {
 
     # ── SHAP Summary (Beeswarm) ─────────────────────────────────────────────
     output$plot_shap_summary <- plotly::renderPlotly({
+      cat("SHAPFIX-v2: rendu plot_shap_summary
+")
       shiny::req(rv$trained, !is.null(rv$shap_df))
       shap <- rv$shap_df
 
@@ -1132,23 +1134,33 @@ mod_predictions_server <- function(id, df) {
       shap$feature <- factor(shap$feature, levels = names(imp_order))
 
       # Normaliser feature_value pour le colorscale (0-1)
+      # Les variables catégorielles arrivent en facteur : coercition
+      # numérique avant normalisation (sinon 'range' non défini).
+      ramp_couleur <- scales::colour_ramp(c("#3498db", "#e74c3c"))
       shap <- shap |>
         dplyr::group_by(feature) |>
         dplyr::mutate(
-          fv_norm = (feature_value -
-            min(feature_value, na.rm = TRUE)) /
-            max(
-              max(feature_value, na.rm = TRUE) -
-                min(feature_value, na.rm = TRUE),
-              1e-9
-            )
+          feature_value = suppressWarnings(as.numeric(feature_value)),
+          fv_norm = dplyr::case_when(
+            is.na(feature_value) ~ 0.5,
+            TRUE ~ (feature_value -
+              min(feature_value, na.rm = TRUE)) /
+              max(
+                max(feature_value, na.rm = TRUE) -
+                  min(feature_value, na.rm = TRUE),
+                1e-9
+              )
+          )
         ) |>
-        dplyr::ungroup()
+        dplyr::ungroup() |>
+        dplyr::mutate(col_hex = ramp_couleur(fv_norm))
 
       plotly::plot_ly(
         shap, y = ~feature, x = ~shap_value,
-        color = ~fv_norm,
-        colors = c("#3498db", "#e74c3c"),
+        # Couleurs pré-calculées marquées I() : constantes aux yeux de
+        # plotly (map_color ne tente plus de « range » dessus — contournement
+        # du crash Summary.factor).
+        color = ~I(col_hex),
         type = "scatter", mode = "markers",
         marker = list(size = 4, opacity = 0.6),
         text = ~paste0(feature, "\nSHAP: ", round(shap_value, 2),
@@ -1158,11 +1170,7 @@ mod_predictions_server <- function(id, df) {
         plotly::layout(
           xaxis = list(title = "Valeur SHAP (impact sur la prédiction)"),
           yaxis = list(title = ""),
-          showlegend = FALSE,
-          coloraxis = list(
-            colorbar = list(title = "Valeur\nde la\nvariable"),
-            colorscale = list(c(0, "#3498db"), c(1, "#e74c3c"))
-          )
+          showlegend = FALSE
         )
     })
 

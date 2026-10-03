@@ -88,38 +88,50 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
           )
         )
       } else {
-        # Dashboard complet
+        # Dashboard complet — mise en page type Power BI
         shiny::tagList(
 
-          # ── RÉSUMÉ DES DONNÉES ─────────────────────────────────────────
+          # ── Barre de titre du rapport ──────────────────────────────────
+          shiny::div(
+            class = "pbi-report-header",
+            shiny::div(
+              shiny::h4(shiny::icon("chart-line"), " Vue d'ensemble — Malaria AI",
+                        style = "margin:0; font-weight:800; letter-spacing:-.02em;"),
+              shiny::span(class = "pbi-updated",
+                          shiny::icon("rotate"), " Données actualisées à l'instant")
+            )
+          ),
+
+          # ── RANGÉE DE TUILES KPI (style Power BI) ──────────────────────
           shiny::fluidRow(
-            shiny::column(3, bs4Dash::bs4ValueBox(
-              value = shiny::h4(scales::comma(nrow(d)), style = "margin:0;"),
-              subtitle = "Lignes",
-              icon = shiny::icon("table"),
-              color = "primary", width = 12
+            shiny::column(3, shiny::div(class = "pbi-kpi pbi-primary",
+              shiny::div(class = "pbi-kpi-icon", shiny::icon("table")),
+              shiny::div(class = "pbi-kpi-body",
+                shiny::div(class = "pbi-kpi-value", scales::comma(nrow(d))),
+                shiny::div(class = "pbi-kpi-label", "Observations")
+              )
             )),
-            shiny::column(3, bs4Dash::bs4ValueBox(
-              value = shiny::h4(ncol(d), style = "margin:0;"),
-              subtitle = "Colonnes",
-              icon = shiny::icon("columns"),
-              color = "info", width = 12
+            shiny::column(3, shiny::div(class = "pbi-kpi pbi-info",
+              shiny::div(class = "pbi-kpi-icon", shiny::icon("columns")),
+              shiny::div(class = "pbi-kpi-body",
+                shiny::div(class = "pbi-kpi-value", ncol(d)),
+                shiny::div(class = "pbi-kpi-label", "Variables")
+              )
             )),
-            shiny::column(3, bs4Dash::bs4ValueBox(
-              value = shiny::h4(
-                paste0(round(sum(is.na(d)) / (nrow(d) * ncol(d)) * 100, 1), "%"),
-                style = "margin:0;"
-              ),
-              subtitle = "Valeurs manquantes",
-              icon = shiny::icon("question-circle"),
-              color = if (sum(is.na(d)) > 0) "warning" else "success",
-              width = 12
+            shiny::column(3, shiny::div(class = "pbi-kpi pbi-warning",
+              shiny::div(class = "pbi-kpi-icon", shiny::icon("circle-question")),
+              shiny::div(class = "pbi-kpi-body",
+                shiny::div(class = "pbi-kpi-value",
+                           paste0(round(sum(is.na(d)) / (nrow(d) * ncol(d)) * 100, 1), "%")),
+                shiny::div(class = "pbi-kpi-label", "Valeurs manquantes")
+              )
             )),
-            shiny::column(3, bs4Dash::bs4ValueBox(
-              value = shiny::h4(length(cols_numeric()), style = "margin:0;"),
-              subtitle = "Variables numériques",
-              icon = shiny::icon("hashtag"),
-              color = "success", width = 12
+            shiny::column(3, shiny::div(class = "pbi-kpi pbi-success",
+              shiny::div(class = "pbi-kpi-icon", shiny::icon("hashtag")),
+              shiny::div(class = "pbi-kpi-body",
+                shiny::div(class = "pbi-kpi-value", length(cols_numeric())),
+                shiny::div(class = "pbi-kpi-label", "Mesures numériques")
+              )
             ))
           ),
 
@@ -143,28 +155,32 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
             )
           ),
 
-          # ── KPIs DYNAMIQUES (4 slots) ──────────────────────────────────
+          # ── KPIs DYNAMIQUES (ajout/suppression) ────────────────────────
           shiny::fluidRow(
             shiny::column(12,
               bs4Dash::bs4Card(
                 title = shiny::tagList(
                   shiny::icon("gauge"), " KPIs Personnalisables"
                 ),
-                status = "dark", solidHeader = TRUE, width = 12,
-                collapsible = TRUE,
-                shiny::fluidRow(
-                  shiny::column(3, shiny::uiOutput(ns("kpi_1_config"))),
-                  shiny::column(3, shiny::uiOutput(ns("kpi_2_config"))),
-                  shiny::column(3, shiny::uiOutput(ns("kpi_3_config"))),
-                  shiny::column(3, shiny::uiOutput(ns("kpi_4_config")))
-                ),
+                status = "gray-dark", solidHeader = TRUE, width = 12,
+                shiny::actionButton(ns("btn_add_kpi"),
+                  shiny::tagList(shiny::icon("plus"), " Ajouter un KPI"),
+                  class = "btn-success btn-sm"),
                 shiny::hr(),
-                shiny::fluidRow(
-                  shiny::column(3, shiny::uiOutput(ns("kpi_1_val"))),
-                  shiny::column(3, shiny::uiOutput(ns("kpi_2_val"))),
-                  shiny::column(3, shiny::uiOutput(ns("kpi_3_val"))),
-                  shiny::column(3, shiny::uiOutput(ns("kpi_4_val")))
-                )
+                shiny::uiOutput(ns("kpis_ui"))
+              )
+            )
+          ),
+
+          # ── GRAPHIQUES RECOMMANDÉS ─────────────────────────────────────
+          shiny::fluidRow(
+            shiny::column(12,
+              bs4Dash::bs4Card(
+                title = shiny::tagList(
+                  shiny::icon("ranking-star"), " Top 10 districts"
+                ),
+                status = "success", solidHeader = TRUE, width = 12,
+                plotly::plotlyOutput(ns("top_districts"), height = "360px")
               )
             )
           ),
@@ -282,77 +298,166 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d
     })
 
-    # ── KPIs PERSONNALISABLES ─────────────────────────────────────────────
-    kpi_colors <- c("primary", "success", "warning", "danger")
-    kpi_icons <- c("chart-line", "calculator", "percent", "bullseye")
+    # ── KPIs DYNAMIQUES : ajout / suppression / configuration ─────────────
+    OPERATIONS_KPI <- c("Compter Lignes", "Compter Uniques", "Somme", "Moyenne",
+                        "Médiane", "Min", "Max", "Écart-type")
+    rv_kpis <- shiny::reactiveValues(liste = list())
+    kpi_seq <- shiny::reactiveVal(0L)
+    init_kpis <- shiny::reactiveVal(FALSE)
 
-    for (k in 1:4) {
-      local({
-        kk <- k
+    # Initialisation : 2 KPIs par défaut (une seule fois)
+    shiny::observe({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      if (init_kpis()) return()
+      init_kpis(TRUE)
+      num <- names(d)[sapply(d, is.numeric)]
+      ajouter_kpi("Compter Lignes", NULL)
+      if ("cas_confirmes" %in% num) ajouter_kpi("Somme", "cas_confirmes")
+      else if (length(num)) ajouter_kpi("Somme", num[1])
+    })
 
-        output[[paste0("kpi_", kk, "_config")]] <- shiny::renderUI({
-          cn <- cols_numeric()
-          cc <- cols_categorical()
-          shiny::tagList(
-            shinyWidgets::pickerInput(
-              ns(paste0("kpi_", kk, "_type")), "Opération",
-              choices = c("Compter Lignes", "Compter Uniques", "Somme", "Moyenne",
-                          "Médiane", "Min", "Max", "Écart-type"),
-              selected = c("Compter Lignes", "Somme", "Moyenne", "Médiane")[kk]
-            ),
-            shinyWidgets::pickerInput(
-              ns(paste0("kpi_", kk, "_var")), "Variable",
-              choices = c(cn, cc),
-              options = list(`live-search` = TRUE)
-            )
-          )
-        })
-
-        output[[paste0("kpi_", kk, "_val")]] <- shiny::renderUI({
-          d <- df_filtered()
-          shiny::req(nrow(d) > 0)
-          type <- input[[paste0("kpi_", kk, "_type")]]
-          var <- input[[paste0("kpi_", kk, "_var")]]
-          shiny::req(type, var, var %in% names(d))
-
-          val <- tryCatch({
-            switch(type,
-              "Compter Lignes"   = nrow(d),
-              "Compter Uniques"  = length(unique(stats::na.omit(d[[var]]))),
-              "Somme"            = if (is.numeric(d[[var]])) sum(d[[var]], na.rm = TRUE) else NA,
-              "Moyenne"          = if (is.numeric(d[[var]])) mean(d[[var]], na.rm = TRUE) else NA,
-              "Médiane"          = if (is.numeric(d[[var]])) stats::median(d[[var]], na.rm = TRUE) else NA,
-              "Min"              = if (is.numeric(d[[var]])) min(d[[var]], na.rm = TRUE) else NA,
-              "Max"              = if (is.numeric(d[[var]])) max(d[[var]], na.rm = TRUE) else NA,
-              "Écart-type"       = if (is.numeric(d[[var]])) stats::sd(d[[var]], na.rm = TRUE) else NA,
-              NA
-            )
-          }, error = function(e) NA)
-
-          display <- if (is.na(val)) "N/A" else scales::comma(round(val, 2))
-
-          shiny::div(
-            style = paste0(
-              "text-align:center; padding:15px; border-radius:10px;",
-              "background: linear-gradient(135deg, ",
-              switch(kpi_colors[kk],
-                "primary" = "#3498db, #2980b9",
-                "success" = "#2ecc71, #27ae60",
-                "warning" = "#f39c12, #e67e22",
-                "danger"  = "#e74c3c, #c0392b"
-              ), ");"
-            ),
-            shiny::h2(display,
-                       style = "color:white; margin:0; font-weight:bold;"),
-            shiny::p(
-              shiny::icon(kpi_icons[kk]),
-              paste(type, "-", var),
-              style = "color:rgba(255,255,255,0.85); margin:5px 0 0 0; font-size:12px;"
-            )
-          )
-        })
-      })
+    ajouter_kpi <- function(type, var) {
+      kpi_seq(kpi_seq() + 1L)
+      id <- paste0("k", kpi_seq())
+      l <- isolate(rv_kpis$liste)
+      rv_kpis$liste <- c(l, list(list(id = id, type = type, var = var)))
     }
+
+    shiny::observeEvent(input$btn_add_kpi, {
+      num <- cols_numeric()
+      ajouter_kpi("Compter Lignes", if (length(num)) num[1] else NULL)
+    })
+
+    # Suppression : ids stables (pas d'index) pour éviter les suppressions en chaîne
+    shiny::observe({
+      l <- isolate(rv_kpis$liste)
+      for (k in l) {
+        key <- paste0("kpi_del_", k$id)
+        if (!is.null(input[[key]]) && input[[key]] > 0) {
+          rv_kpis$liste <- Filter(function(x) x$id != k$id, isolate(rv_kpis$liste))
+          break
+        }
+      }
+    })
+
+    # Synchronisation des choix (type/variable) vers l'état
+    shiny::observe({
+      l <- rv_kpis$liste
+      for (k in l) {
+        t <- input[[paste0("kpi_type_", k$id)]]
+        v <- input[[paste0("kpi_var_", k$id)]]
+        if (!is.null(t) && !identical(t, k$type)) {
+          isolate({
+            idx <- which(sapply(rv_kpis$liste, function(x) x$id == k$id))
+            if (length(idx)) {
+              rv_kpis$liste[[idx]]$type <- t
+            }
+          })
+        }
+        if (!is.null(v) && !identical(v, k$var)) {
+          isolate({
+            idx <- which(sapply(rv_kpis$liste, function(x) x$id == k$id))
+            if (length(idx)) {
+              rv_kpis$liste[[idx]]$var <- v
+            }
+          })
+        }
+      }
+    })
+
+    # Rendu des tuiles éditables
+    output$kpis_ui <- shiny::renderUI({
+      l <- rv_kpis$liste
+      if (length(l) == 0) {
+        return(shiny::p("Aucun KPI — cliquez « Ajouter un KPI ».",
+                        style = "color:#607983;"))
+      }
+      cn <- tryCatch(cols_numeric(), error = function(e) character(0))
+      cc <- tryCatch(cols_categorical(), error = function(e) character(0))
+
+      tuiles <- lapply(l, function(k) {
+        shiny::column(3,
+          shiny::div(class = "pbi-kpi pbi-edit",
+            shiny::actionButton(ns(paste0("kpi_del_", k$id)), "",
+              icon = shiny::icon("xmark"),
+              class = "pbi-kpi-del btn-sm"),
+            shinyWidgets::pickerInput(
+              ns(paste0("kpi_type_", k$id)), NULL,
+              choices = OPERATIONS_KPI, selected = k$type),
+            shinyWidgets::pickerInput(
+              ns(paste0("kpi_var_", k$id)), NULL,
+              choices = c(cn, cc), selected = k$var,
+              options = list(`live-search` = TRUE)),
+            shiny::uiOutput(ns(paste0("kpi_val_", k$id)))
+          ))
+      })
+      shiny::fluidRow(tuiles)
+    })
+
+    # Valeurs calculées par KPI (df_filtered)
+    calculer_kpi <- function(d, type, var) {
+      tryCatch({
+        if (type == "Compter Lignes") return(nrow(d))
+        shiny::req(!is.null(var), var %in% names(d))
+        switch(type,
+          "Compter Uniques" = length(unique(stats::na.omit(d[[var]]))),
+          "Somme"           = if (is.numeric(d[[var]])) sum(d[[var]], na.rm = TRUE) else NA_real_,
+          "Moyenne"         = if (is.numeric(d[[var]])) mean(d[[var]], na.rm = TRUE) else NA_real_,
+          "Médiane"         = if (is.numeric(d[[var]])) stats::median(d[[var]], na.rm = TRUE) else NA_real_,
+          "Min"             = if (is.numeric(d[[var]])) min(d[[var]], na.rm = TRUE) else NA_real_,
+          "Max"             = if (is.numeric(d[[var]])) max(d[[var]], na.rm = TRUE) else NA_real_,
+          "Écart-type"      = if (is.numeric(d[[var]])) stats::sd(d[[var]], na.rm = TRUE) else NA_real_,
+          NA_real_)
+      }, error = function(e) NA_real_)
+    }
+
+    shiny::observe({
+      l <- rv_kpis$liste
+      shiny::req(length(l) > 0)
+      for (k in l) {
+        local({
+          kk <- k
+          output[[paste0("kpi_val_", kk$id)]] <- shiny::renderUI({
+            d <- df_filtered()
+            shiny::req(nrow(d) > 0)
+            val <- calculer_kpi(d, kk$type, kk$var)
+            display <- if (is.na(val)) "N/A" else scales::comma(round(val, 2))
+            shiny::div(
+              class = "pbi-kpi-value-sm",
+              display,
+              shiny::div(class = "pbi-kpi-label",
+                paste(kk$type, if (!is.null(kk$var) && nzchar(kk$var %||% "")) paste0("— ", kk$var) else ""))
+            )
+          })
+        })
+      }
+    })
+
+    # ── GRAPHIQUE RECOMMANDÉ : Top 10 districts ────────────────────────────
+    output$top_districts <- plotly::renderPlotly({
+      d <- df_filtered()
+      shiny::req(nrow(d) > 0)
+      shiny::req(all(c("district_nom", "cas_confirmes") %in% names(d)))
+      g <- d |>
+        dplyr::group_by(district_nom) |>
+        dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE),
+                         .groups = "drop") |>
+        dplyr::arrange(dplyr::desc(cas)) |>
+        head(10)
+      shiny::req(nrow(g) > 0)
+      plotly::plot_ly(
+        data = g, x = ~cas, y = ~reorder(district_nom, cas),
+        type = "bar", orientation = "h",
+        marker = list(color = "#0b9d8e"),
+        hovertemplate = "<b>%{y}</b><br>%{x:,.0f} cas<extra></extra>"
+      ) |>
+        plotly::layout(
+          xaxis = list(title = "Cas confirmés"),
+          yaxis = list(title = ""),
+          margin = list(l = 10, r = 10, t = 10, b = 40)
+        )
+    })
 
     # ── EXPLORATEUR 1 (Barplot / Boxplot) ─────────────────────────────────
     output$chart1_x_ui <- shiny::renderUI({

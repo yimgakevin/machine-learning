@@ -292,6 +292,9 @@ mod_import_ui <- function(id) {
           shiny::tabPanel("Aperçu",
             DT::DTOutput(ns("preview_table"))
           ),
+          shiny::tabPanel("Compatibilité",
+            shiny::uiOutput(ns("compat_ui"))
+          ),
           shiny::tabPanel("Reconnaissance",
             shiny::uiOutput(ns("recon_ui"))
           ),
@@ -629,6 +632,13 @@ mod_import_server <- function(id, con, on_import = NULL) {
         # Nettoyage noms de colonnes
         names(df) <- normaliser_noms_colonnes_simple(names(df))
 
+        # Harmonisation via le dictionnaire de synonymes FR/EN/DHIS2 +
+        # normalisation des valeurs catégorielles (sexe, TDR, oui/non...)
+        df <- tryCatch(as.data.frame(harmoniser_noms_colonnes(df)),
+                       error = function(e) df)
+        df <- tryCatch(as.data.frame(normaliser_valeurs_categorielles(df)),
+                       error = function(e) df)
+
         source_label(input$file_upload$name)
         charger_donnees(df)
         setProgress(1)
@@ -849,6 +859,13 @@ mod_import_server <- function(id, con, on_import = NULL) {
       shiny::req(data_mapped())
       DT::datatable(head(data_mapped(), 50),
                     options = list(pageLength = 5, scrollX = TRUE))
+    })
+
+    output$compat_ui <- shiny::renderUI({
+      df <- shiny::req(data_raw())
+      ev <- tryCatch(evaluer_compatibilite(df),
+                     error = function(e) NULL)
+      ui_rapport_compatibilite(ev)
     })
 
     output$recon_ui <- shiny::renderUI({

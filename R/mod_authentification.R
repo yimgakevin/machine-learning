@@ -144,6 +144,11 @@ mod_authentification_ui <- function(id) {
             ),
             shiny::div(
               class = "login-fields",
+              shiny::selectInput(
+                ns("lang"), i18n_tr("commun.langue", "fr"),
+                choices = i18n_choix_langues(),
+                selected = "fr", width = "100%"
+              ),
               shiny::textInput(ns("username"), "Identifiant", placeholder = "Saisissez votre identifiant"),
               shiny::passwordInput(ns("password"), "Mot de passe", placeholder = "Saisissez votre mot de passe")
             ),
@@ -175,6 +180,82 @@ mod_authentification_ui <- function(id) {
         )
       )
     ),
+
+    # ── PAGE D'INSCRIPTION (landing de rang mondial) ─────────────────────────
+    shiny::div(
+      id = ns("register_page"),
+      class = "login-page reg-page",
+      style = "display: none;",
+      shiny::div(class = "login-orb login-orb-one"),
+      shiny::div(class = "login-orb login-orb-two"),
+      shiny::div(
+        class = "login-shell reg-shell",
+        # ── Colonne gauche : pitch produit ──
+        shiny::tags$section(
+          class = "login-hero",
+          shiny::div(class = "login-brand-mark", shiny::icon("shield-heart")),
+          shiny::p(class = "login-eyebrow", "DSAMID / SANTE PUBLIQUE"),
+          shiny::h1("Rejoignez la plateforme de veille paludisme."),
+          shiny::p(class = "login-hero-copy",
+            "Créez votre accès en moins d'une minute : surveillance en temps réel, ",
+            "analyses expertes et aide à la décision, dans un espace sécurisé."),
+          shiny::div(class = "login-feature-list",
+            shiny::div(shiny::icon("gauge"), shiny::span("Tableaux de bord temps réel et KPIs personnalisables")),
+            shiny::div(shiny::icon("chart-line"), shiny::span("Prévisions INLA, XGBoost et séries temporelles")),
+            shiny::div(shiny::icon("map"), shiny::span("Cartographie GADM et hotspots spatiaux")),
+            shiny::div(shiny::icon("lock"), shiny::span("Données chiffrées, accès journalisé, conformité"))
+          ),
+          shiny::div(class = "reg-badges",
+            shiny::span(class = "reg-badge", shiny::icon("hospital"), "OMS-aligned"),
+            shiny::span(class = "reg-badge", shiny::icon("shield-halved"), "Chiffrement"),
+            shiny::span(class = "reg-badge", shiny::icon("bolt"), "Prêt en 1 min")
+          ),
+          shiny::p(class = "login-hero-footer", "Malaria AI Decision System")
+        ),
+        # ── Colonne droite : formulaire ──
+        shiny::tags$section(
+          class = "login-panel-wrap",
+          shiny::div(
+            class = "login-panel",
+            shiny::div(class = "login-panel-heading",
+              shiny::p(class = "login-kicker", "CREATION DE COMPTE"),
+              shiny::h2("Créer votre accès"),
+              shiny::p("Rôle attribué : observateur (lecture). Un administrateur peut élever vos droits.")
+            ),
+            shiny::div(class = "reg-form",
+              shiny::textInput(ns("reg_nom"), "Nom complet",
+                               placeholder = "Ex. Dr Amina Nkosi"),
+              shiny::textInput(ns("reg_org"), "Organisation (optionnel)",
+                               placeholder = "Ex. PNLP / OMS / Université"),
+              shiny::textInput(ns("reg_email"), "E-mail professionnel",
+                               placeholder = "prenom.nom@institution.org"),
+              # Honeypot anti-bot : champ invisible que les robots remplissent
+              shiny::textInput(ns("reg_hp"), NULL),
+              shiny::textInput(ns("reg_identifiant"), "Identifiant",
+                               placeholder = "3 caractères min. — lettres, chiffres, . - _"),
+              shiny::passwordInput(ns("reg_mdp"), "Mot de passe",
+                                   placeholder = "8 caractères min. — lettres et chiffres"),
+              shiny::passwordInput(ns("reg_mdp2"), "Confirmer le mot de passe",
+                                   placeholder = "Ressaisissez le mot de passe"),
+              shiny::div(class = "reg-consent",
+                shiny::checkboxInput(ns("reg_cgu"),
+                  "J'accepte que mes accès soient journalisés (audit de sécurité).",
+                  value = TRUE)
+              ),
+              shiny::actionButton(ns("btn_register"),
+                shiny::tagList("Créer mon compte", shiny::icon("user-plus")),
+                class = "login-submit"),
+              shiny::p(class = "login-access-request",
+                "Déjà inscrit ? ",
+                shiny::actionLink(ns("btn_back_login"), "Se connecter"))
+            ),
+            shiny::p(class = "login-security-note", shiny::icon("lock"), " Connexion chiffree et acces journalise")
+          )
+        )
+      )
+    ),
+
+
     shiny::uiOutput(ns("main_app_ui"))
   )
 }
@@ -213,6 +294,111 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       actif = TRUE,
       stringsAsFactors = FALSE
     )
+
+    # ── Mémorisation : jeton « Se souvenir de moi » ────────────────────────
+    remember_token <- shiny::reactiveVal(NULL)
+    auto_logue <- shiny::reactiveVal(FALSE)
+
+    # Le navigateur renvoie le cookie au démarrage de session
+    shiny::observeEvent(input$remember_token, {
+      tok <- input$remember_token
+      if (isTRUE(auto_logue()) || !is.null(rv_global$user) || is.null(tok)) return()
+      u <- tryCatch(valider_token_souvenir(con, tok), error = function(e) NULL)
+      if (is.null(u) || nrow(u) == 0) return()
+      auto_logue(TRUE)
+      remember_token(tok)
+      rv_global$user <- list(
+        username     = u$username,
+        role         = u$role,
+        nom_complet  = u$nom_complet,
+        region       = u$region,
+        permissions  = permissions[[u$role]],
+        connexion_time = Sys.time()
+      )
+      rv_global$lang <- input$lang %||% "fr"
+      logger::log_info("Reconnexion automatique: {u$username} (jeton valide)")
+      journaliser_securite(con, u$username, "reconnexion_automatique", "jeton souvenir")
+      shinyjs::hide("login_page")
+    }, ignoreInit = TRUE)
+
+    # ── Bascule Connexion ↔ Inscription ────────────────────────────────────
+    shiny::observeEvent(input$link_register, {
+      shinyjs::hide("login_page")
+      shinyjs::show("register_page")
+    })
+    shiny::observeEvent(input$btn_back_login, {
+      shinyjs::hide("register_page")
+      shinyjs::show("login_page")
+    })
+
+    # ── Création de compte (page d'inscription) ───────────────────────────
+    # Honeypot + limite : max 3 inscriptions par session (anti-abus)
+    nb_inscriptions <- shiny::reactiveVal(0L)
+
+    shiny::observeEvent(input$btn_register, {
+      # Anti-bot : le champ caché ne doit jamais être rempli
+      if (nzchar(input$reg_hp %||% "")) {
+        # Réponse neutre : ne rien créer, ne rien révéler
+        shinyWidgets::sendSweetAlert(session, "Inscription enregistrée",
+          "Vous recevrez un e-mail de confirmation.", type = "success")
+        return()
+      }
+      if (nb_inscriptions() >= 3) {
+        shinyWidgets::sendSweetAlert(session, "Limite atteinte",
+          "Trop d'inscriptions depuis cette session. Rechargez la page.",
+          type = "warning")
+        return()
+      }
+      nom  <- trimws(input$reg_nom %||% "")
+      org  <- trimws(input$reg_org %||% "")
+      mail <- trimws(input$reg_email %||% "")
+      ident<- trimws(input$reg_identifiant %||% "")
+      m1   <- input$reg_mdp %||% ""
+      m2   <- input$reg_mdp2 %||% ""
+
+      if (nchar(nom) < 3) {
+        shinyWidgets::sendSweetAlert(session, "Nom requis",
+          "Indiquez votre nom complet (3 caractères minimum).", type = "warning")
+        return()
+      }
+      if (is.null(mail) || !grepl("^[^@[:space:]]+@[^@[:space:]]+[.][a-zA-Z]{2,}$", mail)) {
+        shinyWidgets::sendSweetAlert(session, "E-mail invalide",
+          "Vérifiez votre adresse e-mail professionnelle.", type = "warning")
+        return()
+      }
+      if (is.null(input$reg_mdp) || nchar(m1) < 8) {
+        shinyWidgets::sendSweetAlert(session, "Mot de passe trop faible",
+          "8 caractères minimum, avec au moins une lettre et un chiffre.",
+          type = "warning")
+        return()
+      }
+      if (!identical(m1, m2)) {
+        shinyWidgets::sendSweetAlert(session, "Confirmation",
+          "Les deux mots de passe ne correspondent pas.", type = "warning")
+        return()
+      }
+      if (!isTRUE(input$reg_cgu)) {
+        shinyWidgets::sendSweetAlert(session, "Journalisation",
+          "Vous devez accepter la journalisation des accès.", type = "warning")
+        return()
+      }
+
+      res <- creer_utilisateur(con, ident, mail, m1, nom, org)
+      if (isTRUE(res$ok)) {
+        nb_inscriptions(nb_inscriptions() + 1L)
+        journaliser_securite(con, ident, "inscription", paste("email:", mail))
+        shinyWidgets::sendSweetAlert(session, "Compte créé 🎉",
+          paste("Bienvenue", nom, "! Votre identifiant «", ident,
+                "» est actif en lecture seule. Connectez-vous maintenant."),
+          type = "success", html = TRUE)
+        shiny::updateTextInput(session, "username", value = ident)
+        shinyjs::hide("register_page")
+        shinyjs::show("login_page")
+      } else {
+        shinyWidgets::sendSweetAlert(session, "Inscription refusée",
+          res$message, type = "error")
+      }
+    })
 
     # Permissions universelles : tous les rôles ont accès à tous les modules
     tous_les_modules <- c(
@@ -260,13 +446,13 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         return()
       }
 
-      hashed_pwd <- digest::digest(input$password, algo = "sha256")
-      user_match <- users_db |>
-        dplyr::filter(
-          username == input$username,
-          password == hashed_pwd,
-          actif == TRUE
-        )
+      # Hachage salé vérifié en base (source unique : table utilisateurs)
+      user_match <- tryCatch(
+        verifier_utilisateur_db(con, input$username, input$password),
+        error = function(e) {
+          data.frame(username = character(0), role = character(0),
+                     nom_complet = character(0), region = character(0))
+        })
 
       if (nrow(user_match) == 1) {
         login_attempts(0)
@@ -283,36 +469,99 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         logger::log_info(
           "Connexion réussie: {user_match$username} ({user_match$role})"
         )
-        shinyjs::hide(ns("login_page"))
+        # Langue choisie sur l'écran de connexion (i18n)
+        rv_global$lang <- input$lang %||% "fr"
+
+        # shinyjs namespacera automatiquement l'id dans un module server :
+        # passer ns("login_page") produirait "auth-auth-login_page".
+        shinyjs::hide("login_page")
+
+        # Traduire la sidebar côté client une fois qu'elle est rendue
+        # (plusieurs tentatives : le rendu du main_app_ui est asynchrone)
+        lapply(c(1200, 3000, 6000), function(ms) {
+          shinyjs::delay(ms, {
+            session$sendCustomMessage(
+              "malaria-i18n",
+              list(lang = rv_global$lang %||% "fr", dict = i18n_json())
+            )
+          })
+        })
+
+        # ── Mémorisation (« Se souvenir de moi ») ──
+        if (isTRUE(input$remember_me)) {
+          tok <- creer_token_souvenir(con, user_match$username, jours = 30L)
+          if (!is.null(tok)) {
+            remember_token(tok)
+            shinyjs::runjs(sprintf(
+              "document.cookie = 'mala_remember=%s; path=/; max-age=2592000; SameSite=Lax';",
+              tok))
+          }
+        }
+
+        # ── Audit de sécurité ──
+        journaliser_securite(con, user_match$username,
+                             "connexion_reussie", "connexion par formulaire")
+
+        # Quand le client signale que l'UI est liée (input$ui_rendered,
+        # envoyé par le JS après le rendu du main_app_ui), invalider les
+        # données pour que tous les pickers reçoivent leurs choix.
+        shiny::observeEvent(input$ui_rendered, {
+          trigger_refresh(trigger_refresh() + 1L)
+        }, ignoreInit = TRUE)
+
+        # Les serveurs de modules démarrent avec l'application, mais leur UI
+        # n'est rendue qu'ici, après connexion. Les update*Input envoyés au
+        # démarrage (choix des pickers alimentés par la base) sont perdus si
+        # les inputs n'existent pas encore. On invalide les données pour que
+        # tous les modules renvoient leurs mises à jour ; un second bump
+        # retardé sert de filet si le rendu HTML n'était pas terminé.
+        trigger_refresh(trigger_refresh() + 1L)
+        shinyjs::delay(1500, {
+          trigger_refresh(trigger_refresh() + 1L)
+        })
       } else {
         attempts <- login_attempts() + 1
         login_attempts(attempts)
+        lang <- input$lang %||% "fr"
         if (attempts >= 5) {
           locked_until(Sys.time() + 15 * 60)
           shinyWidgets::sendSweetAlert(
             session,
-            title = "Trop de tentatives",
-            text  = paste("Compte verrouillé (15 min)"),
+            title = i18n_tr("login.trop", lang),
+            text  = paste(i18n_tr("login.verrouille", lang)),
             type = "error"
           )
         } else {
           shinyWidgets::sendSweetAlert(
             session,
-            title = "Échec de connexion",
-            text  = paste("Identifiant incorrect. Tentative", attempts, "/ 5"),
+            title = i18n_tr("login.echec", lang),
+            text  = paste(
+              i18n_tr("login.identifiant_ko", lang),
+              attempts, "/ 5"
+            ),
             type  = "error"
           )
         }
         logger::log_warn(
           "Échec connexion: {input$username} (tentative {attempts})"
         )
+        journaliser_securite(con, input$username %||% "(vide)",
+                             "connexion_echouee",
+                             paste("tentative", attempts, "/ 5"))
       }
     })
 
     # ── Déconnexion ──────────────────────────────────────────────────────────
     shiny::observeEvent(input$btn_logout, {
+      if (!is.null(remember_token())) {
+        revoquer_token_souvenir(con, remember_token())
+        remember_token(NULL)
+        shinyjs::runjs("document.cookie = 'mala_remember=; path=/; max-age=0; SameSite=Lax';")
+      }
+      journaliser_securite(con, rv_global$user$username %||% "?", "deconnexion")
       rv_global$user <- NULL
-      shinyjs::show(ns("login_page"))
+      auto_logue(FALSE)
+      shinyjs::show("login_page")
       logger::log_info("Déconnexion utilisateur")
     })
 
@@ -447,6 +696,12 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
               ),
               if ("hotspots" %in% mods) bs4Dash::menuSubItem(
                 "Hotspots", tabName = "hotspots"
+              ),
+              if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
+                "Modélisation spatiale (INLA)", tabName = "carto_inla"
+              ),
+              if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
+                "Decisionnel", tabName = "map_decisionnel"
               )
             ),
 
@@ -586,7 +841,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
           shiny::div(
             class = "alert alert-info alert-dismissible fade show",
             shiny::icon("info-circle"), " ",
-            shiny::strong("Connecté :"), user$nom_complet,
+            shiny::strong(
+              i18n_tr("commun.connecte", shiny::isolate(rv_global$lang %||% "fr"))
+            ),
+            user$nom_complet,
             " (", shiny::span(class = "badge badge-primary", user$role), ")",
             shiny::tags$button(
               type = "button", class = "close",
@@ -638,6 +896,13 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
             ),
             bs4Dash::tabItem(
               tabName = "hotspots", mod_hotspots_ui(ns("hotspots"))
+            ),
+            bs4Dash::tabItem(
+              tabName = "carto_inla", mod_carto_inla_ui(ns("carto_inla"))
+            ),
+            bs4Dash::tabItem(
+              tabName = "map_decisionnel",
+              mod_map_decisionnel_ui(ns("map_decisionnel"))
             ),
 
             # ── IA & Prédictions ───────────────────────────────────────────
@@ -772,7 +1037,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       trigger_refresh()
       if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
       tryCatch(
-        requeter_cas_individuels(con, date_debut_r(), date_fin_r()),
+        # Limite interactive : au-delà, la sérialisation vers le navigateur
+        # et les recalculs rendent l'application inutilisable. Les analyses
+        # portent sur les observations les plus récentes.
+        requeter_cas_individuels(con, date_debut_r(), date_fin_r(), limite = 30000L),
         error = function(e) {
           logger::log_warn(e$message)
           tibble::tibble()
@@ -799,12 +1067,25 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       d <- df_individuel()
       if (nrow(d) == 0) d <- df()
       if (nrow(d) == 0) return(list(nrow = 0, ncol = 0, names = character(0)))
-      list(
-        nrow = nrow(d),
-        ncol = ncol(d),
-        names = names(d),
-        types = sapply(d, function(x) class(x)[1])
-      )
+      # Structure complète du profileur : le composant de sélection de
+      # variables (ML Dynamique) attend noms_variables, variables_numeriques,
+      # variables_categorielles, variables_binaires... — construits ici à
+      # partir du profil par variable.
+      prof <- tryCatch(profiler_dataset(d), error = function(e) NULL)
+      if (is.null(prof) || is.null(prof$variables)) {
+        return(list(nrow = nrow(d), ncol = ncol(d), names = names(d),
+                    types = sapply(d, function(x) class(x)[1])))
+      }
+      vars <- names(prof$variables)
+      type_de <- vapply(prof$variables, function(v)
+        v$type[1] %||% "inconnu", character(1))
+      prof$noms_variables <- vars
+      prof$variables_numeriques <- vars[type_de == "numerique"]
+      prof$variables_categorielles <- vars[type_de == "categoriel"]
+      prof$variables_binaires <- vars[type_de == "binaire"]
+      prof$variables_date <- vars[type_de == "date"]
+      prof$variables_identifiant <- vars[type_de == "identifiant"]
+      prof
     })
 
     # ── Appels des modules serveur ───────────────────────────────────────────
@@ -846,6 +1127,8 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     mod_carte_interactive_server("carte_interactive", df = df, con = con)
     mod_carte_statique_server("carte_statique", df = df, con = con)
     mod_hotspots_server("hotspots", df = df, con = con)
+    mod_carto_inla_server("carto_inla", df = df, con = con, rv_global = rv_global)
+    mod_map_decisionnel_server("map_decisionnel", df = df, rv_global = rv_global)
 
     # IA & Prédictions
     mod_agent_ia_server("agent_ia", r_data = df)
@@ -911,7 +1194,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     mod_rapports_server(
       "rapports", df = df, alertes = alertes,
       date_debut = date_debut_r, date_fin = date_fin_r
-    )
+    , rv_global = rv_global)
 
     # Accessibilité
     mod_accessibilite_server("accessibilite")

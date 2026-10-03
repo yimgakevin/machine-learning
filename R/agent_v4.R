@@ -14,13 +14,13 @@
 GeminiClientV4 <- R6::R6Class("GeminiClientV4",
   public = list(
     api_key       = NULL,
-    model         = "gemini-1.5-pro",
+    model         = "gemini-2.5-flash",
     cache         = list(),
     request_count = 0,
     last_reset    = NULL,
 
     initialize = function(api_key,
-                          model = "gemini-1.5-pro") {
+                          model = "gemini-2.5-flash") {
       self$api_key    <- api_key
       self$model      <- model
       self$last_reset <- Sys.time()
@@ -263,26 +263,41 @@ StatisticsEngineV4 <- R6::R6Class("StatisticsEngineV4",
     epidemio_context = function(df) {
       if (is.null(df) || nrow(df) == 0) return("Aucune donnée disponible.")
 
-      num_cols <- names(df)[sapply(df, is.numeric)]
-      summary_list <- lapply(num_cols, function(col) {
-        vals <- df[[col]]
-        sprintf(
-          "%s: moy=%.2f, med=%.2f, min=%.2f, max=%.2f, NA=%d",
-          col,
-          mean(vals, na.rm = TRUE), median(vals, na.rm = TRUE),
-          min(vals, na.rm = TRUE),  max(vals, na.rm = TRUE),
-          sum(is.na(vals))
-        )
-      })
+      parties <- character(0)
+      parties <- c(parties, sprintf(
+        "Dataset: %d observations, %d variables.",
+        nrow(df), ncol(df)))
 
-      paste(
-        sprintf(
-          "Données épidémiologiques: %d observations, %d variables.",
-          nrow(df), ncol(df)
-        ),
-        paste(summary_list, collapse = "\n"),
-        sep = "\n"
-      )
+      # Plage temporelle
+      if ("date" %in% names(df)) {
+        dt <- suppressWarnings(as.Date(df$date))
+        dt <- dt[!is.na(dt)]
+        if (length(dt)) parties <- c(parties, sprintf(
+          "Période couverte: %s → %s", min(dt), max(dt)))
+      }
+
+      # Numériques
+      num_cols <- names(df)[sapply(df, is.numeric)]
+      for (col in head(num_cols, 20)) {
+        vals <- df[[col]][!is.na(df[[col]])]
+        if (!length(vals)) next
+        parties <- c(parties, sprintf(
+          "%s (numérique): moy=%.2f, méd=%.2f, min=%.2f, max=%.2f, manquants=%.0f",
+          col, mean(vals), stats::median(vals),
+          min(vals), max(vals), sum(is.na(df[[col]]))))
+      }
+
+      # Catégorielles : modalités + effectifs
+      cat_cols <- setdiff(names(df)[sapply(df, function(x)
+        is.character(x) || is.factor(x))], c("id", "subject_id"))
+      for (col in head(cat_cols, 10)) {
+        t <- sort(table(df[[col]]), decreasing = TRUE)
+        top <- paste(sprintf("%s (%d)", names(t), t), collapse = ", ")
+        parties <- c(parties, sprintf("%s (catégorielle): %s",
+                                      col, substr(top, 1, 200)))
+      }
+
+      paste(parties, collapse = "\n")
     }
   ),
 
@@ -364,25 +379,72 @@ SuperAgentV4 <- R6::R6Class("SuperAgentV4",
         "Aucune donnée fournie."
       }
 
-      prompt <- sprintf("
-Tu es un Expert Data Scientist R en épidémiologie.
-Ta tâche est de répondre à la requête de l'utilisateur.
+      # Mémoire conversationnelle : derniers échanges (contexte continu)
+      historique <- tryCatch({
+        h <- self$memory$get_history(limit = 4)
+        if (is.null(h) || nrow(h) == 0) return("")
+        vapply(seq_len(nrow(h)), function(i) {
+          detail <- ""
+          if (i <= 2) {
+            byid <- tryCatch(self$memory$get_by_id(h$id[i]),
+                             error = function(e) NULL)
+            if (!is.null(byid) && nrow(byid) == 1 &&
+                "final_text" %in% names(byid)) {
+              detail <- paste0("
+  Assistant (extrait): ",
+                               substr(byid$final_text[1], 1, 220))
+            }
+          }
+          sprintf("Utilisateur: %s%s",
+                  substr(h$query[i], 1, 150), detail)
+        }, character(1)) |>
+          paste(collapse = "
+---
+")
+      }, error = function(e) "")
 
-Si la requête nécessite de manipuler des données ou de tracer un graphique,
-tu DOIS générer du code R exécutable.
-- Le jeu de données de l'utilisateur est DEJA chargé dans l'environnement
-  sous la variable : `d_app`
-- Utilise la syntaxe markdown classique pour le code : ```r ... ```
-- Utilise dplyr, ggplot2, et les packages standards si nécessaire.
-- Ton code doit pouvoir s'évaluer directement.
-- Ne charge pas le fichier CSV, analyse directement `d_app`.
+      prompt <- sprintf(
+"Tu es un EXPERT DE RANG MONDIAL en épidémiologie du paludisme et Data Scientist R,
+membre de l'équipe DSAMID (Malaria AI Decision System).
 
-Voici un aperçu de la structure de `d_app` :
+## TES CONNAISSANCES DU DOMAINE
+- Indicateurs OMS/GTS : incidence pour 1 000 hab., TPR (taux de positivité des tests,
+  seuils OMS : < 5%% faible, 5-20%% modéré, > 35%% épidémique), létalité (CFR : < 1%% acceptable,
+  > 5%% critique), couvertures MII/IRS/TPI (cible GTS : > 80 %%), Rt (épidémie si > 1).
+- Interventions : MII/moustiquaires, IRS (pulvérisation intradomiciliaire), TPI (traitement
+  préventif intermittent), ACT (artéméthine-luméfantrine), chimioprévention saisonnière (CPS).
+- Espèces Plasmodium : falciparum (90+ %% en Afrique, forme grave), vivax, ovale, malariae, knowlesi.
+- Bulletins : la surveillance s'appuie sur CUSUM, Farrington, Rt de Cori, cartographie BYM/SPDE.
+
+## L'APPLICATION (Malaria AI Decision System)
+Modules disponibles : Import (CSV/Excel/KoBo/ODK/DHIS2/REDCap), Dashboard (KPIs),
+Console R, Tendances, Statistiques, Régression, Tests statistiques, Cartes interactive/statique,
+Hotspots (DBSCAN/K-means/LISA), Modélisation INLA (SIR/BYM/CAR/SPDE), Assistant IA (toi),
+Prédictions (ARIMA/ETS/XGBoost), ML Dynamique, Risque, Anomalies, Survie (KM/Cox), Climat,
+Simulation, Épidémiologie (Rt/CUSUM/Farrington), TES (essais thérapeutiques), Cas-Témoins,
+Longitudinales, Transversales, Alertes, Notifications, Qualité, Audit, DHIS2, Rapports.
+
+## RÈGLES DE CODE R
+- Le dataset est DÉJÀ chargé sous la variable `d_app` — ne charge JAMAIS de fichier.
+- Ta réponse DOIT contenir un bloc de code R entre ```r et ``` — il est exécuté
+  automatiquement et sa sortie est montrée à l'utilisateur.
+- Stocke le résultat final dans `resultat` : c'est ce qui est affiché.
+- Pour les graphiques : ggplot2 (theme_minimal), assigne à `resultat_graphique`.
+- Packages disponibles : dplyr, ggplot2, tidyr, lubridate, scales, stats, utils.
+- Ne JAMAIS utiliser install.packages, setwd, file.remove, system, rm(list=ls()).
+- Gère les NA proprement (na.rm = TRUE).
+- Réponds en français, avec une interprétation épidémiologique concise après le code
+  (seuils OMS, zones à surveiller, recommandations factuelles).
+
+## DONNÉES DISPONIBLES
 %s
 
-Requête de l'utilisateur :
+## CONVERSATION RÉCENTE (contexte)
 %s
-", data_ctx, query)
+
+## REQUÊTE DE L'UTILISATEUR
+%s
+", data_ctx, historique, query)
 
       res <- tryCatch(
         # Température basse pour le code

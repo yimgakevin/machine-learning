@@ -200,6 +200,36 @@ initialize_schema <- function(con) {
     )
   ")
   
+  # Table des comptes créés via la page d'inscription
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS utilisateurs (
+      identifiant VARCHAR PRIMARY KEY,
+      email VARCHAR,
+      mot_de_passe_hash VARCHAR NOT NULL,
+      salt VARCHAR NOT NULL,
+      nom_complet VARCHAR,
+      organisation VARCHAR,
+      region VARCHAR DEFAULT 'Toutes',
+      role VARCHAR DEFAULT 'viewer',
+      statut VARCHAR DEFAULT 'actif',
+      date_inscription TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  ")
+
+  # Migration : colonne salt (hachage salé) sur les bases créées avant
+  tryCatch(DBI::dbExecute(con, "ALTER TABLE utilisateurs ADD COLUMN salt VARCHAR"),
+           error = function(e) NULL)
+
+  # Jetons « Se souvenir de moi » (hash stocké, cookie côté client)
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS sessions_tokens (
+      token_hash VARCHAR PRIMARY KEY,
+      identifiant VARCHAR NOT NULL,
+      cree_le TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      expire_le TIMESTAMP NOT NULL
+    )
+  ")
+
   # Séquence pour les IDs auto-incrémentés de l'audit
   DBI::dbExecute(con, "CREATE SEQUENCE IF NOT EXISTS audit_log_id_seq START 1")
 
@@ -601,7 +631,8 @@ requeter_cas_individuels <- function(
     con,
     date_debut = as.Date("2000-01-01"),
     date_fin   = Sys.Date(),
-    districts  = NULL
+    districts  = NULL,
+    limite     = NULL
 ) {
   if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
 
@@ -616,6 +647,12 @@ requeter_cas_individuels <- function(
     placeholders <- paste(rep("?", length(districts)), collapse = ", ")
     query <- paste(query, sprintf("AND district_id IN (%s)", placeholders))
     params <- c(params, as.list(districts))
+  }
+
+  # Limite optionnelle : garde-fou pour l'interactif sur de très gros volumes.
+  # On renvoie les observations les plus récentes (ORDER BY date DESC).
+  if (!is.null(limite) && limite > 0) {
+    query <- paste0(query, " ORDER BY date DESC LIMIT ", as.integer(limite))
   }
 
   result <- DBI::dbGetQuery(con, query, params = params)
@@ -1206,5 +1243,202 @@ precharger_donnees_csv <- function(con) {
     logger::log_warn("Préchargement : aucun agrégat inséré (vérifier la structure du CSV)")
   }
 
+  invisible(NULL)
+}
+
+
+# =============================================================================
+# GESTION DES COMPTES (page d'inscription)
+# =============================================================================
+
+#' Hache un mot de passe avec un sel par utilisateur (sha256 salé)
+#'
+#' @export
+hasher_mdp <- function(salt, mot_de_passe) {
+  digest::digest(paste0("malaria$", salt, "$", mot_de_passe), algo = "sha256")
+}
+
+#' Crée un compte utilisateur via la page d'inscription
+#'
+#' @return list(ok = TRUE/FALSE, message)
+#' @export
+creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
+                              nom_complet, organisation = "",
+                              reglementaire_ok = TRUE) {
+  if (is.null(con) || !DBI::dbIsValid(con)) {
+    return(list(ok = FALSE, message = "Base de données indisponible."))
+  }
+  identifiant <- trimws(identifiant)
+  if (nchar(identifiant) < 3) {
+    return(list(ok = FALSE, message = "L'identifiant doit contenir au moins 3 caractères."))
+  }
+  if (!grepl("^[A-Za-z0-9_.-]+$", identifiant)) {
+    return(list(ok = FALSE, message = "L'identifiant ne peut contenir que lettres, chiffres, point, tiret et underscore."))
+  }
+  if (!grepl("^[^@[:space:]]+@[^@[:space:]]+[.][a-zA-Z]{2,}$", email)) {
+    return(list(ok = FALSE, message = "Adresse e-mail invalide."))
+  }
+  # Politique de mot de passe renforcée : 8+ caractères, lettres ET chiffres
+  if (nchar(mot_de_passe) < 8 ||
+      !grepl("[A-Za-z]", mot_de_passe) || !grepl("[0-9]", mot_de_passe)) {
+    return(list(ok = FALSE, message = paste(
+      "Mot de passe trop faible : 8 caractères minimum,",
+      "avec au moins une lettre et un chiffre.")))
+  }
+  if (!isTRUE(reglementaire_ok)) {
+    return(list(ok = FALSE, message = "Vous devez accepter la journalisation des accès."))
+  }
+
+  reserves <- c("admin", "analyste", "viewer", "supervisor")
+  if (tolower(identifiant) %in% tolower(reserves)) {
+    return(list(ok = FALSE, message = "Cet identifiant est réservé."))
+  }
+  existe <- tryCatch(
+    DBI::dbGetQuery(con, "SELECT COUNT(*) n FROM utilisateurs WHERE lower(identifiant) = lower(?)",
+                    params = list(identifiant))$n,
+    error = function(e) 0L)
+  if (existe > 0) {
+    return(list(ok = FALSE, message = "Cet identifiant est déjà utilisé."))
+  }
+
+  salt <- paste0(sample(c(letters, LETTERS, 0:9), 24, replace = TRUE), collapse = "")
+  hash <- hasher_mdp(salt, mot_de_passe)
+  tryCatch({
+    DBI::dbExecute(con,
+      "INSERT INTO utilisateurs (identifiant, email, mot_de_passe_hash, salt, nom_complet, organisation, region, role, statut)
+       VALUES (?, ?, ?, ?, ?, ?, 'Toutes', 'viewer', 'actif')",
+      params = list(identifiant, email, hash, salt, nom_complet, organisation))
+    list(ok = TRUE, message = "Compte créé avec succès.")
+  }, error = function(e) list(ok = FALSE, message = paste("Erreur :", conditionMessage(e))))
+}
+
+#' Vérifie un identifiant + mot de passe (hachage salé en base)
+#'
+#' @return data.frame utilisateur (username, role, nom_complet, region) ou vide
+#' @export
+verifier_utilisateur_db <- function(con, identifiant, mot_de_passe) {
+  vide <- data.frame(username = character(0), role = character(0),
+                     nom_complet = character(0), region = character(0))
+  if (is.null(con) || !DBI::dbIsValid(con)) return(vide)
+  u <- tryCatch(
+    DBI::dbGetQuery(con,
+      "SELECT identifiant, mot_de_passe_hash, salt, role, nom_complet, region, statut
+       FROM utilisateurs WHERE lower(identifiant) = lower(?) AND statut = 'actif'",
+      params = list(trimws(identifiant))),
+    error = function(e) vide)
+  if (nrow(u) == 0) return(vide)
+  attendu <- u$mot_de_passe_hash[1]
+  fourni <- hasher_mdp(u$salt[1], mot_de_passe)
+  # Comparaison à temps constant (évite les fuites de timing)
+  ok <- nchar(attendu) == nchar(fourni) &&
+    sum(charToRaw(attendu) != charToRaw(fourni)) == 0
+  if (!ok) return(vide)
+  data.frame(username = u$identifiant[1], role = u$role[1],
+             nom_complet = u$nom_complet[1], region = u$region[1],
+             stringsAsFactors = FALSE)
+}
+
+#' Amorce les comptes de démonstration (hachage salé en base, une fois)
+#' @export
+seed_comptes_demo <- function(con) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+  comptes <- data.frame(
+    identifiant = c("admin", "analyste", "viewer", "supervisor"),
+    mdp         = c("admin123", "analyste123", "viewer123", "supervisor123"),
+    role        = c("admin", "analyste", "viewer", "supervisor"),
+    nom_complet = c("Administrateur", "Analyste Épidémiologiste",
+                    "Observateur", "Superviseur Régional"),
+    stringsAsFactors = FALSE)
+  for (i in seq_len(nrow(comptes))) {
+    row <- tryCatch(
+      DBI::dbGetQuery(con, "SELECT identifiant, salt FROM utilisateurs WHERE lower(identifiant) = lower(?)",
+                      params = list(comptes$identifiant[i])),
+      error = function(e) NULL)
+    salt <- paste0(sample(c(letters, LETTERS, 0:9), 24, replace = TRUE), collapse = "")
+    if (!is.null(row) && nrow(row) == 1) {
+      # Compte existant SANS salt (créé avant le hachage salé) : le re-saler
+      # avec le mot de passe de démonstration connu.
+      if (is.na(row$salt) || row$salt == "") {
+        tryCatch(DBI::dbExecute(con,
+          "UPDATE utilisateurs SET salt = ?, mot_de_passe_hash = ? WHERE lower(identifiant) = lower(?)",
+          params = list(salt, hasher_mdp(salt, comptes$mdp[i]), comptes$identifiant[i])),
+          error = function(e) NULL)
+      }
+      next
+    }
+    # (sinon : création complète ci-dessous)
+    tryCatch(DBI::dbExecute(con,
+      "INSERT INTO utilisateurs (identifiant, email, mot_de_passe_hash, salt, nom_complet, organisation, region, role, statut)
+       VALUES (?, ?, ?, ?, ?, 'DSAMID', 'Toutes', ?, 'actif')",
+      params = list(comptes$identifiant[i],
+                    paste0(comptes$identifiant[i], "@dsamid-malaria.org"),
+                    hasher_mdp(salt, comptes$mdp[i]), salt,
+                    comptes$nom_complet[i], comptes$role[i])),
+      error = function(e) NULL)
+  }
+  invisible(NULL)
+}
+
+#' Crée un jeton « Se souvenir de moi » (30 jours) — le hash est stocké,
+#' le jeton brut ne vit QUE dans le cookie du navigateur.
+#'
+#' @return Jeton brut (64 caractères hexadécimaux)
+#' @export
+creer_token_souvenir <- function(con, identifiant, jours = 30L) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(NULL)
+  brut <- paste0(sample(c(letters, LETTERS, 0:9), 64, replace = TRUE), collapse = "")
+  hash <- digest::digest(brut, algo = "sha256")
+  expire <- format(Sys.time() + as.numeric(jours) * 86400,
+                   "%Y-%m-%d %H:%M:%S")
+  tryCatch({
+    DBI::dbExecute(con,
+      "INSERT INTO sessions_tokens (token_hash, identifiant, expire_le)
+       VALUES (?, ?, ?::TIMESTAMP)",
+      params = list(hash, identifiant, expire))
+    DBI::dbExecute(con, "DELETE FROM sessions_tokens WHERE expire_le < now()")
+    brut
+  }, error = function(e) NULL)
+}
+
+#' Valide un jeton de mémorisation
+#'
+#' @return Identifiant + profil si valide, sinon NULL
+#' @export
+valider_token_souvenir <- function(con, token) {
+  if (is.null(con) || !DBI::dbIsValid(con) || is.null(token) ||
+      !grepl("^[A-Za-z0-9]{64}$", token)) return(NULL)
+  hash <- digest::digest(token, algo = "sha256")
+  u <- tryCatch(
+    DBI::dbGetQuery(con,
+      "SELECT t.identifiant, u.role, u.nom_complet, u.region
+       FROM sessions_tokens t
+       JOIN utilisateurs u ON lower(u.identifiant) = lower(t.identifiant)
+       WHERE t.token_hash = ? AND t.expire_le > now() AND u.statut = 'actif'",
+      params = list(hash)),
+    error = function(e) NULL)
+  if (is.null(u) || nrow(u) == 0) return(NULL)
+  data.frame(username = u$identifiant[1], role = u$role[1],
+             nom_complet = u$nom_complet[1], region = u$region[1],
+             stringsAsFactors = FALSE)
+}
+
+#' Révoque un jeton (déconnexion)
+#' @export
+revoquer_token_souvenir <- function(con, token) {
+  if (is.null(con) || !DBI::dbIsValid(con) || is.null(token)) return(invisible(NULL))
+  hash <- digest::digest(token, algo = "sha256")
+  tryCatch(DBI::dbExecute(con, "DELETE FROM sessions_tokens WHERE token_hash = ?",
+                          params = list(hash)), error = function(e) NULL)
+  invisible(NULL)
+}
+
+#' Journalise un événement de sécurité dans audit_log
+#' @export
+journaliser_securite <- function(con, utilisateur, action, details = "") {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+  tryCatch(DBI::dbExecute(con,
+    "INSERT INTO audit_log (timestamp, utilisateur, action, table_concernee, details)
+     VALUES (now(), ?, ?, 'authentification', ?)",
+    params = list(utilisateur, action, details)), error = function(e) NULL)
   invisible(NULL)
 }

@@ -182,6 +182,19 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
     })
     
     # === Bouton d'entraînement (conditionnel) ===
+
+    # ── Contre la suspension des sorties imbriquées ──
+    # Les uiOutputs de ce composant vivent dans des panes/cartes qui
+    # s'affichent plus tard : bs4Dash ne réveille pas fiablement les
+    # sorties suspendues, laissant les sélecteurs vides. On désactive la
+    # suspension pour ce composant (coût négligeable).
+    suspend_off <- function(.output) {
+      for (o in names(.output)) {
+        tryCatch(shiny::outputOptions(.output, o, suspendWhenHidden = FALSE),
+                 error = function(e) NULL)
+      }
+    }
+
     output$ui_btn_entrainer <- shiny::renderUI({
       # Vérifier que tout est valide
       cible_ok <- var_cible()$valide && !is.null(var_cible()$variables)
@@ -561,6 +574,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
       }
     })
     
+    suspend_off(output)
   })
 }
 

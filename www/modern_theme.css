@@ -1,0 +1,377 @@
+/* ============================================================================
+   modern_theme.css — Design system « framework JS » pour Malaria AI
+   Couche de raffinement au-dessus du CSS inline de app_ui.R.
+   Palette alignée sur la page de connexion : navy #071d2b / teal #087f74.
+   ========================================================================== */
+
+:root {
+  --m-navy: #071d2b;
+  --m-navy-2: #092b37;
+  --m-teal: #087f74;
+  --m-teal-2: #0b9d8e;
+  --m-teal-soft: #55e0c6;
+  --m-amber: #f8b44c;
+  --m-ink: #173340;
+  --m-ink-2: #28434e;
+  --m-muted: #607983;
+  --m-line: #e2eaed;
+  --m-bg: #f4f7f8;
+  --m-card: #ffffff;
+  --m-radius: 16px;
+  --m-radius-sm: 10px;
+  --m-shadow: 0 1px 2px rgba(23, 51, 64, .05), 0 8px 24px rgba(23, 51, 64, .07);
+  --m-shadow-hover: 0 2px 4px rgba(23, 51, 64, .06), 0 16px 36px rgba(23, 51, 64, .12);
+}
+
+/* ── 1. Typographie globale (Inter, comme la page de connexion) ─────────── */
+/* Appliquée aux conteneurs uniquement : l'héritage diffuse Inter au texte,
+   tandis que les <i> Font Awesome gardent leur propre police (icônes). */
+body,
+.main-header, .main-sidebar, .content-wrapper, .content, .content-header,
+.card, .modal-content, .swal2-popup, .dataTables_wrapper,
+.selectize-input, .bootstrap-select .dropdown-toggle, .btn, .form-control,
+label, .control-label, .alert, .nav-tabs .nav-link {
+  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, sans-serif !important;
+}
+
+body { font-size: 14px; color: var(--m-ink-2); -webkit-font-smoothing: antialiased; }
+
+h1, h2, h3, h4, h5, .card-title, .content-header h1 {
+  letter-spacing: -.02em;
+}
+
+/* ── 2. Barre de marque : fini le bloc rouge, retour à l'identité navy ──── */
+.main-sidebar .brand-link,
+.brand-link {
+  background: var(--m-navy) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, .08) !important;
+  transition: background .2s;
+}
+.brand-link:hover { background: #0c2536 !important; }
+.brand-link .brand-image,
+.brand-link .img-circle {
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
+}
+.brand-link .brand-text { font-size: 16px; }
+
+/* ── 3. Navbar : blanche, légère, ombre discrète ─────────────────────────── */
+.main-header.navbar {
+  background: rgba(255, 255, 255, .97) !important;
+  border-bottom: 1px solid var(--m-line) !important;
+}
+.main-header .nav-link:hover { color: var(--m-teal) !important; background: rgba(8, 127, 116, .07) !important; border-radius: 8px; }
+.main-header .navbar-nav .user-menu .nav-link { border-radius: 10px; padding: 8px 12px; }
+.main-header .user-image { border-radius: 10px; box-shadow: 0 2px 8px rgba(23, 51, 64, .18); }
+
+/* ── 4. Sidebar : fond navy, actif en pilule teal, en-têtes discrets ─────── */
+.main-sidebar { background: linear-gradient(180deg, var(--m-navy) 0%, var(--m-navy-2) 100%) !important; }
+.nav-sidebar .nav-link { transition: background .18s, color .18s, padding-left .18s; }
+.nav-sidebar .nav-link.active {
+  background: linear-gradient(115deg, var(--m-teal), var(--m-teal-2)) !important;
+  box-shadow: 0 8px 18px rgba(8, 127, 116, .35);
+}
+.nav-sidebar .nav-header { text-transform: uppercase; }
+
+/* ── 5. Cartes : radius généreux, ombres douces, survol qui « respire » ──── */
+.card, .bs4-card {
+  border: 1px solid var(--m-line) !important;
+  border-radius: var(--m-radius) !important;
+  box-shadow: var(--m-shadow) !important;
+  transition: box-shadow .22s ease, transform .22s ease;
+}
+.card:hover { box-shadow: var(--m-shadow-hover) !important; }
+.card-header {
+  background: transparent !important;
+  border-bottom: 1px solid #edf3f4;
+  padding: 16px 20px !important;
+}
+.card-title { font-size: 15px; font-weight: 750 !important; color: var(--m-ink) !important; }
+.card-title i { color: var(--m-teal); margin-right: 2px; }
+.card-body { padding: 20px !important; }
+.card-tools .btn-tool { color: #90a6ae; }
+
+/* En-têtes de carte colorés (bg-*) : dégradés calmes au lieu d'aplats */
+.card-header.bg-primary, .card-header.bg-info, .card-header.bg-success,
+.card-header.bg-warning, .card-header.bg-danger, .card-header.bg-dark {
+  border-bottom: 0 !important;
+}
+.card-header.bg-primary { background: linear-gradient(115deg, #087f74, #0b9d8e) !important; }
+.card-header.bg-info    { background: linear-gradient(115deg, #126b8b, #2097b6) !important; }
+.card-header.bg-success { background: linear-gradient(115deg, #08755e, #15a47f) !important; }
+.card-header.bg-warning { background: linear-gradient(115deg, #c98a2a, #e8a94c) !important; }
+.card-header.bg-danger  { background: linear-gradient(115deg, #b03a30, #d9534f) !important; }
+.card-header.bg-dark    { background: linear-gradient(115deg, #193c4a, #285566) !important; }
+
+/* ── 6. Value boxes : chiffres XXL, icône fantôme, dégradés ──────────────── */
+.small-box, .info-box {
+  border-radius: var(--m-radius) !important;
+  border: 1px solid rgba(255, 255, 255, .12);
+}
+.small-box[class*='bg-'], .info-box[class*='bg-'] {
+  border: 0;
+}
+.small-box > .inner, .info-box > .inner { padding: 20px 20px 16px !important; }
+.small-box > .inner span, .info-box .progress-description {
+  opacity: .92; font-weight: 600; letter-spacing: .02em;
+}
+.small-box h3 {
+  font-size: 34px; font-weight: 800 !important; line-height: 1.1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+.small-box .icon > i { font-size: 74px; opacity: .16 !important; transition: opacity .25s, transform .25s; }
+.small-box:hover .icon > i { opacity: .28 !important; transform: scale(1.06) rotate(-4deg); }
+.small-box > .small-box-footer, .info-box .small-box-footer { opacity: .9; }
+
+/* ── 7. Boutons : pilules douces, primaire teal en dégradé ───────────────── */
+.btn {
+  border-radius: var(--m-radius-sm) !important;
+  font-weight: 700 !important;
+  letter-spacing: .005em;
+  transition: transform .16s, box-shadow .16s, background .16s !important;
+}
+.btn-primary, .btn-success, .bg-primary.btn, .btn.bg-teal {
+  border: 0;
+  background: linear-gradient(115deg, var(--m-teal), var(--m-teal-2)) !important;
+  box-shadow: 0 6px 16px rgba(8, 127, 116, .28) !important;
+}
+.btn-primary:hover, .btn-success:hover {
+  box-shadow: 0 10px 22px rgba(8, 127, 116, .38) !important;
+  filter: brightness(1.05);
+}
+.btn-outline-primary, .btn-outline-secondary { border-width: 1.5px; }
+.btn-outline-secondary { color: #51707c; border-color: #c3d4d9; }
+.btn-group .btn, .btn-group-vertical .btn { border-radius: 0; }
+.btn-group .btn:first-child { border-radius: var(--m-radius-sm) 0 0 var(--m-radius-sm) !important; }
+.btn-group .btn:last-child { border-radius: 0 var(--m-radius-sm) var(--m-radius-sm) 0 !important; }
+
+/* ── 8. Formulaires : champs hauts, focus ring teal ──────────────────────── */
+.form-control, .selectize-input, .bootstrap-select .dropdown-toggle {
+  border-radius: var(--m-radius-sm) !important;
+  transition: border-color .18s, box-shadow .18s !important;
+}
+.form-control:focus, .selectize-input.focus {
+  border-color: var(--m-teal-2) !important;
+  box-shadow: 0 0 0 4px rgba(11, 157, 142, .14) !important;
+}
+input[type='checkbox'], input[type='radio'] { accent-color: var(--m-teal); width: 16px; height: 16px; }
+
+/* ── 9. Onglets : style segmenté moderne ─────────────────────────────────── */
+.nav-tabs { border-bottom: 2px solid #e6eef0 !important; gap: 6px; }
+.nav-tabs .nav-link {
+  border: 0 !important; border-radius: 9px 9px 0 0 !important;
+  padding: 10px 16px; font-weight: 700; color: var(--m-muted);
+  transition: color .16s, background .16s;
+}
+.nav-tabs .nav-link:hover { color: var(--m-teal); background: rgba(8, 127, 116, .06); }
+.nav-tabs .nav-link.active {
+  color: #086b62 !important;
+  background: #edf9f7 !important;
+  box-shadow: inset 0 -3px 0 var(--m-teal);
+}
+
+/* ── 10. Tableaux DT : en-têtes propres, zébrage subtil ──────────────────── */
+.table thead th {
+  background: #f7fafb;
+  border-bottom: 2px solid #e2ecee !important;
+  color: #4a646e; font-size: 11px; font-weight: 800;
+  letter-spacing: .06em; text-transform: uppercase;
+}
+.table tbody tr { transition: background .14s; }
+.table tbody tr:hover { background: #f2faf9 !important; }
+.table-striped tbody tr:nth-of-type(odd) { background-color: #fbfdfd; }
+table.dataTable { border-collapse: separate; border-spacing: 0; }
+.dataTables_wrapper .dataTables_info { color: var(--m-muted); font-size: 12px; }
+.dataTables_wrapper .dataTables_paginate .paginate_button {
+  border-radius: 8px !important; margin: 0 2px !important;
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button:hover {
+  background: #e4f4f2 !important; color: #086b62 !important; border: 0 !important;
+}
+
+/* ── 11. Contenu : transitions d'onglet façon SPA ────────────────────────── */
+.content-wrapper .tab-pane.active {
+  animation: m-pane-in .32s cubic-bezier(.22, .8, .36, 1);
+}
+@keyframes m-pane-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+.content h3, .content-header h1 { position: relative; }
+
+/* ── 12. Alertes, modales, notifications ─────────────────────────────────── */
+.alert {
+  border-radius: var(--m-radius-sm) !important;
+  border-left: 4px solid rgba(0, 0, 0, .15);
+  box-shadow: 0 4px 14px rgba(23, 51, 64, .07);
+}
+/* AdminLTE force du texte blanc sur .alert-* : on reprend la main */
+.alert.alert-info {
+  border-left-color: var(--m-teal-2) !important;
+  background: linear-gradient(115deg, #e9f7f5, #f2fbfa) !important;
+  color: #0b5b53 !important;
+}
+.alert.alert-info strong { color: #08544c !important; }
+.alert.alert-info .badge { color: #fff !important; }
+.alert.alert-danger, .alert.alert-error { border-left-color: #d9534f !important; color: #7a2620 !important; }
+.alert.alert-warning { border-left-color: #e8a94c !important; color: #7a5416 !important; }
+.alert.alert-success { border-left-color: #15a47f !important; color: #0b5b46 !important; }
+.shiny-notification { border-radius: 12px !important; }
+.modal-content { border-radius: var(--m-radius) !important; }
+
+/* ── 13. Divers : barres de défilement fines, list-group, progress ───────── */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #c5d4d9; border-radius: 99px; border: 2px solid var(--m-bg); }
+::-webkit-scrollbar-thumb:hover { background: #a9bec5; }
+.main-sidebar ::-webkit-scrollbar-thumb { background: #2c4a56; border-color: var(--m-navy); }
+
+.progress { border-radius: 99px; background: #e9f1f2; }
+.progress-bar { border-radius: 99px; background: linear-gradient(115deg, var(--m-teal), var(--m-teal-2)) !important; }
+.list-group-item { border-color: #edf3f4; }
+.well, .jumbotron { border-radius: var(--m-radius); background: #f7fafb; border: 1px solid var(--m-line); }
+
+/* Badge « admin » et autres badges : pilules douces */
+.badge { border-radius: 7px; font-weight: 700; padding: 4px 9px; letter-spacing: .02em; }
+
+/* SweetAlert2 (dialogues de connexion / confirmation) */
+.swal2-popup { border-radius: 18px !important; font-family: 'Inter', sans-serif !important; }
+.swal2-title { letter-spacing: -.02em; }
+.swal2-styled.swal2-confirm {
+  border-radius: 10px !important;
+  background: linear-gradient(115deg, var(--m-teal), var(--m-teal-2)) !important;
+}
+
+/* Le waiter garde son overlay standard : un backdrop-filter plein écran
+   coûte très cher en recomposition GPU pendant les rafraîchissements. */
+
+/* ── 14. Accessibilité : focus visible partout (WCAG 2.4.7) ──────────────── */
+a:focus-visible, .btn:focus-visible, .nav-link:focus-visible,
+.form-control:focus-visible, .card:focus-within {
+  outline: 2px solid #0b9d8e;
+  outline-offset: 2px;
+}
+
+/* ── 15. Écrans étroits : paddings réduits ───────────────────────────────── */
+@media (max-width: 767.98px) {
+  :root { --m-radius: 13px; }
+  .small-box h3 { font-size: 26px; }
+  .card-body { padding: 15px !important; }
+}
+
+/* ── Tour guidé (intro.js) : passer au-dessus de tout, tooltip lisible ── */
+.introjs-overlay, .introjs-helperLayer, .introjs-tooltip,
+.introjs-tooltipReferenceLayer, .introjs-helperNumberLayer {
+  z-index: 99999 !important;
+}
+.introjs-tooltip {
+  min-width: 320px; max-width: 380px;
+  border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.3);
+  font-size: 13.5px; line-height: 1.55;
+}
+.introjs-tooltip-header { padding: 10px 12px 0; }
+.introjs-tooltiptext { padding: 12px 16px; color: #173340; }
+.introjs-button { border-radius: 8px !important; }
+
+/* ── 16. Tuiles KPI style Power BI (Dashboard) ───────────────────────────── */
+.pbi-report-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px 4px 14px;
+}
+.pbi-updated { color: #607983; font-size: 12px; font-weight: 600; }
+.pbi-kpi {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--m-card); border: 1px solid var(--m-line);
+  border-radius: var(--m-radius); box-shadow: var(--m-shadow);
+  padding: 18px 20px; position: relative; overflow: hidden;
+  transition: transform .2s, box-shadow .2s; height: 100%;
+}
+.pbi-kpi::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+  background: var(--m-teal);
+}
+.pbi-kpi:hover { transform: translateY(-3px); box-shadow: var(--m-shadow-hover); }
+.pbi-kpi-icon {
+  width: 52px; height: 52px; border-radius: 14px; flex: 0 0 52px;
+  display: grid; place-items: center; font-size: 22px; color: #fff;
+  background: linear-gradient(115deg, var(--m-teal), var(--m-teal-2));
+  box-shadow: 0 8px 18px rgba(8,127,116,.28);
+}
+.pbi-kpi-value {
+  font-size: 28px; font-weight: 800; color: var(--m-ink);
+  line-height: 1.1; letter-spacing: -.02em;
+}
+.pbi-kpi-label { font-size: 12px; font-weight: 700; color: var(--m-muted); margin-top: 2px; }
+.pbi-primary .pbi-kpi-icon  { background: linear-gradient(115deg, #3498db, #2980b9); box-shadow: 0 8px 18px rgba(41,128,185,.28); }
+.pbi-primary::before        { background: #2980b9; }
+.pbi-info .pbi-kpi-icon     { background: linear-gradient(115deg, #126b8b, #2097b6); box-shadow: 0 8px 18px rgba(18,107,139,.28); }
+.pbi-info::before           { background: #2097b6; }
+.pbi-warning .pbi-kpi-icon  { background: linear-gradient(115deg, #c98a2a, #e8a94c); box-shadow: 0 8px 18px rgba(201,138,42,.28); }
+.pbi-warning::before        { background: #e8a94c; }
+.pbi-success .pbi-kpi-icon  { background: linear-gradient(115deg, #08755e, #15a47f); box-shadow: 0 8px 18px rgba(8,117,94,.28); }
+.pbi-success::before        { background: #15a47f; }
+
+/* ── 17. Bouton d'aide flottant (bas droite) ─────────────────────────────── */
+.aide-float {
+  position: fixed; bottom: 22px; right: 22px; z-index: 900;
+}
+
+/* ── 18. Tuiles KPI éditables (ajout/suppression) ────────────────────────── */
+.pbi-kpi-edit { position: relative; padding-top: 30px; }
+.pbi-kpi-del {
+  position: absolute; top: 8px; right: 8px; padding: 2px 8px !important;
+  border-radius: 8px !important; color: #b03a30 !important;
+  background: #fdf0ef !important; border: 0 !important;
+}
+.pbi-kpi-del:hover { background: #f8d7d5 !important; }
+.pbi-kpi-value-sm {
+  font-size: 24px; font-weight: 800; color: var(--m-ink);
+  text-align: center; margin-top: 10px;
+}
+.pbi-kpi-value-sm .pbi-kpi-label {
+  font-size: 11px; font-weight: 700; color: var(--m-muted); margin-top: 3px;
+}
+
+/* ── 19. Bibliothèque de codes AED (Console R) ───────────────────────────── */
+.aed-item {
+  border: 1px solid var(--m-line); border-radius: 10px;
+  padding: 10px 14px; margin-bottom: 8px; background: #fbfdfd;
+}
+.aed-item-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.aed-item-desc { font-size: 12px; color: var(--m-muted); margin-top: 3px; }
+
+/* ── 20. Page d'inscription (landing de rang mondial) ────────────────────── */
+.reg-shell { grid-template-columns: 1.05fr .95fr; gap: clamp(40px, 7vw, 110px); }
+.reg-badges { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 26px; }
+.reg-badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 13px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  color: #76e8d2; background: rgba(9, 190, 166, .12);
+  border: 1px solid rgba(9, 190, 166, .25);
+}
+.reg-form .form-group { margin-bottom: 13px; }
+.reg-form .control-label {
+  display: block; margin-bottom: 5px; color: #27414f;
+  font-size: 12px; font-weight: 700;
+}
+.reg-form .form-control {
+  height: 44px; border: 1px solid #d6e0e4; border-radius: 10px;
+  box-shadow: none; color: #163443; font-size: 14px;
+  transition: border-color .2s, box-shadow .2s;
+}
+.reg-form .form-control::placeholder { color: #98aab2; }
+.reg-form .form-control:focus { border-color: #079587; box-shadow: 0 0 0 4px rgba(7,149,135,.13); }
+.reg-consent { margin: 4px 0 16px; font-size: 12px; color: #59707c; }
+.reg-consent .checkbox { margin: 0; }
+.reg-consent input[type="checkbox"] { margin-right: 6px; }
+@media (max-width: 820px) {
+  .reg-shell { grid-template-columns: 1fr; gap: 10px; }
+  .reg-badges { margin-top: 16px; }
+}
+
+/* ── 21. Honeypot anti-bot (invisible) ───────────────────────────────────── */
+#auth-reg_hp { display: none !important; }

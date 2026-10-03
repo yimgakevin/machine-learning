@@ -283,8 +283,16 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
     # ── Initialisation de l'agent dès qu'une clé est fournie ─────────────
     shiny::observeEvent(input$api_key, {
       key <- trimws(input$api_key)
+      logger::log_info("[AGENT] clé reçue: {nchar(key)} caractères")
+      # Clé vide = re-bind de l'UI (renderUI / navigation) : on NE réinitialise
+      # PAS l'agent déjà initialisé, sinon les rafraîchissements d'interface
+      # l'effaceraient en permanence.
       if (nchar(key) < 20) {
-        rv$agent <- NULL
+        if (!is.null(rv$agent)) {
+          logger::log_info("[AGENT] clé vide — agent conservé")
+        } else {
+          logger::log_info("[AGENT] aucune clé — agent non initialisé")
+        }
         return()
       }
       rv$agent <- tryCatch(
@@ -306,7 +314,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
           shiny::span(shiny::icon("times-circle", style = "color:#c0392b;"),
                       " Agent non connecté"),
           shiny::br(),
-          shiny::small("Renseignez votre clé API Gemini.", style = "color:#7f8c8d;")
+          shiny::tags$small("Renseignez votre clé API Gemini.", style = "color:#7f8c8d;")
         )
       } else {
         data_ok <- !is.null(r_data()) && nrow(r_data()) > 0
@@ -333,7 +341,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
           shiny::icon("robot", style = "font-size:3rem; color:#dee2e6;"),
           shiny::br(), shiny::br(),
           shiny::p("Posez votre première question à l'assistant de code R."),
-          shiny::small("Gemini va écrire et exécuter du code R sur le dataframe `d_app`.")
+          shiny::tags$small("Gemini va écrire et exécuter du code R sur le dataframe `d_app`.")
         ))
       }
 
@@ -375,7 +383,11 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
     # ── Envoi d'un message ────────────────────────────────────────────────
     shiny::observeEvent(input$send, {
       query <- trimws(input$user_query)
-      if (nchar(query) == 0) return()
+      logger::log_info("[AGENT] envoi cliqué — query: {substr(query, 1, 40)} | agent présent: {!is.null(rv$agent)}")
+      if (nchar(query) == 0) {
+        logger::log_warn("[AGENT] requête vide — abandon")
+        return()
+      }
 
       if (is.null(rv$agent)) {
         shinyWidgets::sendSweetAlert(
@@ -419,15 +431,36 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
 
       # ── Exécution locale du code R ──────────────────────────────────────────
       final_text <- result$final
-      code_blocks <- regmatches(final_text, gregexpr("```r\\s*(.*?)\\s*```", final_text, perl = TRUE))[[1]]
-      
+            # Extraction robuste : blocs ```r, ``` génériques et ~~~ — le DERNIER
+      # bloc est exécuté (souvent le plus complet après raisonnement du LLM).
+      code_blocks <- regmatches(final_text,
+        gregexpr("(?s)(```[rR]?[ 	]*|~~~[rR]?[ 	]*)(.*?)(```|~~~)",
+                 final_text, perl = TRUE))[[1]]
+
       execution_result <- NULL
       if (length(code_blocks) > 0) {
-        code_raw <- gsub("```r\\s*|\\s*```", "", code_blocks[1], perl = TRUE)
-        code_raw <- trimws(code_raw)
+        code_raw <- trimws(gsub("```[rR]?|~~~[rR]?|```|~~~", "",
+                                code_blocks[length(code_blocks)], perl = TRUE))
         
-        exec_env <- new.env()
+        # ── Sandbox : environnement restreint pour le code LLM ──
+        # parent = baseenv() empêche l'accès aux internes de l'application
+        # (con, rv_global, credentials). On expose explicitement un
+        # whitelist de fonctions d'analyse et les données `d_app`.
+        exec_env <- new.env(parent = baseenv())
         assign("d_app", data_ctx, envir = exec_env)
+        for (pkg in c("dplyr", "ggplot2", "tidyr", "lubridate",
+                      "scales", "stats", "utils", "grDevices",
+                      "zoo", "survival", "forecast", "classInt",
+                      "RColorBrewer", "data.table", "stringr", "purrr")) {
+          tryCatch({
+            ns <- asNamespace(pkg)
+            for (fn in getNamespaceExports(ns)) {
+              if (!exists(fn, envir = exec_env, inherits = FALSE)) {
+                assign(fn, get(fn, envir = ns), envir = exec_env)
+              }
+            }
+          }, error = function(e) NULL)
+        }
         
         tmp_plot <- tempfile(fileext = ".png")
         grDevices::png(tmp_plot, width = 800, height = 600, res = 120)
@@ -452,6 +485,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
       }
       
       result$execution <- execution_result
+      logger::log_info("[AGENT] réponse reçue — {nchar(result$final)} caractères, code exécuté: {!is.null(execution_result)}")
       # ───────────────────────────────────────────────────────────────────────
 
       rv$is_loading  <- FALSE

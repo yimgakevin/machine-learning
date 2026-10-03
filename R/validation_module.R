@@ -80,18 +80,22 @@ valider_module <- function(nom_module, metadata, config_requise = NULL) {
   # === Vérification du type d'étude ===
   if (!is.null(config_requise$types_etude_compatibles)) {
     type_detecte <- metadata$type_etude
-    
-    if (!(type_detecte %in% config_requise$types_etude_compatibles)) {
-      avertissements <- c(avertissements, sprintf(
-        "Ce module est optimisé pour %s, mais vos données suggèrent '%s'",
-        paste(config_requise$types_etude_compatibles, collapse = ", "),
-        type_detecte
-      ))
-      
-      suggestions <- c(suggestions, 
-        "Vous pouvez quand même utiliser ce module, mais certaines fonctionnalités peuvent être limitées",
-        "Vérifiez que le type d'étude détecté est correct"
-      )
+
+    # type_etude peut être absent des métadonnées : on ignore le contrôle
+    # plutôt que de planter sur if(logical(0)).
+    if (!is.null(type_detecte)) {
+      if (!isTRUE(type_detecte %in% config_requise$types_etude_compatibles)) {
+        avertissements <- c(avertissements, sprintf(
+          "Ce module est optimisé pour %s, mais vos données suggèrent '%s'",
+          paste(config_requise$types_etude_compatibles, collapse = ", "),
+          type_detecte
+        ))
+
+        suggestions <- c(suggestions,
+          "Vous pouvez quand même utiliser ce module, mais certaines fonctionnalités peuvent être limitées",
+          "Vérifiez que le type d'étude détecté est correct"
+        )
+      }
     }
   }
   
@@ -110,7 +114,8 @@ valider_module <- function(nom_module, metadata, config_requise = NULL) {
   if (!is.null(metadata$qualite)) {
     qual <- metadata$qualite
     
-    if (qual$pct_donnees_manquantes > 50) {
+    if (length(qual$pct_donnees_manquantes) > 0 &&
+        isTRUE(any(qual$pct_donnees_manquantes > 50, na.rm = TRUE))) {
       avertissements <- c(avertissements, 
         "Plus de 50% de données manquantes - les résultats peuvent être non fiables")
     }
@@ -404,6 +409,13 @@ mod_validation_status_server <- function(id, nom_module, metadata_r, config_requ
       }
     })
     
+    # La validation vit dans des panes/cartes tardives : désactiver la
+    # suspension (bs4Dash ne réveille pas fiablement ces sorties).
+    for (o in names(output)) {
+      tryCatch(shiny::outputOptions(output, o, suspendWhenHidden = FALSE),
+               error = function(e) NULL)
+    }
+
     # Retourner la validation
     return(validation_r)
   })

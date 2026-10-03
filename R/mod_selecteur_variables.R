@@ -244,6 +244,7 @@ mod_selecteur_variables_server <- function(id,
     })
     
     # Indicateur visuel de validation
+
     output$indicateur_validation <- shiny::renderUI({
       val <- validation()
       
@@ -295,6 +296,7 @@ mod_selecteur_variables_server <- function(id,
         message_validation = validation()$message
       )
     })
+
   })
 }
 

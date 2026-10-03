@@ -307,13 +307,23 @@ run_moran <- function(df, var) {
   # Moran local
   local_moran <- spdep::localmoran(df[[var]], listw)
   
+  # Moran global (I) : autocorrélation spatiale de l'ensemble
+  moran_global <- tryCatch(spdep::moran.test(df[[var]], listw),
+                           error = function(e) NULL)
+
   # Classification LISA
   clusters <- rep(0, nrow(df))
   clusters[local_moran[, 1] > 0 & local_moran[, 5] < 0.05] <- 1  # Hotspot
   clusters[local_moran[, 1] < 0 & local_moran[, 5] < 0.05] <- 2  # Coldspot
-  
+
   list(
     clusters = clusters,
-    moran = local_moran
+    moran = local_moran,
+    moran_global = if (!is.null(moran_global)) list(
+      I = as.numeric(moran_global$estimate[1]),
+      E = as.numeric(moran_global$estimate[2]),
+      z = as.numeric(moran_global$statistic),
+      p = moran_global$p.value
+    ) else NULL
   )
 }

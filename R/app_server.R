@@ -16,7 +16,8 @@ app_server <- function(input, output, session) {
     date_debut   = as.Date("2019-01-01"),
     date_fin     = Sys.Date(),
     granularite  = "month",
-    last_refresh = Sys.time()
+    last_refresh = Sys.time(),
+    lang         = "fr"
   )
 
   # ── 2. Connexion DuckDB ────────────────────────────────────────────────────
@@ -33,7 +34,12 @@ app_server <- function(input, output, session) {
       )
       c <- open_db()
       initialize_schema(c)
-      precharger_donnees_csv(c)
+      # Norme : la base démarre VIDE. Aucun préchargement automatique de
+      # données de démonstration — elles se chargent à la demande via
+      # Admin > « Charger les données de démonstration » ou par import.
+      if (identical(Sys.getenv("MALARIA_DEMO_AUTOLOAD"), "1")) {
+        precharger_donnees_csv(c)
+      }
       # Stocker pour les sessions suivantes et nettoyer à la fin
       .app_con <<- c
       shiny::onSessionEnded(function() close_db(.app_con))

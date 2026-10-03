@@ -793,16 +793,20 @@ mod_forecast_server <- function(id, df, rv_global) {
       )
 
       plotly::plot_ly() |>
-        plotly::add_ribbons(
+        # add_ribbons est instable avec cette version de plotly :
+        # remplissage des intervalles via add_lines(fill = "toself")
+        plotly::add_lines(
           x    = c(p$dates_futures, rev(p$dates_futures)),
           y    = c(p$upper95, rev(p$lower95)),
+          fill = "toself",
           fillcolor = "rgba(52,152,219,0.15)",
           line = list(color = "transparent"),
           name = "IC 95%", showlegend = TRUE
         ) |>
-        plotly::add_ribbons(
+        plotly::add_lines(
           x    = c(p$dates_futures, rev(p$dates_futures)),
           y    = c(p$upper80, rev(p$lower80)),
+          fill = "toself",
           fillcolor = "rgba(52,152,219,0.30)",
           line = list(color = "transparent"),
           name = "IC 80%", showlegend = TRUE
@@ -820,16 +824,29 @@ mod_forecast_server <- function(id, df, rv_global) {
           name = "Prévision",
           hovertemplate = "<b>%{x}</b><br>%{y:,.0f}<extra></extra>"
         ) |>
-        plotly::add_vline(
-          x          = as.numeric(min(p$dates_futures)) * 1000,
-          line       = list(dash = "dash", color = "grey", width = 1),
-          annotation = list(text = "Aujourd'hui", showarrow = FALSE)
-        ) |>
+        # add_vline n'est pas exporté par plotly : ligne via layout.shapes
         plotly::layout(
           xaxis     = list(title = ""),
           yaxis     = list(title = libelle, rangemode = "tozero"),
           hovermode = "x unified",
-          legend    = list(orientation = "h", y = -0.2)
+          legend    = list(orientation = "h", y = -0.2),
+          shapes = list(list(
+            type  = "line",
+            x0    = as.character(min(p$dates_futures)),
+            x1    = as.character(min(p$dates_futures)),
+            y0    = 0,
+            y1    = 1,
+            yref  = "paper",
+            line  = list(dash = "dash", color = "grey", width = 1)
+          )),
+          annotations = list(list(
+            x         = as.character(min(p$dates_futures)),
+            y         = 1,
+            yref      = "paper",
+            text      = "Aujourd'hui",
+            showarrow = FALSE,
+            yanchor   = "bottom"
+          ))
         )
     })
 
@@ -948,6 +965,8 @@ mod_forecast_server <- function(id, df, rv_global) {
       )
     })
 
+    # ── Diagnostics ACF/PACF/STL toujours actifs ────────────────────────────
+    # (le bloc outputOptions est posé APRÈS les définitions des sorties)
     # ── ACF ──────────────────────────────────────────────────────────────────
     output$plot_acf_ts <- plotly::renderPlotly({
       d <- ts_diag()
@@ -1022,6 +1041,19 @@ mod_forecast_server <- function(id, df, rv_global) {
           )
         )
     })
+
+    # ── Diagnostics ACF/PACF/STL toujours actifs ────────────────────────────
+    # Ces sorties ne doivent pas être suspendues quand l'onglet est masqué :
+    # la commutation d'onglets bs4Dash ne réveille pas toujours les sorties
+    # suspendues, ce qui laissait les corrélogrammes vides au retour sur
+    # l'onglet. Coût de calcul négligeable (série agrégée mensuelle).
+    for ( sortie in c("plot_acf_ts", "plot_pacf_ts", "plot_stl_ts",
+                      "plot_seasonal_ts", "tests_stat_ts") ) {
+      tryCatch(
+        shiny::outputOptions(output, sortie, suspendWhenHidden = FALSE),
+        error = function(e) NULL
+      )
+    }
 
     # =========================================================================
     # Diagnostics des résidus du modèle ajusté

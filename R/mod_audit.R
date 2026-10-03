@@ -89,7 +89,9 @@ mod_audit_server <- function(id, con) {
     audit_data <- shiny::reactive({
       input$btn_refresh
       
-      c <- con()
+      # con est passé comme connexion DBI directe (et non un reactive),
+      # cohérent avec les autres modules.
+      c <- con
       shiny::req(!is.null(c), DBI::dbIsValid(c))
       # Récupérer les logs d'audit
       query <- "

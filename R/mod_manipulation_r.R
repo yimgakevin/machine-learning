@@ -165,6 +165,21 @@ mod_manipulation_r_ui <- function(id) {
               class = "btn-outline-primary btn-sm", icon = shiny::icon("calendar")
             )
           )
+        ),
+
+        # ── Bibliothèque de codes AED ────────────────────────────────────
+        bs4Dash::bs4Card(
+          title = shiny::tagList(
+            shiny::icon("book-open"), " Bibliothèque de codes — Analyse Exploratoire (AED)"
+          ),
+          status = "success", solidHeader = TRUE, width = 12,
+          collapsed = TRUE, collapsible = TRUE,
+          shiny::p(style = "font-size:12.5px; color:#607983;",
+            "Cliquez « Insérer » pour charger le code dans l'éditeur, ",
+            "puis « Exécuter ». La variable ", shiny::tags$code("donnees"),
+            " contient votre dataset, ", shiny::tags$code("resultat"),
+            " le résultat affiché."),
+          shiny::uiOutput(ns("aed_library"))
         )
       ),
 
@@ -508,12 +523,63 @@ mod_manipulation_r_server <- function(id, df = NULL) {
       )
     )
 
+    # Fusionner les codes AED dans les snippets (même mécanisme d'insertion)
+    snippets <- c(
+      snippets,
+      setNames(
+        vapply(AED_CODES, function(x) x$code, character(1)),
+        paste0("ins_", vapply(AED_CODES, function(x) x$key, character(1)))
+      )
+    )
+
     # Observer chaque snippet
     purrr::iwalk(snippets, function(code, name) {
       shiny::observeEvent(input[[name]], {
         shinyAce::updateAceEditor(session, "code_editor", value = code)
       })
     })
+
+    # ── Bibliothèque de codes AED ────────────────────────────────────────
+    # Rendu groupé par catégorie, bouton « Insérer » par snippet
+    output$aed_library <- shiny::renderUI({
+      n_codes <- length(AED_CODES %||% list())
+      cats <- unique(vapply(AED_CODES %||% list(), function(x) x$categorie, character(1)))
+      blocs <- lapply(cats, function(cat) {
+        entrees <- Filter(function(x) identical(x$categorie, cat), AED_CODES)
+        boutons <- lapply(entrees, function(e) {
+          shiny::div(
+            class = "aed-item",
+            shiny::div(class = "aed-item-head",
+              shiny::strong(e$titre),
+              shiny::actionButton(
+                ns(paste0("ins_", e$key)), "Insérer dans l'éditeur",
+                icon = shiny::icon("arrow-left"),
+                class = "btn-outline-success btn-sm")
+            ),
+            shiny::div(class = "aed-item-desc", e$description)
+          )
+        })
+        shiny::tagList(
+          shiny::h6(style = "color:#087f74; font-weight:800; margin:14px 0 6px;",
+                    shiny::icon("folder-open"), " ", cat),
+          boutons
+        )
+      })
+      shiny::tagList(
+        shiny::p(style = "font-size:11px; color:#95a5a6;",
+                 sprintf("Debug : %d snippets chargés.", n_codes)),
+        blocs
+      )
+    })
+
+    # La bibliothèque vit dans une carte repliée : sans ce réglage, la sortie
+    # reste suspendue quand la carte est fermée et jamais réveillée par
+    # bs4Dash (même mécanisme que les corrélogrammes du module Forecast).
+    tryCatch(
+      shiny::outputOptions(output, "aed_library", suspendWhenHidden = FALSE),
+      error = function(e) NULL
+    )
+
 
     # ── Outputs ────────────────────────────────────────────────────────────
     output$exec_status <- shiny::renderUI(exec_msg())

@@ -48,7 +48,10 @@ detecter_niveau_donnees <- function(df) {
 #' @export
 harmoniser_colonnes <- function(df_raw) {
   if (is.null(df_raw) || nrow(df_raw) == 0) return(tibble::tibble())
-  df <- tibble::as_tibble(df_raw)
+  # ── Dictionnaire de synonymes (FR/EN/DHIS2) + valeurs canoniques ────────
+  df <- as.data.frame(harmoniser_noms_colonnes(df_raw))
+  df <- as.data.frame(normaliser_valeurs_categorielles(df))
+  df <- tibble::as_tibble(df)
 
  # ── Renommages directs ────────────────────────────────────────────────────
   renommages <- c(

@@ -52,10 +52,17 @@ mod_rapports_ui <- function(id) {
           ),
 
           shiny::hr(),
+          shiny::selectInput(ns("modele"), "Modèle de rapport",
+            choices = c(
+              "Rapport de surveillance"      = "surveillance",
+              "Bulletin épidémiologique"     = "beh",
+              "Rapport de synthèse annuel"   = "annuel"),
+            selected = "surveillance"),
           shiny::radioButtons(
             ns("format"), "Format",
-            choices = c("Word (.docx)" = "docx", "HTML"  = "html"),
-            selected = "docx", inline = TRUE
+            choices = c("Word (.docx)" = "docx", "HTML" = "html",
+                        "PowerPoint (.pptx)" = "pptx"),
+            selected = "docx", inline = FALSE
           ),
 
           shiny::hr(),
@@ -90,9 +97,38 @@ mod_rapports_ui <- function(id) {
 #' @param date_debut Reactive — date début
 #' @param date_fin Reactive — date fin
 #' @export
-mod_rapports_server <- function(id, df, alertes, date_debut, date_fin) {
+mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # ── Modèles de rapports : pré-configuration ───────────────────────────
+    shiny::observeEvent(input$modele, {
+      if (identical(input$modele, "beh")) {
+        shiny::updateTextInput(session, "titre",
+          value = "Bulletin Épidémiologique Hebdomadaire — Paludisme")
+        shiny::updateTextInput(session, "intro", value = paste(
+          "Ce bulletin hebdomadaire présente la situation épidémiologique du",
+          "paludisme : cas notifiés, taux de positivité, décès et alertes,",
+          "conformément aux indicateurs OMS de surveillance."))
+        shiny::updateCheckboxGroupInput(session, "sections",
+          selected = c("resume", "kpi", "tendances", "alertes"))
+      } else if (identical(input$modele, "annuel")) {
+        shiny::updateTextInput(session, "titre",
+          value = "Rapport Annuel de Lutte contre le Paludisme")
+        shiny::updateTextInput(session, "intro", value = paste(
+          "Ce rapport annuel synthétise la situation du paludisme sur",
+          "l'ensemble de l'année : tendances, charges de morbidité par",
+          "district, performance des interventions et recommandations",
+          "stratégiques pour l'année suivante."))
+        shiny::updateCheckboxGroupInput(session, "sections",
+          selected = c("resume", "kpi", "tendances", "districts", "reco"))
+      } else {
+        shiny::updateTextInput(session, "titre",
+          value = "Rapport de surveillance du paludisme")
+        shiny::updateCheckboxGroupInput(session, "sections",
+          selected = c("resume", "kpi", "tendances", "alertes", "reco"))
+      }
+    })
 
     # ── Mappage Dynamique ───────────────────────────────────────────────────
     output$mapping_ui <- shiny::renderUI({
@@ -274,8 +310,13 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin) {
             shiny::icon("spinner fa-spin"), " Génération en cours…")
         )
         tryCatch({
+          inla_res <- if (!is.null(rv_global)) rv_global$inla_results else NULL
           if (input$format == "docx") {
-            .generer_word(file, df(), alertes(), kpis(), input, date_debut, date_fin)
+            generer_word_expert(file, df(), alertes(), kpis(), input,
+                                date_debut, date_fin, inla_res)
+          } else if (input$format == "pptx") {
+            generer_pptx_expert(file, df(), alertes(), kpis(), input,
+                                date_debut, date_fin, inla_res)
           } else {
             .generer_html(file, df(), alertes(), kpis(), input, date_debut, date_fin)
           }

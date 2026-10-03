@@ -199,7 +199,11 @@ mod_tests_statistiques_server <- function(id, df) {
         cat("ERREUR :", res$erreur)
         return()
       }
-      
+
+      if (!is.null(res$avertissement)) {
+        cat("⚠ ", res$avertissement, "\n\n")
+      }
+
       print(res$test)
     })
     
@@ -347,19 +351,56 @@ run_wilcoxon <- function(df, var_quant, var_binaire) {
   )
 }
 
-run_chi2 <- function(df, var1, var2) {
+run_chi2 <- function(df, var1, var2, max_modalites = 6L) {
   if (!var1 %in% names(df) || !var2 %in% names(df)) {
     return(list(erreur = "Variables non trouvées"))
   }
-  
-  tab <- table(df[[var1]], df[[var2]])
+
+  avertissement <- character(0)
+
+  # ── Regroupement des modalités rares ─────────────────────────────────
+  # Au-delà de max_modalites niveaux, on conserve les plus fréquents et
+  # on regroupe le reste en « Autre » : un chi² sur une table creuse ou
+  # géante (ex : 67 districts × 67 districts) n'est pas fiable.
+  reduire <- function(v) {
+    v <- as.character(v)
+    v[is.na(v) | v == ""] <- "Non renseigné"
+    tab_freq <- sort(table(v), decreasing = TRUE)
+    if (length(tab_freq) > max_modalites) {
+      gardes <- names(tab_freq)[seq_len(max_modalites)]
+      v[!v %in% gardes] <- "Autre"
+      avertissement <<- c(avertissement, sprintf(
+        "modalités rares de « %s » regroupées dans « Autre » (au-delà de %d niveaux)",
+        var1, max_modalites))
+    }
+    v
+  }
+  v1 <- reduire(df[[var1]])
+  v2 <- reduire(df[[var2]])
+
+  tab <- table(v1, v2)
+  tab <- tab[rowSums(tab) > 0, , drop = FALSE]
+  tab <- tab[, colSums(tab) > 0, drop = FALSE]
+
+  # ── Validité : effectifs théoriques ≥ 5 pour ≤ 20 % des cellules ─────
+  expctd <- suppressWarnings(chisq.test(tab, correct = FALSE)$expected)
+  pct_faibles <- mean(expctd < 5)
+  if (pct_faibles > 0.2) {
+    avertissement <<- c(avertissement, sprintf(
+      "%.0f%% des effectifs théoriques sont < 5 : le X² est indicatif, interprétez avec prudence",
+      100 * pct_faibles))
+  }
+
   test <- chisq.test(tab)
-  
+
   list(
     test = test,
     p_value = test$p.value,
     statistic = test$statistic,
     df = test$parameter,
+    avertissement = if (length(avertissement)) paste0(
+      "Table trop grande / creuse corrigée : ", paste(avertissement, collapse = " ; "),
+      ".") else NULL,
     interpretation_significant = "Les variables sont significativement associées.",
     interpretation_nonsignificant = "Pas d'association significative entre les variables."
   )

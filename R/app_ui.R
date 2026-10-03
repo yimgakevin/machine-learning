@@ -228,6 +228,23 @@ app_ui <- function(request) {
         }
       ")),
 
+      # ── Design system moderne (typographie Inter + raffinements) ─────────
+      shiny::tags$link(
+        rel = "preconnect", href = "https://fonts.googleapis.com"
+      ),
+      shiny::tags$link(
+        rel = "preconnect", href = "https://fonts.gstatic.com",
+        crossorigin = "anonymous"
+      ),
+      shiny::tags$link(
+        rel = "stylesheet",
+        href = "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap"
+      ),
+      # Inline (et non via www/) : le dossier www n'est pas servi par tous les
+      # modes de lancement (runApp sur objet shinyApp). includeCSS embarque le
+      # contenu au moment de la construction de l'UI.
+      shiny::includeCSS("www/modern_theme.css"),
+
       # ── Réinitialisation du Treeview + Tab switching fix ─────────────────
       shiny::tags$script(shiny::HTML("
         // ── Fonction de réinitialisation du treeview sidebar ──────────────
@@ -289,7 +306,16 @@ app_ui <- function(request) {
               tabPane.addClass('active show');
 
               // Trigger resize pour redimensionner les graphiques/cartes
-              setTimeout(function() { $(window).trigger('resize'); }, 200);
+              // Resize ciblé : redimensionner uniquement les widgets plotly du pane
+              // visible (un $(window).trigger('resize') global force les ~68
+              // widgets de toutes les pages à se redessiner).
+              setTimeout(function() {
+                if (window.Plotly && tabPane && tabPane[0]) {
+                  $(tabPane[0]).find('.js-plot-ly-register').each(function() {
+                    try { Plotly.Plots.resize(this); } catch (e) {}
+                  });
+                }
+              }, 200);
           });
 
           // Aussi gérer les sous-items
@@ -306,7 +332,16 @@ app_ui <- function(request) {
               });
               tabPane.addClass('active show');
 
-              setTimeout(function() { $(window).trigger('resize'); }, 200);
+              // Resize ciblé : redimensionner uniquement les widgets plotly du pane
+              // visible (un $(window).trigger('resize') global force les ~68
+              // widgets de toutes les pages à se redessiner).
+              setTimeout(function() {
+                if (window.Plotly && tabPane && tabPane[0]) {
+                  $(tabPane[0]).find('.js-plot-ly-register').each(function() {
+                    try { Plotly.Plots.resize(this); } catch (e) {}
+                  });
+                }
+              }, 200);
           });
         }
 
@@ -322,6 +357,20 @@ app_ui <- function(request) {
               fixTabSwitching();
             }, delay);
           });
+          // Traduction i18n une fois la sidebar rendue
+          [800, 2500, 5000].forEach(function(delay) {
+            setTimeout(applyI18n, delay);
+          });
+          // Signal serveur : l'UI est liée → les modules peuvent renvoyer
+          // leurs mises à jour (choix des pickers alimentés par la base)
+          [1500, 4000, 8000, 12000, 18000].forEach(function(delay) {
+            setTimeout(function() {
+              if (typeof Shiny.setInputValue === 'function') {
+                Shiny.setInputValue('auth-ui_rendered', Date.now(),
+                                    { priority: 'event' });
+              }
+            }, delay);
+          });
         });
 
         // ── Garde-fou : custom message handler ──────────────────────────
@@ -332,6 +381,109 @@ app_ui <- function(request) {
             fixTabSwitching();
           }, delay);
         });
+
+        // ── Mémorisation : renvoyer le jeton du cookie au serveur ────────
+        function lireCookie(nom) {
+          var parts = document.cookie.split('; ');
+          for (var i = 0; i < parts.length; i++) {
+            if (parts[i].indexOf(nom + '=') === 0) {
+              return parts[i].substring(nom.length + 1);
+            }
+          }
+          return null;
+        }
+        // Dès que Shiny est prêt (et une fois de plus après quelques secondes,
+        // au cas où la session démarre après le premier envoi)
+        function envoyerJeton() {
+          var tok = lireCookie('mala_remember');
+          if (tok && typeof Shiny.setInputValue === 'function') {
+            Shiny.setInputValue('auth-remember_token', tok, { priority: 'event' });
+          }
+        }
+        $(document).on('shiny:sessioninitialized', envoyerJeton);
+        $(document).on('shiny:connected', function() {
+          setTimeout(envoyerJeton, 500);
+          setTimeout(envoyerJeton, 3000);
+        });
+
+        // ── i18n : traduction côté client de la sidebar ──────────────────
+        // Le serveur envoie {lang, dict} ; on stocke l'état et on applique
+        // dès que la sidebar existe (après le rendu du main_app_ui).
+        var __i18nState = null;
+        Shiny.addCustomMessageHandler('malaria-i18n', function(msg) {
+          __i18nState = msg;
+          applyI18n();
+        });
+
+        function applyI18n() {
+          if (!__i18nState || !__i18nState.lang || __i18nState.lang === 'fr') return;
+          var dict = __i18nState.dict || {};
+          var dico = dict[__i18nState.lang] || {};
+
+          function trad(cleFr) {
+            if (cleFr === undefined || cleFr === null) return null;
+            var t = dico[cleFr];
+            return (typeof t === 'string' && t.length) ? t : null;
+          }
+
+          // 1. Items de menu : <a data-value='...'><i/><p>Label</p></a>
+          var cleParDataValue = {
+            'import': 'menu.import', 'dashboard': 'menu.dashboard',
+            'manipulation_r': 'menu.manipulation_r', 'tendances': 'menu.tendances',
+            'stats': 'menu.stats', 'regression': 'menu.regression',
+            'tests': 'menu.tests', 'carte_interactive': 'menu.carte_interactive',
+            'carte_statique': 'menu.carte_statique', 'hotspots': 'menu.hotspots',
+            'agent_ia': 'menu.agent_ia', 'predictions': 'menu.predictions',
+            'ml_predictions': 'menu.ml_predictions', 'risque': 'menu.risque',
+            'anomalies': 'menu.anomalies', 'survie': 'menu.survie',
+            'cox': 'menu.cox', 'climat': 'menu.climat',
+            'simulation': 'menu.simulation', 'epidemio': 'menu.epidemio',
+            'forecast': 'menu.forecast', 'ts_forecast': 'menu.ts_forecast',
+            'indicateurs_oms': 'menu.indicateurs_oms', 'tes': 'menu.tes',
+            'tes_kpis': 'menu.tes_kpis', 'cas_temoin': 'menu.cas_temoin',
+            'longitudinales': 'menu.longitudinales', 'transversales': 'menu.transversales',
+            'alertes': 'menu.alertes', 'notifications': 'menu.notifications',
+            'qualite': 'menu.qualite', 'audit': 'menu.audit',
+            'dhis2_export': 'menu.dhis2_export', 'rapports': 'menu.rapports',
+            'accessibilite': 'menu.accessibilite', 'admin': 'menu.admin'
+          };
+          Object.keys(cleParDataValue).forEach(function(dv) {
+            var t = trad(cleParDataValue[dv]);
+            if (!t) return;
+            // Les data-value sont des identifiants simples : sélecteur sans
+            // guillemets pour rester compatible avec la chaîne R englobante.
+            document.querySelectorAll(
+              '.nav-sidebar .nav-link[data-value=' + dv + '] p'
+            ).forEach(function(p) { p.textContent = t; });
+          });
+
+          // 2. En-têtes de groupes : <li class='nav-header'>Analyses</li>
+          var headers = { 'menu.analyses': 'Analyses', 'menu.cartographie': 'Cartographie',
+            'menu.epidemiologie': 'Épidémiologie', 'menu.avance': 'Avancé',
+            'menu.etudes': 'Études', 'menu.donnees': 'Données' };
+          document.querySelectorAll('.nav-sidebar .nav-header').forEach(function(h) {
+            var courant = h.textContent.trim();
+            Object.keys(headers).forEach(function(cle) {
+              if (courant === headers[cle]) {
+                var t = trad(cle);
+                if (t) h.textContent = t;
+              }
+            });
+          });
+
+          // 3. Items parents de groupes (sans data-value) : correspondance
+          //    par libellé courant, remplacement par la traduction.
+          var parentsFR = { 'Analyses': 'menu.analyses', 'Cartographie': 'menu.cartographie',
+            'Avancé': 'menu.avance', 'Épidémiologie': 'menu.epidemiologie',
+            'Études': 'menu.etudes', 'Données': 'menu.donnees' };
+          document.querySelectorAll('.nav-sidebar .nav-link:not([data-value]) p').forEach(function(p) {
+            var cle = parentsFR[p.textContent.trim()];
+            if (cle) {
+              var t = trad(cle);
+              if (t) p.textContent = t;
+            }
+          });
+        }
       "))
     ),
 

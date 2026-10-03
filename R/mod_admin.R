@@ -9,6 +9,23 @@ mod_admin_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
+    # ── Chargement des données de démonstration (à la demande) ──
+    shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("database"), " Données de démonstration"),
+          status = "info", solidHeader = TRUE, width = 12,
+          shiny::p("La base démarre vide. Ce bouton charge le jeu de ",
+                   "démonstration (CSV standard) dans la base — à utiliser ",
+                   "une seule fois. Vous pouvez aussi importer vos propres ",
+                   "données via le module Import."),
+          shiny::actionButton(ns("btn_demo"),
+            shiny::tagList(shiny::icon("download"), " Charger les données de démonstration"),
+            class = "btn-info btn-sm")
+        )
+      )
+    ),
+
     shiny::fluidRow(
       shiny::column(3,
         bs4Dash::bs4Card(
@@ -47,10 +64,30 @@ mod_admin_ui <- function(id) {
 mod_admin_server <- function(id, rv_global, con) {
   shiny::moduleServer(id, function(input, output, session) {
 
+    # Chargement des données de démonstration à la demande
+    shiny::observeEvent(input$btn_demo, {
+      shiny::withProgress(message = "Chargement de la démonstration…", {
+        n <- tryCatch(precharger_donnees_csv(con), error = function(e) NULL)
+      })
+      n_rows <- tryCatch(
+        DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM cas_individuels")$n,
+        error = function(e) 0)
+      if (n_rows > 0) {
+        shinyWidgets::sendSweetAlert(session, title = "Données chargées",
+          text = paste(n_rows, "enregistrements de démonstration disponibles.",
+                       "Rechargez la page (F5) pour les afficher."),
+          type = "success")
+      } else {
+        shinyWidgets::sendSweetAlert(session, title = "Échec",
+          text = "Le chargement n'a rien ajouté — vérifiez le CSV de démonstration.",
+          type = "error")
+      }
+    })
+
     output$table_logs <- DT::renderDT({
       # Logs fictifs pour l'interface
       logs <- data.frame(
-        Horodatage = Sys.time() - (1:10) * 3600,
+        Horodatage = Sys.time() - (4:1) * 3600,
         Utilisateur = c("admin", "analyste", "admin", "viewer"),
         Action = c("Connexion", "Export PDF", "Update DB", "Lecture"),
         Niveau = c("INFO", "INFO", "WARN", "INFO")
