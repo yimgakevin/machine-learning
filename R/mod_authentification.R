@@ -411,7 +411,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       "alertes", "notifications",
       "import", "qualite", "audit", "dhis2_export", "rapports",
       "admin", "agent_ia", "manipulation_r",
-      "cas_temoin", "longitudinales", "transversales", "accessibilite"
+      "cas_temoin", "longitudinales", "transversales", "accessibilite", "multivariee"
     )
     droits_complets <- list(
       modules = tous_les_modules,
@@ -702,7 +702,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
               ),
               if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
                 "Decisionnel", tabName = "map_decisionnel"
-              )
+              ),
+              if ("multivariee" %in% mods) bs4Dash::menuSubItem(
+                "Multivariée", tabName = "multivariee"
+              ),
             ),
 
             # ── IA & Prédictions ───────────────────────────────────────────
@@ -899,6 +902,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
             ),
             bs4Dash::tabItem(
               tabName = "carto_inla", mod_carto_inla_ui(ns("carto_inla"))
+            ),
+            bs4Dash::tabItem(
+              tabName = "multivariee",
+              mod_multivariee_ui(ns("multivariee"))
             ),
             bs4Dash::tabItem(
               tabName = "map_decisionnel",
@@ -1128,6 +1135,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     mod_carte_statique_server("carte_statique", df = df, con = con)
     mod_hotspots_server("hotspots", df = df, con = con)
     mod_carto_inla_server("carto_inla", df = df, con = con, rv_global = rv_global)
+    mod_multivariee_server("multivariee", df = df)
     mod_map_decisionnel_server("map_decisionnel", df = df, rv_global = rv_global)
 
     # IA & Prédictions

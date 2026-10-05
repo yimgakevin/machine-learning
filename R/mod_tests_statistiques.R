@@ -22,12 +22,24 @@ mod_tests_statistiques_ui <- function(id) {
             "Type de test",
             choices = c(
               "Test t de Student" = "t_test",
+              "Test t apparié" = "t_paired",
               "Test de Wilcoxon" = "wilcoxon",
+              "Test exact de Fisher" = "fisher",
+              "Test de McNemar" = "mcnemar",
               "Test du Chi²" = "chi2",
               "ANOVA" = "anova",
+              "ANCOVA" = "ancova",
+              "ANOVA mesures répétées" = "anova_rep",
               "Test de Kruskal-Wallis" = "kruskal",
+              "Test de Friedman" = "friedman",
               "Corrélation de Pearson" = "cor_pearson",
-              "Corrélation de Spearman" = "cor_spearman"
+              "Corrélation de Spearman" = "cor_spearman",
+              "Shapiro-Wilk (normalité)" = "shapiro",
+              "Kolmogorov-Smirnov" = "ks_test",
+              "Levene (homogénéité)" = "levene",
+              "Bartlett (variances)" = "bartlett",
+              "Tukey HSD (post-hoc)" = "tukey_hsd",
+              "MANOVA" = "manova"
             ),
             selected = "t_test"
           ),
@@ -403,6 +415,160 @@ run_chi2 <- function(df, var1, var2, max_modalites = 6L) {
       ".") else NULL,
     interpretation_significant = "Les variables sont significativement associées.",
     interpretation_nonsignificant = "Pas d'association significative entre les variables."
+  )
+}
+
+
+# ── Tests expert supplémentaires ─────────────────────────────────────────────
+
+run_fisher <- function(df, var1, var2) {
+  if (!var1 %in% names(df) || !var2 %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  tab <- table(df[[var1]], df[[var2]])
+  test <- fisher.test(tab)
+  list(
+    test = test, p_value = test$p.value,
+    estimate = test$estimate,
+    interpretation_significant = "Association significative entre les variables.",
+    interpretation_nonsignificant = "Pas d'association significative.",
+    avertissement = if (!is.null(test$warning)) "Approximation par simulation Monte Carlo." else NULL
+  )
+}
+
+run_mcnemar <- function(df, var1, var2) {
+  if (!var1 %in% names(df) || !var2 %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  tab <- table(df[[var1]], df[[var2]])
+  test <- mcnemar.test(tab)
+  list(
+    test = test, p_value = test$p.value,
+    statistic = test$statistic,
+    interpretation_significant = "Différence significative entre les proportions appariées.",
+    interpretation_nonsignificant = "Pas de différence significative entre les proportions."
+  )
+}
+
+run_shapiro <- function(df, var) {
+  if (!var %in% names(df)) return(list(erreur = "Variable non trouvée"))
+  x <- df[[var]][!is.na(df[[var]])]
+  if (length(x) < 3 || length(x) > 5000) {
+    return(list(erreur = "Taille d'échantillon hors limites (3–5000)."))
+  }
+  test <- shapiro.test(x)
+  list(
+    test = test, p_value = test$p.value,
+    statistic = test$statistic,
+    interpretation_significant = "Distribution non normale (rejeter H0).",
+    interpretation_nonsignificant = "Distribution compatible avec la normalité."
+  )
+}
+
+run_ks <- function(df, var1, var2) {
+  if (!var1 %in% names(df) || !var2 %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  x1 <- df[[var1]][!is.na(df[[var1]])]
+  x2 <- df[[var2]][!is.na(df[[var2]])]
+  test <- ks.test(x1, x2)
+  list(
+    test = test, p_value = test$p.value,
+    statistic = test$statistic,
+    interpretation_significant = "Les deux distributions sont significativement différentes.",
+    interpretation_nonsignificant = "Pas de différence significative entre les distributions."
+  )
+}
+
+run_levene <- function(df, var_quant, var_factor) {
+  if (!var_quant %in% names(df) || !var_factor %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  d <- df[!is.na(df[[var_quant]]) & !is.na(df[[var_factor]]), ]
+  res <- car::leveneTest(as.formula(paste(var_quant, "~", var_factor)), data = d)
+  list(
+    test = res, p_value = res[["Pr(>F)"]][1],
+    statistic = res[["F value"]][1],
+    interpretation_significant = "Variances hétérogènes (violer l'hypothèse d'homogénéité).",
+    interpretation_nonsignificant = "Variances homogènes entre les groupes."
+  )
+}
+
+run_bartlett <- function(df, var_quant, var_factor) {
+  if (!var_quant %in% names(df) || !var_factor %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  form <- as.formula(paste(var_quant, "~", var_factor))
+  test <- bartlett.test(form, data = df)
+  list(
+    test = test, p_value = test$p.value,
+    statistic = test$statistic,
+    interpretation_significant = "Variances significativement différentes entre les groupes.",
+    interpretation_nonsignificant = "Variances homogènes entre les groupes."
+  )
+}
+
+run_t_paired <- function(df, v1, v2) {
+  if (!v1 %in% names(df) || !v2 %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  x1 <- df[[v1]][!is.na(df[[v1]]) & !is.na(df[[v2]])]
+  x2 <- df[[v2]][!is.na(df[[v1]]) & !is.na(df[[v2]])]
+  if (length(x1) < 2) return(list(erreur = "Trop peu de paires valides."))
+  test <- t.test(x1, x2, paired = TRUE)
+  d_cohen <- mean(x1 - x2, na.rm = TRUE) / sd(x1 - x2, na.rm = TRUE)
+  list(
+    test = test, p_value = test$p.value,
+    statistic = test$statistic,
+    cohens_d = round(d_cohen, 3),
+    interpretation_significant = "Différence significative entre les mesures appariées.",
+    interpretation_nonsignificant = "Pas de différence significative entre les mesures."
+  )
+}
+
+run_tukey <- function(df, var_quant, var_factor) {
+  if (!var_quant %in% names(df) || !var_factor %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  form <- as.formula(paste(var_quant, "~", var_factor))
+  fit <- aov(form, data = df)
+  tk <- TukeyHSD(fit)
+  list(
+    test = tk, p_value = NA_real_,
+    interpretation_significant = "Comparaisons multiples par méthode de Tukey HSD.",
+    interpretation_nonsignificant = ""
+  )
+}
+
+run_manova <- function(df, vars_quant, var_factor) {
+  if (!all(vars_quant %in% names(df)) || !var_factor %in% names(df)) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  d <- df[complete.cases(df[, c(vars_quant, var_factor)]), ]
+  y <- as.matrix(d[, vars_quant, drop = FALSE])
+  fit <- manova(y ~ d[[var_factor]])
+  s <- summary(fit, test = "Wilks")
+  p_val <- s$stats[1, "Pr(>F)"]
+  list(
+    test = s, p_value = p_val,
+    statistic = s$stats[1, "approx F"],
+    interpretation_significant = "Effet multivarié significatif du facteur.",
+    interpretation_nonsignificant = "Pas d'effet multivarié significatif."
+  )
+}
+
+run_friedman <- function(df, var_quant, var_factor, bloc) {
+  if (!var_quant %in% names(df)) return(list(erreur = "Variable non trouvée"))
+  wide <- reshape(df[, c(bloc, var_factor, var_quant)],
+                  idvar = bloc, timevar = var_factor, direction = "wide")
+  mat <- as.matrix(wide[, -1])
+  if (ncol(mat) < 2) return(list(erreur = "Au moins 2 mesures appariées requises."))
+  test <- friedman.test(mat)
+  list(
+    test = test, p_value = test$p.value,
+    statistic = test$statistic,
+    interpretation_significant = "Différence significative entre les mesures répétées.",
+    interpretation_nonsignificant = "Pas de différence significative."
   )
 }
 
