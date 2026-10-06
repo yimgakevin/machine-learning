@@ -682,6 +682,9 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
               ),
               if ("tests" %in% mods) bs4Dash::menuSubItem(
                 "Tests", tabName = "tests"
+              ),
+              if ("multivariee" %in% mods) bs4Dash::menuSubItem(
+                "Multivariée", tabName = "multivariee"
               )
             ),
 
@@ -702,9 +705,6 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
               ),
               if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
                 "Decisionnel", tabName = "map_decisionnel"
-              ),
-              if ("multivariee" %in% mods) bs4Dash::menuSubItem(
-                "Multivariée", tabName = "multivariee"
               ),
             ),
 
