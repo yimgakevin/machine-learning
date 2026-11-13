@@ -1251,11 +1251,15 @@ precharger_donnees_csv <- function(con) {
 # GESTION DES COMPTES (page d'inscription)
 # =============================================================================
 
-#' Hache un mot de passe avec un sel par utilisateur (sha256 salé)
-#'
-#' @export
-hasher_mdp <- function(salt, mot_de_passe) {
+#' Hash legacy SHA-256 retained only to migrate pre-existing accounts.
+hasher_mdp_legacy <- function(salt, mot_de_passe) {
   digest::digest(paste0("malaria$", salt, "$", mot_de_passe), algo = "sha256")
+}
+
+#' Hash a password with libsodium's memory-hard password algorithm.
+#' @export
+hasher_mdp <- function(mot_de_passe) {
+  sodium::password_store(mot_de_passe)
 }
 
 #' Crée un compte utilisateur via la page d'inscription
@@ -1289,10 +1293,6 @@ creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
     return(list(ok = FALSE, message = "Vous devez accepter la journalisation des accès."))
   }
 
-  reserves <- c("admin", "analyste", "viewer", "supervisor")
-  if (tolower(identifiant) %in% tolower(reserves)) {
-    return(list(ok = FALSE, message = "Cet identifiant est réservé."))
-  }
   existe <- tryCatch(
     DBI::dbGetQuery(con, "SELECT COUNT(*) n FROM utilisateurs WHERE lower(identifiant) = lower(?)",
                     params = list(identifiant))$n,
@@ -1301,24 +1301,22 @@ creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
     return(list(ok = FALSE, message = "Cet identifiant est déjà utilisé."))
   }
 
-  salt <- paste0(sample(c(letters, LETTERS, 0:9), 24, replace = TRUE), collapse = "")
-  hash <- hasher_mdp(salt, mot_de_passe)
+  hash <- hasher_mdp(mot_de_passe)
   tryCatch({
     DBI::dbExecute(con,
       "INSERT INTO utilisateurs (identifiant, email, mot_de_passe_hash, salt, nom_complet, organisation, region, role, statut)
-       VALUES (?, ?, ?, ?, ?, ?, 'Toutes', 'viewer', 'actif')",
-      params = list(identifiant, email, hash, salt, nom_complet, organisation))
+       VALUES (?, ?, ?, 'sodium', ?, ?, 'Toutes', 'standard', 'actif')",
+      params = list(identifiant, email, hash, nom_complet, organisation))
     list(ok = TRUE, message = "Compte créé avec succès.")
   }, error = function(e) list(ok = FALSE, message = paste("Erreur :", conditionMessage(e))))
 }
 
-#' Vérifie un identifiant + mot de passe (hachage salé en base)
+#' Vérifie un identifiant + mot de passe avec migration transparente vers sodium.
 #'
 #' @return data.frame utilisateur (username, role, nom_complet, region) ou vide
 #' @export
 verifier_utilisateur_db <- function(con, identifiant, mot_de_passe) {
-  vide <- data.frame(username = character(0), role = character(0),
-                     nom_complet = character(0), region = character(0))
+  vide <- data.frame(username = character(0), nom_complet = character(0))
   if (is.null(con) || !DBI::dbIsValid(con)) return(vide)
   u <- tryCatch(
     DBI::dbGetQuery(con,
@@ -1328,20 +1326,31 @@ verifier_utilisateur_db <- function(con, identifiant, mot_de_passe) {
     error = function(e) vide)
   if (nrow(u) == 0) return(vide)
   attendu <- u$mot_de_passe_hash[1]
-  fourni <- hasher_mdp(u$salt[1], mot_de_passe)
-  # Comparaison à temps constant (évite les fuites de timing)
-  ok <- nchar(attendu) == nchar(fourni) &&
-    sum(charToRaw(attendu) != charToRaw(fourni)) == 0
+  is_sodium <- startsWith(attendu, "$7$")
+  ok <- if (is_sodium) {
+    isTRUE(tryCatch(sodium::password_verify(attendu, mot_de_passe), error = function(e) FALSE))
+  } else {
+    fourni <- hasher_mdp_legacy(u$salt[1], mot_de_passe)
+    nchar(attendu) == nchar(fourni) && sum(charToRaw(attendu) != charToRaw(fourni)) == 0
+  }
   if (!ok) return(vide)
-  data.frame(username = u$identifiant[1], role = u$role[1],
-             nom_complet = u$nom_complet[1], region = u$region[1],
+  if (!is_sodium) {
+    tryCatch(DBI::dbExecute(con,
+      "UPDATE utilisateurs SET mot_de_passe_hash = ?, salt = 'sodium' WHERE identifiant = ?",
+      params = list(hasher_mdp(mot_de_passe), u$identifiant[1])), error = function(e) NULL)
+  }
+  data.frame(username = u$identifiant[1],
+             role = u$role[1],
+             nom_complet = u$nom_complet[1],
+             region = u$region[1] %||% "Toutes",
              stringsAsFactors = FALSE)
 }
 
 #' Amorce les comptes de démonstration (hachage salé en base, une fois)
 #' @export
 seed_comptes_demo <- function(con) {
-  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
+  warning("Les comptes de demonstration sont desactives.", call. = FALSE)
+  return(invisible(NULL))
   comptes <- data.frame(
     identifiant = c("admin", "analyste", "viewer", "supervisor"),
     mdp         = c("admin123", "analyste123", "viewer123", "supervisor123"),
@@ -1410,15 +1419,15 @@ valider_token_souvenir <- function(con, token) {
   hash <- digest::digest(token, algo = "sha256")
   u <- tryCatch(
     DBI::dbGetQuery(con,
-      "SELECT t.identifiant, u.role, u.nom_complet, u.region
+      "SELECT t.identifiant, u.nom_complet
        FROM sessions_tokens t
        JOIN utilisateurs u ON lower(u.identifiant) = lower(t.identifiant)
        WHERE t.token_hash = ? AND t.expire_le > now() AND u.statut = 'actif'",
       params = list(hash)),
     error = function(e) NULL)
   if (is.null(u) || nrow(u) == 0) return(NULL)
-  data.frame(username = u$identifiant[1], role = u$role[1],
-             nom_complet = u$nom_complet[1], region = u$region[1],
+  data.frame(username = u$identifiant[1],
+             nom_complet = u$nom_complet[1],
              stringsAsFactors = FALSE)
 }
 

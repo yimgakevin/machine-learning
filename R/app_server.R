@@ -12,9 +12,10 @@ app_server <- function(input, output, session) {
   
   rv_global <- shiny::reactiveValues(
     user         = NULL,
-    # Plage élargie pour couvrir les données historiques du CSV de démonstration
-    date_debut   = as.Date("2019-01-01"),
-    date_fin     = Sys.Date(),
+    # La base démarre vide et l'application accepte les jeux de données
+    # historiques comme prospectifs sans les exclure par défaut.
+    date_debut   = as.Date("1900-01-01"),
+    date_fin     = as.Date("2100-12-31"),
     granularite  = "month",
     last_refresh = Sys.time(),
     lang         = "fr"

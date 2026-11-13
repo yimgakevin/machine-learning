@@ -102,6 +102,32 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
             )
           ),
 
+          shiny::fluidRow(
+            shiny::column(12,
+              bs4Dash::bs4Card(
+                title = shiny::tagList(shiny::icon("sliders"), " Filtres généraux"),
+                status = "primary", solidHeader = TRUE, width = 12,
+                shiny::fluidRow(
+                  shiny::column(5, shiny::dateRangeInput(
+                    ns("global_dates"), "Période d'analyse",
+                    start = min(d$date, na.rm = TRUE), end = max(d$date, na.rm = TRUE),
+                    min = min(d$date, na.rm = TRUE), max = max(d$date, na.rm = TRUE),
+                    separator = " au "
+                  )),
+                  shiny::column(3, shiny::selectInput(
+                    ns("global_granularity"), "Granularité",
+                    choices = c("Jour" = "day", "Semaine" = "week", "Mois" = "month", "Année" = "year"),
+                    selected = rv_global$granularite %||% "month"
+                  )),
+                  shiny::column(4, shiny::tags$div(
+                    style = "padding-top: 29px; color: #5b6d73;",
+                    shiny::icon("circle-info"), " Ces filtres s'appliquent à tous les modules."
+                  ))
+                )
+              )
+            )
+          ),
+
           # ── RANGÉE DE TUILES KPI (style Power BI) ──────────────────────
           shiny::fluidRow(
             shiny::column(3, shiny::div(class = "pbi-kpi pbi-primary",
@@ -250,6 +276,20 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
         )
       }
     })
+
+    shiny::observeEvent(input$global_dates, {
+      dates <- input$global_dates
+      if (!is.null(rv_global) && length(dates) == 2 && all(!is.na(dates))) {
+        rv_global$date_debut <- as.Date(dates[1])
+        rv_global$date_fin <- as.Date(dates[2])
+      }
+    }, ignoreInit = TRUE)
+
+    shiny::observeEvent(input$global_granularity, {
+      if (!is.null(rv_global)) {
+        rv_global$granularite <- input$global_granularity %||% "month"
+      }
+    }, ignoreInit = TRUE)
 
     # ── FILTRES DYNAMIQUES ─────────────────────────────────────────────────
     output$dynamic_filters_ui <- shiny::renderUI({

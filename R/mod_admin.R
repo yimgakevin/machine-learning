@@ -10,7 +10,7 @@ mod_admin_ui <- function(id) {
 
   shiny::tagList(
     # ── Chargement des données de démonstration (à la demande) ──
-    shiny::fluidRow(
+    if (identical(Sys.getenv("MALARIA_ENABLE_DEMO"), "1")) shiny::fluidRow(
       shiny::column(12,
         bs4Dash::bs4Card(
           title = shiny::tagList(shiny::icon("database"), " Données de démonstration"),
@@ -35,10 +35,7 @@ mod_admin_ui <- function(id) {
             icon = shiny::icon("user-plus"), class = "btn-primary btn-block"
           ),
           shiny::hr(),
-          shinyWidgets::pickerInput(
-            ns("admin_role_filter"), "Filtrer par rôle",
-            choices = c("Admin", "Analyste", "Viewer")
-          )
+          shiny::p("Tous les comptes authentifies disposent du meme acces.")
         )
       ),
       shiny::column(9,
@@ -66,6 +63,7 @@ mod_admin_server <- function(id, rv_global, con) {
 
     # Chargement des données de démonstration à la demande
     shiny::observeEvent(input$btn_demo, {
+      if (!identical(Sys.getenv("MALARIA_ENABLE_DEMO"), "1")) return()
       shiny::withProgress(message = "Chargement de la démonstration…", {
         n <- tryCatch(precharger_donnees_csv(con), error = function(e) NULL)
       })
