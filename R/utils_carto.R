@@ -23,6 +23,15 @@ charger_polygones_gadm <- function(niveau = 1L) {
   poly <- lapply(motifs, function(f) {
     x <- tryCatch(readRDS(f), error = function(e) NULL)
     if (is.null(x)) return(NULL)
+    # réinitialiser les rownames du data.frame ET du sfc AVANT toute
+    # sous-sélection — sinon sf lève « get1index » (rownames dupliqués
+    # dans les fichiers GADM du cache)
+    rownames(x) <- NULL
+    g <- tryCatch(sf::st_geometry(x), error = function(e) NULL)
+    if (!is.null(g)) {
+      rownames(g) <- NULL
+      x <- sf::st_set_geometry(x, g)
+    }
     garder <- intersect(c("GID_0", "COUNTRY", "NAME_1", "NAME_2", "geometry"),
                         names(x))
     x[, garder, drop = FALSE]
@@ -33,6 +42,11 @@ charger_polygones_gadm <- function(niveau = 1L) {
   # rbind crée des row names dupliqués (« 1.1 », « 1.2 »…) : ils cassent la
   # sous-indexation sf (get1index). On les réinitialise.
   rownames(out) <- NULL
+  g <- tryCatch(sf::st_geometry(out), error = function(e) NULL)
+  if (!is.null(g)) {
+    rownames(g) <- NULL
+    out <- sf::st_set_geometry(out, g)
+  }
   # Réparer les géométries invalides + désactiver S2 (le moteur sphérique
   # rejette certains anneaux GADM : « Loop ... is not valid »). En planaire
   # (GEOS) les prédicats passent — précision largement suffisante ici.
@@ -176,3 +190,112 @@ joindre_pays_polygones <- function(agg, poly = NULL,
   out
 }
 
+
+# =============================================================================
+# Agrégation générique point-dans-polygone (districts)
+#
+# Joint chaque observation individuelle au polygone GADM L2 qui la contient
+# (st_intersects planaire — S2 désactivé dans charger_polygones_gadm), puis
+# agrège les indicateurs par polygone. Indépendante des noms de districts :
+# fonctionne même quand district_nom ne correspond pas à NAME_2.
+# =============================================================================
+
+#' Agrège les observations individuelles dans les polygones GADM L2 (districts)
+#'
+#' @param df tibble individuel avec latitude/longitude (colonnes dérivées
+#'   cas_positif/deces_bin utilisées si présentes)
+#' @param poly objet sf GADM niveau 2 (charger_polygones_gadm(2))
+#' @return sf polygones avec Consultations, Positifs, Testes, Deces, Tpr
+#' @export
+agreger_districts_polygones <- function(df, poly) {
+  if (is.null(df) || nrow(df) == 0 || is.null(poly) || nrow(poly) == 0) {
+    return(NULL)
+  }
+  if (!all(c("latitude", "longitude") %in% names(df))) return(NULL)
+
+  pts <- df[!is.na(df$latitude) & !is.na(df$longitude), , drop = FALSE]
+  if (nrow(pts) == 0) return(NULL)
+
+  pts_sf <- sf::st_as_sf(pts, coords = c("longitude", "latitude"),
+                         crs = sf::st_crs(4326), remove = FALSE)
+  # polygones valides + planaire
+  poly_v <- tryCatch(sf::st_make_valid(poly), error = function(e) poly)
+
+  # ── Restriction géographique : ne garder que les polygones intersectant
+  # la bbox des points (le cache GADM L2 contient tous les pays — plus de
+  # 9 000 polygones — la jointure complète serait lourde et fragile).
+  poly_v <- tryCatch({
+    bb_pts <- sf::st_bbox(pts_sf)
+    bb_zone <- sf::st_bbox(
+      c(xmin = bb_pts[["xmin"]] - 2, ymin = bb_pts[["ymin"]] - 2,
+        xmax = bb_pts[["xmax"]] + 2, ymax = bb_pts[["ymax"]] + 2),
+      crs = sf::st_crs(4326))
+    bbox_sf <- sf::st_as_sfc(bb_zone)
+    sel <- lengths(sf::st_intersects(poly_v, bbox_sf)) > 0
+    poly_v[sel, , drop = FALSE]
+  }, error = function(e) poly_v)
+  if (nrow(poly_v) == 0) return(NULL)
+
+  # indicateurs par point — robuste aux colonnes absentes selon le niveau
+  # de données (individuel : test_TDR/goutte_epaisse ; agrégé : cas_confirmes)
+  col_tdr <- dash_col(pts, c("test_TDR", "tdr"))
+  col_gg <- dash_col(pts, c("goutte_epaisse"))
+  col_dec <- dash_col(pts, c("deces", "evolution_clinique", "statut_suivi"))
+
+  pos <- if ("cas_positif" %in% names(pts)) {
+    as.numeric(pts$cas_positif %in% 1)
+  } else if ("cas_confirmes" %in% names(pts) && is.numeric(pts$cas_confirmes)) {
+    as.numeric(pts$cas_confirmes)
+  } else if (!is.null(col_tdr) || !is.null(col_gg)) {
+    p1 <- if (!is.null(col_tdr)) dash_positif(pts[[col_tdr]]) else logical(0)
+    p2 <- if (!is.null(col_gg)) dash_positif(pts[[col_gg]]) else logical(0)
+    as.numeric(if (length(p1) == nrow(pts)) p1 | p2 else
+      if (length(p2) == nrow(pts)) p2 else rep(FALSE, nrow(pts)))
+  } else rep(1, nrow(pts))
+
+  dec <- if ("deces_bin" %in% names(pts)) as.numeric(pts$deces_bin %in% 1) else
+    if (!is.null(col_dec)) as.numeric(dash_deces(pts[[col_dec]])) else
+      if ("deces" %in% names(pts) && is.numeric(pts$deces)) as.numeric(pts$deces) else
+        rep(0, nrow(pts))
+
+  testes <- if (!is.null(col_tdr)) {
+    as.numeric(!is.na(pts[[col_tdr]]) & pts[[col_tdr]] != "")
+  } else if ("cas_testes" %in% names(pts) && is.numeric(pts$cas_testes)) {
+    as.numeric(pts$cas_testes)
+  } else rep(1, nrow(pts))
+
+  pts_sf$consult <- 1
+  pts_sf$pos <- pos
+  pts_sf$test <- testes
+  pts_sf$dec <- dec
+
+  # jointure spatiale point → polygone
+  joins <- tryCatch(
+    sf::st_intersects(pts_sf, poly_v, sparse = TRUE),
+    error = function(e) NULL
+  )
+  if (is.null(joins)) return(NULL)
+  idx <- vapply(joins, function(j) if (length(j) > 0) j[1] else NA_integer_,
+                integer(1))
+  pts_sf$poly_idx <- idx
+
+  aggs <- lapply(seq_len(nrow(poly_v)), function(i) {
+    sub <- pts_sf[!is.na(pts_sf$poly_idx) & pts_sf$poly_idx == i, , drop = FALSE]
+    data.frame(
+      Consultations = nrow(sub),
+      Positifs = sum(sub$pos, na.rm = TRUE),
+      Testes = sum(sub$test, na.rm = TRUE),
+      Deces = sum(sub$dec, na.rm = TRUE)
+    )
+  })
+  agg <- do.call(rbind, aggs)
+  out <- poly_v
+  out$Consultations <- agg$Consultations
+  out$Positifs <- agg$Positifs
+  out$Testes <- agg$Testes
+  out$Deces <- agg$Deces
+  out$Tpr <- ifelse(out$Testes > 0, round(100 * out$Positifs / out$Testes, 1), NA_real_)
+  # conserver les polygones avec au moins une observation en premier
+  out <- out[order(-out$Consultations), ]
+  out
+}

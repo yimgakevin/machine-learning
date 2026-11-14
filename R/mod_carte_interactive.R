@@ -1,5 +1,6 @@
 # Module Carte Interactive (Leaflet) — niveau expert
-# Points clusterisés + choroplèthe pays (GADM) + symboles proportionnels
+# Choroplèthe districts (GADM L2, jointure spatiale) + choroplèthe pays
+# + symboles proportionnels + points clusterisés + carte de chaleur
 # + animation temporelle (slider de période).
 # =============================================================================
 
@@ -17,24 +18,26 @@ mod_carte_interactive_ui <- function(id) {
           shinyWidgets::pickerInput(
             ns("mode_rendu"), "Mode de rendu",
             choices = c(
-              "Points (districts)"     = "points",
-              "Choroplèthe (pays)"     = "choroplethe",
+              "Choroplèthe (districts)" = "choroplethe_districts",
+              "Choroplèthe (pays)"      = "choroplethe",
+              "Points (observations)"   = "points",
               "Symboles proportionnels" = "proportionnel"
             ),
-            selected = "choroplethe"
+            selected = "choroplethe_districts"
           ),
           shiny::selectInput(
-            ns("var_map"), "Variable à afficher",
+            ns("var_map"), "Indicateur à afficher",
             choices = c(
-              "Cas confirmés" = "cas_confirmes",
-              "Incidence / 1000" = "incidence",
+              "Cas confirmés" = "pos",
+              "Consultations" = "consult",
               "TPR (%)" = "tpr",
               "Décès" = "deces"
-            )
+            ),
+            selected = "pos"
           ),
           shiny::selectInput(
             ns("base_map"), "Fond de carte",
-            choices = c("Rues", "Satellite", "Terrain", "Minimaliste")
+            choices = c("Clair", "Rues", "Satellite", "Terrain", "Sombre")
           ),
           shiny::sliderInput(ns("periode"), "Période (animation temporelle)",
                              min = 1, max = 12, value = c(1, 12), step = 1,
@@ -45,8 +48,7 @@ mod_carte_interactive_ui <- function(id) {
             value = TRUE, status = "success"
           ),
           shinyWidgets::materialSwitch(
-            ns("show_heatmap"), "Carte de chaleur",
-            value = FALSE, status = "danger"
+            ns("show_heatmap"), "Carte de chaleur", value = FALSE, status = "danger"
           )
         ),
         bs4Dash::bs4Card(
@@ -77,15 +79,20 @@ mod_carte_interactive_ui <- function(id) {
 mod_carte_interactive_server <- function(id, df, con) {
   shiny::moduleServer(id, function(input, output, session) {
 
-    fonds <- c("Rues" = leaflet::providers$OpenStreetMap,
-               "Satellite" = leaflet::providers$Esri.WorldImagery,
-               "Terrain" = leaflet::providers$OpenTopoMap,
-               "Minimaliste" = leaflet::providers$CartoDB.DarkMatter)
+    # CartoDB exige désormais une clé API — fonds libres uniquement
+    fonds <- c(
+      "Clair" = leaflet::providers$OpenStreetMap,
+      "Rues" = leaflet::providers$OpenStreetMap,
+      "Satellite" = leaflet::providers$Esri.WorldImagery,
+      "Terrain" = leaflet::providers$OpenTopoMap,
+      "Sombre" = leaflet::providers$Esri.WorldGrayCanvas
+    )
 
     # ── Données avec coordonnées ─────────────────────────────────────────────
     data_geo <- shiny::reactive({
       d <- df()
-      if (nrow(d) == 0) return(NULL)
+      if (!is.data.frame(d) || nrow(d) == 0) return(NULL)
+      if (!all(c("latitude", "longitude") %in% names(d))) return(NULL)
       d |>
         dplyr::filter(!is.na(latitude), !is.na(longitude))
     })
@@ -94,16 +101,23 @@ mod_carte_interactive_server <- function(id, df, con) {
     periodes_dispo <- shiny::reactive({
       geo <- data_geo()
       shiny::req(geo)
-      p <- sort(unique(format(as.Date(geo$date), "%Y-%m")))
-      p
+      sort(unique(format(as.Date(geo$date), "%Y-%m")))
     })
 
     shiny::observe({
       p <- periodes_dispo()
       if (length(p) < 1) return()
-      shiny::updateSliderInput(session, "periode",
-                               min = 1, max = length(p),
-                               value = c(1, length(p)))
+      # GUARD anti-boucle : ne mettre à jour que si les bornes changent
+      # (un updateSliderInput inconditionnel invalide input$periode, dont
+      # dépend geo_filtre → boucle d'invalidation infinie)
+      cur <- input$periode
+      want <- c(1L, length(p))
+      if (is.null(cur) || length(cur) != 2 || cur[1] != want[1] ||
+          cur[2] != want[2]) {
+        shiny::updateSliderInput(session, "periode",
+                                 min = 1, max = length(p),
+                                 value = want)
+      }
     })
 
     geo_filtre <- shiny::reactive({
@@ -116,7 +130,49 @@ mod_carte_interactive_server <- function(id, df, con) {
       geo[format(as.Date(geo$date), "%Y-%m") %in% sel, , drop = FALSE]
     })
 
-    # ── Polygones pays + agrégats ────────────────────────────────────────────
+    # ── Polygones districts (GADM L2) — CACHE NON-RÉACTIF ───────────────────
+    # Le calcul de jointure spatiale est lourd (~15 s sur le cache GADM
+    # complet). Il est calculé UNE FOIS par jeu de données dans un observer
+    # dédié (les retries ne l'annulent pas en cours de calcul), puis stocké
+    # dans un reactiveVal lu par le rendu de la carte.
+    sf_districts_cache <- shiny::reactiveVal(NULL)
+    districts_computed_for <- shiny::reactiveVal(0L)
+    carto_retries <- shiny::reactiveVal(0L)
+
+    shiny::observe({
+      geo <- tryCatch(data_geo(), error = function(e) NULL)
+      if (is.null(geo) || nrow(geo) == 0) {
+        # auto-rescheduling : cet observer DOIT se ré-exécuter tant que le
+        # cache n'est pas rempli — la tempête d'invalidations du login peut
+        # annuler un calcul en cours ; sans timer il ne serait jamais repris
+        shiny::invalidateLater(10000, session)
+        return()
+      }
+      # déjà calculé pour ce volume de données ?
+      if (districts_computed_for() == nrow(geo)) return()
+      # programme une reprise si ce run est annulé par une invalidation
+      shiny::invalidateLater(20000, session)
+
+      poly <- tryCatch(charger_polygones_gadm(2), error = function(e) NULL)
+      if (is.null(poly)) return()
+
+      res <- tryCatch(agreger_districts_polygones(geo, poly),
+                      error = function(e) {
+                        logger::log_error("[CARTO] agreter districts : {conditionMessage(e)}")
+                        NULL
+                      })
+      if (!is.null(res) && nrow(res) > 0) {
+        districts_computed_for(nrow(geo))
+        carto_retries(0L)
+        sf_districts_cache(res)
+        logger::log_info("[CARTO] cache districts: {nrow(res)} polygones")
+      } else if (carto_retries() < 10) {
+        carto_retries(carto_retries() + 1L)
+        shiny::invalidateLater(15000, session)
+      }
+    })
+
+    # ── Polygones pays (GADM L1) — calcul léger, réactif simple ────────────
     sf_pays <- shiny::reactive({
       agg <- agreger_par_pays(geo_filtre())
       if (is.null(agg)) return(NULL)
@@ -128,8 +184,8 @@ mod_carte_interactive_server <- function(id, df, con) {
     # ── Rendu de la carte ────────────────────────────────────────────────────
     output$map <- leaflet::renderLeaflet({
       leaflet::leaflet() |>
-        leaflet::addProviderTiles(fonds[[input$base_map %||% "Rues"]]) |>
-        leaflet::setView(lng = 20, lat = 5, zoom = 3)
+        leaflet::addProviderTiles(fonds[["Clair"]]) |>
+        leaflet::setView(lng = 14, lat = 6, zoom = 5)
     })
 
     # Changement de fond de carte
@@ -140,75 +196,184 @@ mod_carte_interactive_server <- function(id, df, con) {
     })
 
     # ── Mise à jour réactive selon le mode ───────────────────────────────────
+    # Pendant la phase d'initialisation de session (jointures spatiales des
+    # autres modules), les réactifs lourds sont souvent CANCELLED avant
+    # d'aboutir : mécanisme de retry borné via invalidateLater.
+    carto_retries <- shiny::reactiveVal(0L)
+
     shiny::observe({
-      mode <- input$mode_rendu %||% "choroplethe"
-      var  <- input$var_map %||% "cas_confirmes"
+      # dépendance à df() : après login, main_app_ui et les bindings leaflet
+      # sont reconstruits — sans cette dépendance l'observer ne re-jouerait
+      # pas et les polygones ne seraient jamais dessinés sur le nouveau widget
+      dd_rebind <- tryCatch(nrow(df()), error = function(e) 0L)
+      # redraw périodique léger (le cache sf est déjà calculé) : garantit le
+      # dessin après la tempête d'invalidations du login qui annule les runs
+      shiny::invalidateLater(15000, session)
+      mode <- input$mode_rendu %||% "choroplethe_districts"
+      var <- input$var_map %||% "pos"
+      var_label <- switch(var, pos = "Cas confirmés", consult = "Consultations",
+                          tpr = "TPR (%)", deces = "Décès")
 
       leaflet::leafletProxy("map") |>
         leaflet::clearMarkers() |>
         leaflet::clearShapes() |>
-        leaflet::clearControls()
+        leaflet::clearControls() |>
+        leaflet::clearGroup(group = "heatmap")
 
-      if (mode == "choroplethe") {
-        sf <- sf_pays()
-        shiny::req(sf)
-        domaine <- sf[[var]]
-        if (var == "tpr") domaine <- sf$tpr_moyen
-        pal <- leaflet::colorNumeric("YlOrRd", domaine, na.color = "#dddddd")
+      if (mode %in% c("choroplethe_districts", "choroplethe")) {
+        logger::log_info("[CARTO] observer: mode={mode} cache={if (mode == 'choroplethe_districts') nrow(sf_districts_cache() %||% data.frame()) else 'pays'}")
+        sf <- if (mode == "choroplethe_districts") {
+          sf_districts_cache()
+        } else {
+          tryCatch(sf_pays(), error = function(e) NULL)
+        }
+        if (is.null(sf) || nrow(sf) == 0) {
+          if (carto_retries() < 12) {
+            carto_retries(carto_retries() + 1L)
+            shiny::invalidateLater(5000, session)
+          }
+          return()
+        }
+        carto_retries(0L)
 
+        if (mode == "choroplethe_districts") {
+          domaine <- switch(var, pos = sf$Positifs, consult = sf$Consultations,
+                            tpr = sf$Tpr, deces = sf$Deces)
+          nom_zone <- "NAME_2"
+          popup <- paste0(
+            "<b>", sf[[nom_zone]], "</b><br>",
+            "Consultations : ", scales::comma(sf$Consultations), "<br>",
+            "Cas confirmés : ", scales::comma(sf$Positifs), "<br>",
+            "TPR : ", ifelse(is.na(sf$Tpr), "—", paste0(sf$Tpr, "%")), "<br>",
+            "Décès : ", scales::comma(sf$Deces)
+          )
+        } else {
+          domaine <- switch(var, pos = sf$cas_confirmes, consult = sf$consultations,
+                            tpr = 100 * sf$tpr_moyen, deces = sf$deces)
+          nom_zone <- "COUNTRY"
+          popup <- glue::glue(
+            "<b>{sf$COUNTRY}</b><br>Cas confirmés : ",
+            "{scales::comma(sf$cas_confirmes)}<br>Décès : ",
+            "{scales::comma(sf$deces)}<br>TPR : {round(100*sf$tpr_moyen, 1)}%"
+          )
+        }
+        domaine <- as.numeric(domaine)
+        if (all(is.na(domaine))) return()
+
+        pal <- leaflet::colorNumeric("YlOrRd", domain = domaine, na.color = "#dddddd")
+
+        logger::log_info("[CARTO] addPolygons: {nrow(sf)} polygones, domaine ok={!all(is.na(domaine))}")
         leaflet::leafletProxy("map", data = sf) |>
           leaflet::addPolygons(
             fillColor = ~pal(domaine),
             fillOpacity = 0.75, weight = 0.7, color = "#4a646e",
             highlight = leaflet::highlightOptions(weight = 2.5,
                                                   fillOpacity = 0.95),
-            popup = ~glue::glue(
-              "<b>{COUNTRY}</b><br>Cas confirmés : ",
-              "{scales::comma(cas_confirmes)}<br>Décès : ",
-              "{scales::comma(deces)}<br>TPR : {round(100*tpr_moyen, 1)}%"
-            )
+            popup = popup
           ) |>
           leaflet::addLegend("bottomright", pal = pal, values = domaine,
-                             title = var)
+                             title = var_label)
+
+        # info latérale
+        output$map_info <- shiny::renderUI({
+          shiny::tagList(
+            shiny::p(shiny::strong("Mode : "),
+              if (mode == "choroplethe_districts") "Choroplèthe districts" else "Choroplèthe pays"),
+            shiny::p(shiny::strong("Zones couvertes : "), sum(sf$Consultations > 0)),
+            shiny::p(shiny::strong("Observations cartographiées : "),
+                     scales::comma(sum(sf$Consultations))),
+            shiny::p(shiny::strong("Cas confirmés : "), scales::comma(sum(sf$Positifs, na.rm = TRUE))),
+            shiny::p(class = "text-muted small",
+              "Jointure spatiale point-dans-polygone (GADM). Les zones sans observation sont grisées.")
+          )
+        })
 
       } else if (mode == "proportionnel") {
-        sf <- sf_pays()
+        sf <- sf_districts_cache()
         shiny::req(sf)
-        # Centroïdes par pays (somme des polygones par GID_0)
-        cent <- sf::st_centroid(
-          sf::st_make_valid(sf::st_union(sf[, "GID_0"], by_feature = TRUE))
-        )
-        cent$cas_confirmes <- tapply(sf$cas_confirmes, sf$GID_0, sum)[cent$GID_0]
-        cent$COUNTRY <- tapply(as.character(sf$COUNTRY), sf$GID_0,
-                               function(x) x[1])[cent$GID_0]
-        r <- sqrt(scales::rescale(cent$cas_confirmes, to = c(8, 42)))
-        leaflet::leafletProxy("map", data = cent) |>
+        vals <- switch(var, pos = sf$Positifs, consult = sf$Consultations,
+                       tpr = sf$Tpr, deces = sf$Deces)
+        vals <- as.numeric(vals)
+        if (all(is.na(vals))) return()
+        rmax <- max(vals, na.rm = TRUE)
+        r <- if (rmax > 0) sqrt(scales::rescale(vals, to = c(8, 42))) else rep(8, nrow(sf))
+        cent <- suppressWarnings(
+          sf::st_coordinates(sf::st_centroid(sf::st_make_valid(sf["geometry"]))))
+        cent <- data.frame(X = cent[, "X"], Y = cent[, "Y"])
+        leaflet::leafletProxy("map") |>
           leaflet::addCircleMarkers(
-            lng = sf::st_coordinates(cent)[, "X"],
-            lat = sf::st_coordinates(cent)[, "Y"],
+            lng = cent$X, lat = cent$Y,
             radius = r, color = "#087f74", fillColor = "#0b9d8e",
             fillOpacity = 0.55, weight = 1.5,
-            popup = ~glue::glue("<b>{COUNTRY}</b><br>Cas confirmés : ",
-                                "{scales::comma(cas_confirmes)}")
+            popup = paste0(
+              "<b>", sf$NAME_2, "</b><br>",
+              var_label, " : ", ifelse(is.na(vals), "—", scales::comma(vals))
+            )
+          ) |>
+          leaflet::addLegend("bottomright", pal = leaflet::colorNumeric("Greens",
+            domain = vals), values = vals, title = var_label)
+
+        output$map_info <- shiny::renderUI({
+          shiny::tagList(
+            shiny::p(shiny::strong("Mode : "), "Symboles proportionnels (districts)"),
+            shiny::p(shiny::strong("Surface ∝ "), var_label),
+            shiny::p(class = "text-muted small",
+              "Le rayon des cercles est proportionnel à l'indicateur sélectionné.")
           )
+        })
 
       } else {
+        # ── Points + clusters + heatmap ────────────────────────────────────────
         geo <- geo_filtre()
-        shiny::req(geo, input$var_map)
-        val_vec <- geo[[input$var_map]]
-        pal <- leaflet::colorNumeric(palette = "YlOrRd", domain = val_vec)
-        leaflet::leafletProxy("map", data = geo) |>
+        shiny::req(geo)
+        pos <- if ("cas_positif" %in% names(geo)) as.numeric(geo$cas_positif %in% 1) else
+          as.numeric(dash_positif(geo[[dash_col(geo, c("test_TDR", "tdr"))]]) |
+                       dash_positif(geo[[dash_col(geo, c("goutte_epaisse"))]]))
+        geo$pos_num <- pos
+
+        pal <- leaflet::colorNumeric("YlOrRd", domain = c(0, 1), na.color = "#dddddd")
+
+        proxy <- leaflet::leafletProxy("map", data = geo) |>
           leaflet::addCircleMarkers(
             lng = ~longitude, lat = ~latitude,
-            radius = ~scales::rescale(val_vec, to = c(5, 20)),
-            color  = ~pal(val_vec), fillOpacity = 0.7,
-            popup = ~glue::glue("<b>{district_nom}</b><br>{input$var_map} : {val_vec}"),
+            radius = 6, color = ~pal(pos_num),
+            fillColor = ~pal(pos_num), fillOpacity = 0.75,
+            popup = paste0(
+              "<b>", geo$district_nom %||% "", "</b><br>",
+              "Date : ", as.character(geo$date), "<br>",
+              "TDR : ", geo$test_TDR %||% "—", "<br>",
+              "Âge : ", geo$age %||% "—"
+            ),
             clusterOptions = if (input$show_clusters) {
               leaflet::markerClusterOptions()
             } else NULL
-          ) |>
-          leaflet::addLegend("bottomright", pal = pal, values = val_vec,
-                             title = input$var_map)
+          )
+
+        if (input$show_heatmap) {
+          proxy <- proxy |>
+            leaflet.extras::addHeatmap(
+              lng = geo$longitude, lat = geo$latitude,
+              intensity = geo$pos_num + 0.2,
+              blur = 20, max = 0.6, radius = 22,
+              group = "heatmap"
+            )
+        }
+        proxy |>
+          leaflet::addLegend("bottomright", pal = pal,
+                             values = c(0, 1),
+                             title = "Test (0 = négatif, 1 = positif)",
+                             labFormat = leaflet::labelFormat())
+
+        output$map_info <- shiny::renderUI({
+          shiny::tagList(
+            shiny::p(shiny::strong("Mode : "), "Points (observations)"),
+            shiny::p(shiny::strong("Points affichés : "), scales::comma(nrow(geo))),
+            shiny::p(shiny::strong("Positifs : "), scales::comma(sum(pos, na.rm = TRUE))),
+            shiny::p(class = "text-muted small",
+              if (input$show_heatmap) "Carte de chaleur activée (intensité = cas positifs).",
+              if (input$show_clusters) "Points clusterisés pour la lisibilité.")
+          )
+        })
       }
     })
   })

@@ -1,4 +1,6 @@
-# Module Carte Statique (choroplèthe sf/ggplot2 + export HD)
+# Module Carte Statique (choroplèthe sf/ggplot2 + export HD 300 dpi)
+# Niveau pays (GADM L1) ou districts (GADM L2, jointure spatiale
+# point-dans-polygone — indépendante des noms de districts).
 # =============================================================================
 
 #' UI du module Carte Statique
@@ -14,16 +16,18 @@ mod_carte_statique_ui <- function(id) {
           title = "Configuration", status = "primary", width = 12,
           shinyWidgets::pickerInput(
             ns("niveau"), "Niveau géographique",
-            choices = c("Pays (monde)" = "pays", "Régions / districts" = "district")
+            choices = c("Districts (choroplèthe)" = "district",
+                        "Pays (monde)" = "pays")
           ),
           shiny::selectInput(
-            ns("var_map"), "Variable à afficher",
+            ns("var_map"), "Indicateur à afficher",
             choices = c(
-              "Cas confirmés" = "cas_confirmes",
-              "Incidence / 1000" = "incidence",
+              "Cas confirmés" = "pos",
+              "Consultations" = "consult",
               "TPR (%)" = "tpr",
               "Nombre de décès" = "deces"
-            )
+            ),
+            selected = "pos"
           ),
           shiny::selectInput(
             ns("palette"), "Palette de couleurs",
@@ -56,34 +60,35 @@ mod_carte_statique_ui <- function(id) {
 #' @export
 mod_carte_statique_server <- function(id, df, con) {
   shiny::moduleServer(id, function(input, output, session) {
-    district_id <- district_nom <- cas_confirmes <- deces <- tpr <- NULL
 
     dernier_plot <- shiny::reactiveVal(NULL)
 
     # ── Données agrégées ─────────────────────────────────────────────────────
     data_map <- shiny::reactive({
       d <- df()
-      if (nrow(d) == 0) return(NULL)
+      if (!is.data.frame(d) || nrow(d) == 0) return(NULL)
       if (identical(input$niveau, "pays")) {
         agg <- agreger_par_pays(d)
         if (is.null(agg)) return(NULL)
         poly <- charger_polygones_gadm(1)
-        joindre_pays_polygones(agg, poly)
+        sf <- joindre_pays_polygones(agg, poly)
+        if (is.null(sf)) return(NULL)
+        # normaliser les colonnes d'indicateurs
+        sf$pos <- sf$cas_confirmes
+        sf$consult <- sf$consultations %||% NA_real_
+        sf$deces_v <- sf$deces
+        sf$tpr_v <- 100 * (sf$tpr_moyen %||% NA_real_)
+        sf
       } else {
-        # Niveau district : jointure par nom GADM quand possible
-        agg <- d |>
-          dplyr::group_by(district_id, district_nom) |>
-          dplyr::summarise(
-            cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
-            deces = sum(deces, na.rm = TRUE),
-            tpr = mean(tpr, na.rm = TRUE),
-            .groups = "drop"
-          )
         poly <- charger_polygones_gadm(2)
         if (is.null(poly)) return(NULL)
-        m <- merge(poly, agg, by.x = "NAME_2", by.y = "district_nom",
-                   all = FALSE)
-        if (nrow(m) == 0) NULL else m
+        sf <- agreger_districts_polygones(d, poly)
+        if (is.null(sf)) return(NULL)
+        sf$pos <- sf$Positifs
+        sf$consult <- sf$Consultations
+        sf$deces_v <- sf$Deces
+        sf$tpr_v <- sf$Tpr
+        sf
       }
     })
 
@@ -92,25 +97,38 @@ mod_carte_statique_server <- function(id, df, con) {
       sf <- data_map()
       shiny::req(sf)
       var <- input$var_map
-      if (!var %in% names(sf)) var <- "cas_confirmes"
+      if (!var %in% names(sf)) var <- "pos"
+      var_label <- switch(var,
+        pos = "Cas confirmés", consult = "Consultations",
+        tpr = "TPR (%)", deces = "Décès")
+      vals <- as.numeric(sf[[var]])
+      if (all(is.na(vals))) return(dash_vide("Indicateur non disponible pour ce niveau"))
+      # garder les polygones avec valeurs (les vides restent en fond clair)
+      sf_plot <- sf[!is.na(vals), , drop = FALSE]
+      sf_fond <- sf[is.na(vals), , drop = FALSE]
+
       pal <- switch(input$palette,
         "Viridis" = ggplot2::scale_fill_viridis_c(option = "viridis"),
         "YlOrRd"  = ggplot2::scale_fill_gradient(low = "#fff7bc", high = "#d7301f"),
         "Blues"   = ggplot2::scale_fill_gradient(low = "#eff3ff", high = "#08519c"),
         ggplot2::scale_fill_distiller(palette = "Spectral")
       )
+      titre_zone <- if (identical(input$niveau, "pays")) "Pays" else "Districts sanitaires"
 
-      p <- ggplot2::ggplot(sf) +
-        ggplot2::geom_sf(ggplot2::aes(fill = .data[[var]]),
+      p <- ggplot2::ggplot() +
+        (if (nrow(sf_fond) > 0) {
+          ggplot2::geom_sf(data = sf_fond, fill = "#f2f4f5",
+                           color = "#4a646e", linewidth = 0.15)
+        } else ggplot2::theme_void()) +
+        ggplot2::geom_sf(data = sf_plot,
+                         ggplot2::aes(fill = .data[[var]]),
                          color = "#4a646e", linewidth = 0.15) +
         pal +
         ggplot2::labs(
-          title = switch(var,
-            "cas_confirmes" = "Cas confirmés cumulés",
-            "deces"         = "Décès cumulés",
-            "tpr"           = "TPR moyen",
-            var),
-          fill = var, caption = "Malaria AI Decision System — polygones GADM"
+          title = paste0(var_label, " par ", tolower(titre_zone)),
+          fill = var_label,
+          caption = paste0("Malaria AI Decision System — polygones GADM ",
+                           Sys.time() |> format("%d/%m/%Y"))
         ) +
         ggplot2::theme_minimal(base_size = 12) +
         ggplot2::theme(
