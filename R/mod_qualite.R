@@ -262,16 +262,28 @@ mod_qualite_server <- function(id, con, df) {
     # Plot complétude
     output$plot_completude <- plotly::renderPlotly({
       d <- df()
-      
+
+      # Garde : pas de données chargées (norme démarrage vide)
+      if (is.null(d) || !is.data.frame(d) || nrow(d) == 0 || ncol(d) == 0) {
+        return(plotly::plot_ly() |> plotly::add_annotations(
+          text = "Aucune donnée chargée — importez un jeu de données",
+          showarrow = FALSE,
+          font = list(size = 14, color = "#607983")
+        ) |> plotly::layout(
+          xaxis = list(visible = FALSE),
+          yaxis = list(visible = FALSE, range = c(0, 100))
+        ))
+      }
+
       completude <- sapply(names(d), function(col) {
         mean(!is.na(d[[col]])) * 100
       })
-      
+
       df_comp <- data.frame(
         Colonne = names(completude),
         Completude = completude
       )
-      
+
       plotly::plot_ly(
         df_comp,
         x = ~reorder(Colonne, Completude),
