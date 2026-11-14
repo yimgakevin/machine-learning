@@ -94,7 +94,9 @@ I18N_FR <- c(
   "login.espace"      = "ESPACE SECURISE",
   "login.bienvenue"   = "Bon retour",
   "login.echec"       = "Échec de connexion",
-  "login.trop"        = "Trop de tentatives"
+  "login.trop"        = "Trop de tentatives",
+  "login.identifiant_ko" = "Identifiant incorrect. Tentative",
+  "login.verrouille"  = "Compte verrouillé (15 min)"
 )
 
 #' Traduit une chaîne vers la langue cible
@@ -141,4 +143,24 @@ i18n_json <- function() {
 #' @return Vecteur nommé (valeur = code langue)
 i18n_choix_langues <- function() {
   c("Français" = "fr", "English" = "en")
+}
+
+#' Envoie le dictionnaire DOM complet au client
+#'
+#'
+#' Utilisé par www/i18n_dom.js : traduit TOUS les nœuds texte de l'interface
+#' (cards, boutons, labels, onglets, tableaux, alertes...) et pas seulement
+#' la sidebar. Idempotent — peut être envoyé plusieurs fois par session.
+#' @param session Session Shiny
+#' @param lang Code langue ("fr" ou "en")
+#' @export
+i18n_dom_envoyer <- function(session, lang = "fr") {
+  lang <- if (identical(lang, "en")) "en" else "fr"
+  dict <- if (exists("I18N_DOM_FR_EN") && !is.null(I18N_DOM_FR_EN)) {
+    as.list(I18N_DOM_FR_EN)
+  } else {
+    logger::log_warn("i18n : I18N_DOM_FR_EN introuvable — traduction DOM limitée")
+    list()
+  }
+  session$sendCustomMessage("malaria-i18n-dom", list(lang = lang, dict = dict))
 }

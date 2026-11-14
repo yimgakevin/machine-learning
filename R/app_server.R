@@ -67,6 +67,17 @@ app_server <- function(input, output, session) {
   
   mod_authentification_server("auth", rv_global = rv_global, con = con)
 
+  # ── 3bis. i18n DOM : dictionnaire complet demandé par le client ───────────
+  # www/i18n_dom.js envoie need_i18n_dict si une langue mémorisée
+  # (localStorage) est autre que le français — permet de traduire aussi
+  # l'écran de connexion dès le premier affichage.
+  shiny::observeEvent(input$need_i18n_dict, {
+    lang <- input$need_i18n_dict
+    if (!is.character(lang) || length(lang) != 1) lang <- "en"
+    tryCatch(i18n_dom_envoyer(session, lang),
+             error = function(e) logger::log_warn("i18n DOM : {e$message}"))
+  })
+
   # ── 4. Module d'aide flottant ──────────────────────────────────────────────
   # Disponible sur toutes les pages
   mod_aide_server("aide")

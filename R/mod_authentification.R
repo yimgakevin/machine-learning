@@ -316,9 +316,25 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         connexion_time = Sys.time()
       )
       rv_global$lang <- input$lang %||% "fr"
+      # i18n DOM : appliquer la langue mémorisée dès la reconnexion
+      lapply(c(1200, 3000, 6000), function(ms) {
+        shinyjs::delay(ms, {
+          tryCatch(i18n_dom_envoyer(session, rv_global$lang %||% "fr"),
+                   error = function(e) NULL)
+        })
+      })
       logger::log_info("Reconnexion automatique: {u$username} (jeton valide)")
       journaliser_securite(con, u$username, "reconnexion_automatique", "jeton souvenir")
       shinyjs::hide("login_page")
+    }, ignoreInit = TRUE)
+
+    # ── i18n DOM : traduction en direct dès le changement de langue ─────────
+    # Sur l'écran de connexion : sélectionner « English » traduit immédiatement
+    # toute la page (et le reste de l'application après connexion).
+    shiny::observeEvent(input$lang, {
+      shiny::req(input$lang %in% c("fr", "en"))
+      tryCatch(i18n_dom_envoyer(session, input$lang),
+               error = function(e) NULL)
     }, ignoreInit = TRUE)
 
     # ── Bascule Connexion ↔ Inscription ────────────────────────────────────
@@ -418,11 +434,21 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       can_export = TRUE, can_import = TRUE,
       can_delete = TRUE, can_manage_users = TRUE
     )
+    # Rôle « standard » : compte créé via la page d'inscription (lecture seule)
+    modules_lecture <- c("import", "dashboard", "tendances", "stats",
+                         "carte_interactive", "rapports", "notifications",
+                         "accessibilite")
+    droits_lecture <- list(
+      modules = modules_lecture,
+      can_export = FALSE, can_import = FALSE,
+      can_delete = FALSE, can_manage_users = FALSE
+    )
     permissions <- list(
       admin      = droits_complets,
       analyste   = droits_complets,
       viewer     = droits_complets,
-      supervisor = droits_complets
+      supervisor = droits_complets,
+      standard   = droits_lecture
     )
 
     # ── Anti-bruteforce ──────────────────────────────────────────────────────
@@ -486,6 +512,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
             )
           })
         })
+        # Traduction DOM complète (cards, boutons, labels, onglets...) —
+        # envoyée une seule fois : le MutationObserver côté client traduit
+        # tout le contenu ajouté ensuite.
+        i18n_dom_envoyer(session, rv_global$lang %||% "fr")
 
         # ── Mémorisation (« Se souvenir de moi ») ──
         if (isTRUE(input$remember_me)) {
@@ -606,6 +636,14 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       perms <- user$permissions
       mods  <- perms$modules
 
+      .render_main_app(user, perms, mods, ns)
+    })
+
+    # ── Construction de l'UI principale (extraite pour lisibilité) ──────────
+    # Chaque menuItem utilise .list = Filter(Negate(is.null), ...) : un dot
+    # NULL ou manquant (virgule finale, condition FALSE) fait planter
+    # bs4Dash::menuItem avec « argument manquant » en session Shiny réelle.
+    .render_main_app <- function(user, perms, mods, ns) {
       bs4Dash::dashboardPage(
         title = "Malaria AI Decision System",
 
@@ -670,81 +708,91 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
             # ── Analyses ───────────────────────────────────────────────────
             bs4Dash::menuItem(
               "Analyses", icon = shiny::icon("chart-line"),
-              if ("tendances" %in% mods) bs4Dash::menuSubItem(
-                "Tendances", tabName = "tendances"
-              ),
-              if ("stats" %in% mods) bs4Dash::menuSubItem(
-                "Statistiques", tabName = "stats"
-              ),
-              if ("regression" %in% mods) bs4Dash::menuSubItem(
-                "Régression", tabName = "regression",
-                icon = shiny::icon("calculator")
-              ),
-              if ("tests" %in% mods) bs4Dash::menuSubItem(
-                "Tests", tabName = "tests"
-              ),
-              if ("multivariee" %in% mods) bs4Dash::menuSubItem(
-                "Multivariée", tabName = "multivariee"
-              )
+              .list = Filter(Negate(is.null), list(
+                if ("tendances" %in% mods) bs4Dash::menuSubItem(
+                  "Tendances", tabName = "tendances"
+                ),
+                if ("stats" %in% mods) bs4Dash::menuSubItem(
+                  "Statistiques", tabName = "stats"
+                ),
+                if ("regression" %in% mods) bs4Dash::menuSubItem(
+                  "Régression", tabName = "regression",
+                  icon = shiny::icon("calculator")
+                ),
+                if ("tests" %in% mods) bs4Dash::menuSubItem(
+                  "Tests", tabName = "tests"
+                ),
+                if ("multivariee" %in% mods) bs4Dash::menuSubItem(
+                  "Multivariée", tabName = "multivariee"
+                )
+              ))
             ),
 
             # ── Cartographie ───────────────────────────────────────────────
+            # NOTE : .list = Filter(...) élimine les NULL — un dot NULL ou
+            # manquant fait planter bs4Dash::menuItem (« argument manquant »)
             bs4Dash::menuItem(
               "Cartographie", icon = shiny::icon("map"),
-              if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
-                "Interactive", tabName = "carte_interactive"
-              ),
-              if ("carte_statique" %in% mods) bs4Dash::menuSubItem(
-                "Statique", tabName = "carte_statique"
-              ),
-              if ("hotspots" %in% mods) bs4Dash::menuSubItem(
-                "Hotspots", tabName = "hotspots"
-              ),
-              if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
-                "Modélisation spatiale (INLA)", tabName = "carto_inla"
-              ),
-              if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
-                "Decisionnel", tabName = "map_decisionnel"
-              ),
+              .list = Filter(Negate(is.null), list(
+                if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
+                  "Interactive", tabName = "carte_interactive"
+                ),
+                if ("carte_statique" %in% mods) bs4Dash::menuSubItem(
+                  "Statique", tabName = "carte_statique"
+                ),
+                if ("hotspots" %in% mods) bs4Dash::menuSubItem(
+                  "Hotspots", tabName = "hotspots"
+                ),
+                if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
+                  "Modélisation spatiale (INLA)", tabName = "carto_inla"
+                ),
+                if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
+                  "Decisionnel", tabName = "map_decisionnel"
+                )
+              ))
             ),
 
             # ── IA & Prédictions ───────────────────────────────────────────
             if (any(c("predictions", "agent_ia", "ml_predictions") %in% mods))
               bs4Dash::menuItem(
                 "IA & Prédictions", icon = shiny::icon("brain"),
-                if ("agent_ia" %in% mods) bs4Dash::menuSubItem(
-                  "Assistant Chat", tabName = "agent_ia"
-                ),
-                if ("predictions" %in% mods) bs4Dash::menuSubItem(
-                  "Prédictions", tabName = "predictions"
-                ),
-                if ("ml_predictions" %in% mods) bs4Dash::menuSubItem(
-                  "ML Dynamique", tabName = "ml_predictions"
-                ),
-                if ("risque" %in% mods) bs4Dash::menuSubItem(
-                  "Risque", tabName = "risque"
-                ),
-                if ("anomalies" %in% mods) bs4Dash::menuSubItem(
-                  "Anomalies", tabName = "anomalies"
-                )
+                .list = Filter(Negate(is.null), list(
+                  if ("agent_ia" %in% mods) bs4Dash::menuSubItem(
+                    "Assistant Chat", tabName = "agent_ia"
+                  ),
+                  if ("predictions" %in% mods) bs4Dash::menuSubItem(
+                    "Prédictions", tabName = "predictions"
+                  ),
+                  if ("ml_predictions" %in% mods) bs4Dash::menuSubItem(
+                    "ML Dynamique", tabName = "ml_predictions"
+                  ),
+                  if ("risque" %in% mods) bs4Dash::menuSubItem(
+                    "Risque", tabName = "risque"
+                  ),
+                  if ("anomalies" %in% mods) bs4Dash::menuSubItem(
+                    "Anomalies", tabName = "anomalies"
+                  )
+                ))
               ),
 
             # ── Avancé (Survie, Cox, Climat, Simulation) ───────────────────
             if (any(c("survie", "cox", "climat", "simulation") %in% mods))
               bs4Dash::menuItem(
                 "Avancé", icon = shiny::icon("microscope"),
-                if ("survie" %in% mods) bs4Dash::menuSubItem(
-                  "Survie", tabName = "survie"
-                ),
-                if ("cox" %in% mods) bs4Dash::menuSubItem(
-                  "Cox", tabName = "cox"
-                ),
-                if ("climat" %in% mods) bs4Dash::menuSubItem(
-                  "Climat", tabName = "climat"
-                ),
-                if ("simulation" %in% mods) bs4Dash::menuSubItem(
-                  "Simulation", tabName = "simulation"
-                )
+                .list = Filter(Negate(is.null), list(
+                  if ("survie" %in% mods) bs4Dash::menuSubItem(
+                    "Survie", tabName = "survie"
+                  ),
+                  if ("cox" %in% mods) bs4Dash::menuSubItem(
+                    "Cox", tabName = "cox"
+                  ),
+                  if ("climat" %in% mods) bs4Dash::menuSubItem(
+                    "Climat", tabName = "climat"
+                  ),
+                  if ("simulation" %in% mods) bs4Dash::menuSubItem(
+                    "Simulation", tabName = "simulation"
+                  )
+                ))
               ),
 
             # ── Épidémiologie ──────────────────────────────────────────────
@@ -752,18 +800,20 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
                        "indicateurs_oms") %in% mods))
               bs4Dash::menuItem(
                 "Épidémiologie", icon = shiny::icon("disease"),
-                if ("epidemio" %in% mods) bs4Dash::menuSubItem(
-                  "Rt", tabName = "epidemio"
-                ),
-                if ("forecast" %in% mods) bs4Dash::menuSubItem(
-                  "Forecast", tabName = "forecast"
-                ),
-                if ("ts_forecast" %in% mods) bs4Dash::menuSubItem(
-                  "TS Forecast", tabName = "ts_forecast"
-                ),
-                if ("indicateurs_oms" %in% mods) bs4Dash::menuSubItem(
-                  "OMS", tabName = "indicateurs_oms"
-                )
+                .list = Filter(Negate(is.null), list(
+                  if ("epidemio" %in% mods) bs4Dash::menuSubItem(
+                    "Rt", tabName = "epidemio"
+                  ),
+                  if ("forecast" %in% mods) bs4Dash::menuSubItem(
+                    "Forecast", tabName = "forecast"
+                  ),
+                  if ("ts_forecast" %in% mods) bs4Dash::menuSubItem(
+                    "TS Forecast", tabName = "ts_forecast"
+                  ),
+                  if ("indicateurs_oms" %in% mods) bs4Dash::menuSubItem(
+                    "OMS", tabName = "indicateurs_oms"
+                  )
+                ))
               ),
 
             # ── Études (TES) ──────────────────────────────────────────────
@@ -771,21 +821,23 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
                        "longitudinales", "transversales") %in% mods))
               bs4Dash::menuItem(
                 "Études", icon = shiny::icon("pills"),
-                if ("tes" %in% mods) bs4Dash::menuSubItem(
-                  "TES", tabName = "tes"
-                ),
-                if ("tes_kpis" %in% mods) bs4Dash::menuSubItem(
-                  "KPIs Avancés", tabName = "tes_kpis"
-                ),
-                if ("cas_temoin" %in% mods) bs4Dash::menuSubItem(
-                  "Cas-Témoin", tabName = "cas_temoin"
-                ),
-                if ("longitudinales" %in% mods) bs4Dash::menuSubItem(
-                  "Longitudinales", tabName = "longitudinales"
-                ),
-                if ("transversales" %in% mods) bs4Dash::menuSubItem(
-                  "Transversales", tabName = "transversales"
-                )
+                .list = Filter(Negate(is.null), list(
+                  if ("tes" %in% mods) bs4Dash::menuSubItem(
+                    "TES", tabName = "tes"
+                  ),
+                  if ("tes_kpis" %in% mods) bs4Dash::menuSubItem(
+                    "KPIs Avancés", tabName = "tes_kpis"
+                  ),
+                  if ("cas_temoin" %in% mods) bs4Dash::menuSubItem(
+                    "Cas-Témoin", tabName = "cas_temoin"
+                  ),
+                  if ("longitudinales" %in% mods) bs4Dash::menuSubItem(
+                    "Longitudinales", tabName = "longitudinales"
+                  ),
+                  if ("transversales" %in% mods) bs4Dash::menuSubItem(
+                    "Transversales", tabName = "transversales"
+                  )
+                ))
               ),
 
             # ── Alertes & Notifications ────────────────────────────────────
@@ -803,15 +855,17 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
             # ── Données ───────────────────────────────────────────────────
             bs4Dash::menuItem(
               "Données", icon = shiny::icon("database"),
-              if ("qualite" %in% mods) bs4Dash::menuSubItem(
-                "Qualité", tabName = "qualite"
-              ),
-              if ("audit" %in% mods) bs4Dash::menuSubItem(
-                "Audit", tabName = "audit"
-              ),
-              if ("dhis2_export" %in% mods) bs4Dash::menuSubItem(
-                "DHIS2", tabName = "dhis2_export"
-              )
+              .list = Filter(Negate(is.null), list(
+                if ("qualite" %in% mods) bs4Dash::menuSubItem(
+                  "Qualité", tabName = "qualite"
+                ),
+                if ("audit" %in% mods) bs4Dash::menuSubItem(
+                  "Audit", tabName = "audit"
+                ),
+                if ("dhis2_export" %in% mods) bs4Dash::menuSubItem(
+                  "DHIS2", tabName = "dhis2_export"
+                )
+              ))
             ),
 
             # ── Rapports ──────────────────────────────────────────────────
@@ -1019,7 +1073,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
           )
         )
       )
-    })
+    }  # fin .render_main_app
 
     # ── Données réactives partagées ──────────────────────────────────────────
     trigger_refresh <- shiny::reactiveVal(0L)

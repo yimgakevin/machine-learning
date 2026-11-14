@@ -245,6 +245,10 @@ app_ui <- function(request) {
       # contenu au moment de la construction de l'UI.
       shiny::includeCSS("www/modern_theme.css"),
 
+      # Moteur i18n : traduction DOM complète FR<->EN (chargé avant le
+      # binding Shiny pour enregistrer le handler custom à temps)
+      shiny::includeScript("www/i18n_dom.js"),
+
       # ── Réinitialisation du Treeview + Tab switching fix ─────────────────
       shiny::tags$script(shiny::HTML("
         // ── Fonction de réinitialisation du treeview sidebar ──────────────
