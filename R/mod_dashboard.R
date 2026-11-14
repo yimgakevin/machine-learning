@@ -1,8 +1,22 @@
 # =============================================================================
 # R/mod_dashboard.R
-# Module Dashboard Principal — Version améliorée
-# Détection dynamique de toutes les colonnes, aucun hardcoding
-# Malaria AI Decision System
+# MODULE DASHBOARD PRINCIPAL — ORCHESTRATEUR
+#
+# Dashboard expert de surveillance du paludisme organisé en 9 sous-vues :
+#   1. Vue générale          (R/dashboard_tab_generale.R)
+#   2. Profil épidémiologique (R/dashboard_tab_epidemio.R)
+#   3. Diagnostic biologique  (R/dashboard_tab_diagnostic.R)
+#   4. Profil clinique        (R/dashboard_tab_clinique.R)
+#   5. Prise en charge        (R/dashboard_tab_therapeutique.R)
+#   6. Prévention             (R/dashboard_tab_prevention.R)
+#   7. Issues & suivi         (R/dashboard_tab_issues.R)
+#   8. Qualité des données    (R/dashboard_tab_qualite.R)
+#   9. Exploration libre      (ci-dessous : filtres dynamiques, explorateur,
+#      KPIs personnalisables, table — fonctionnalités historiques conservées)
+#
+# Les filtres globaux (dashboard_filters) sont partagés par toutes les
+# sous-vues via un réactif central. La signature du module est inchangée :
+# mod_dashboard_server(id, df, alertes, rv_global, con)
 # =============================================================================
 
 # =============================================================================
@@ -11,12 +25,7 @@
 #' @export
 mod_dashboard_ui <- function(id) {
   ns <- shiny::NS(id)
-
-  shiny::tagList(
-
-    # ── MESSAGE D'ACCUEIL (affiché quand pas de données) ─────────────────
-    shiny::uiOutput(ns("welcome_or_dashboard"))
-  )
+  shiny::uiOutput(ns("contenu"))
 }
 
 # =============================================================================
@@ -27,7 +36,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
-    # ── Helper : détecter les types de colonnes ────────────────────────────
+    # ── Helpers de détection de colonnes ────────────────────────────────────
     cols_numeric <- shiny::reactive({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
@@ -44,256 +53,199 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       nms <- names(d)[sapply(d, function(x) inherits(x, "Date") || inherits(x, "POSIXt"))]
-      # Aussi chercher les colonnes qui contiennent "date" dans le nom
       if (length(nms) == 0) {
         candidates <- names(d)[grepl("date|jour|day|time", names(d), ignore.case = TRUE)]
         for (cc in candidates) {
           parsed <- tryCatch(as.Date(d[[cc]]), error = function(e) NULL)
-          if (!is.null(parsed) && !all(is.na(parsed))) {
-            nms <- c(nms, cc)
-          }
+          if (!is.null(parsed) && !all(is.na(parsed))) nms <- c(nms, cc)
         }
       }
       nms
     })
 
-    # ── UI principale : état vide ou dashboard ─────────────────────────────
-    output$welcome_or_dashboard <- shiny::renderUI({
+    # ── Contenu : état vide ou dashboard complet ────────────────────────────
+    output$contenu <- shiny::renderUI({
+      logger::log_info("[DASH] contenu: début du calcul")
       d <- tryCatch(df(), error = function(e) NULL)
+      logger::log_info("[DASH] contenu: df = {if (is.null(d)) 'NULL' else nrow(d)} lignes")
 
-      if (is.null(d) || !is.data.frame(d) || nrow(d) == 0) {
-        # État vide : message d'accueil
+      d_res <- if (is.null(d) || !is.data.frame(d) || nrow(d) == 0) {
         shiny::div(
           style = "text-align: center; padding: 80px 40px;",
           shiny::icon("chart-line",
                       style = "font-size: 80px; color: #bdc3c7; margin-bottom: 20px;"),
-          shiny::h2("Bienvenue sur le Dashboard",
-                     style = "color: #2c3e50;"),
+          shiny::h2("Bienvenue sur le Dashboard", style = "color: #2c3e50;"),
           shiny::p(
-            "Aucune donnée n'est encore chargée. ",
-            "Rendez-vous dans l'onglet ",
-            shiny::strong("Import"),
-            " pour charger votre jeu de données.",
+            "Aucune donnée n'est encore chargée. Rendez-vous dans l'onglet ",
+            shiny::strong("Import"), " pour charger votre jeu de données.",
             style = "color: #7f8c8d; font-size: 16px; max-width: 500px; margin: 0 auto;"
           ),
           shiny::br(),
-          shiny::div(
-            style = "margin-top: 20px;",
-            shiny::icon("file-import", style = "font-size: 40px; color: #3498db;"),
-            shiny::br(), shiny::br(),
-            shiny::p(
-              "Formats supportés : CSV, Excel, SPSS, Stata, SAS, Parquet, JSON",
-              style = "color: #95a5a6; font-size: 13px;"
-            )
-          )
+          shiny::p("Formats supportés : CSV, Excel, SPSS, Stata, SAS, Parquet, JSON",
+                   style = "color: #95a5a6; font-size: 13px;")
         )
       } else {
-        # Dashboard complet — mise en page type Power BI
+        # plage de dates initiale calculée sur les données complètes
+        dt_init <- suppressWarnings(as.Date(d$date))
+        dates_init <- if (!all(is.na(dt_init))) {
+          c(min(dt_init, na.rm = TRUE), max(dt_init, na.rm = TRUE))
+        } else NULL
         shiny::tagList(
+          # ── Filtres globaux (cascade géographique + période + âge + sexe) ──
+          dashboard_filters_ui(ns("filtres"), dates = dates_init),
 
-          # ── Barre de titre du rapport ──────────────────────────────────
-          shiny::div(
-            class = "pbi-report-header",
-            shiny::div(
-              shiny::h4(shiny::icon("chart-line"), " Vue d'ensemble — Malaria AI",
-                        style = "margin:0; font-weight:800; letter-spacing:-.02em;"),
-              shiny::span(class = "pbi-updated",
-                          shiny::icon("rotate"), " Données actualisées à l'instant")
-            )
-          ),
+          # ── Navigation en 9 sous-vues ────────────────────────────────────
+          # NOTE : bslib::navset_pill est utilisé directement (shiny::tabsetPanel
+          # s'appuie aussi sur bslib, mais son hook de rendu dans renderUI
+          # provoque « cannot coerce type 'closure' » avec ce mélange bs4Dash).
+          bslib::navset_pill(
+            id = ns("nav"),
 
-          shiny::fluidRow(
-            shiny::column(12,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(shiny::icon("sliders"), " Filtres généraux"),
-                status = "primary", solidHeader = TRUE, width = 12,
-                shiny::fluidRow(
-                  shiny::column(5, shiny::dateRangeInput(
-                    ns("global_dates"), "Période d'analyse",
-                    start = min(d$date, na.rm = TRUE), end = max(d$date, na.rm = TRUE),
-                    min = min(d$date, na.rm = TRUE), max = max(d$date, na.rm = TRUE),
-                    separator = " au "
-                  )),
-                  shiny::column(3, shiny::selectInput(
-                    ns("global_granularity"), "Granularité",
-                    choices = c("Jour" = "day", "Semaine" = "week", "Mois" = "month", "Année" = "year"),
-                    selected = rv_global$granularite %||% "month"
-                  )),
-                  shiny::column(4, shiny::tags$div(
-                    style = "padding-top: 29px; color: #5b6d73;",
-                    shiny::icon("circle-info"), " Ces filtres s'appliquent à tous les modules."
-                  ))
+            bslib::nav_panel(
+              "Vue générale", dash_generale_ui(ns("vue_generale"))),
+            bslib::nav_panel(
+              "Profil épidémiologique", dash_epidemio_ui(ns("vue_epidemio"))),
+            bslib::nav_panel(
+              "Diagnostic biologique", dash_diagnostic_ui(ns("vue_diagnostic"))),
+            bslib::nav_panel(
+              "Profil clinique", dash_clinique_ui(ns("vue_clinique"))),
+            bslib::nav_panel(
+              "Prise en charge", dash_therapeutique_ui(ns("vue_therapeutique"))),
+            bslib::nav_panel(
+              "Prévention", dash_prevention_ui(ns("vue_prevention"))),
+            bslib::nav_panel(
+              "Issues & suivi", dash_issues_ui(ns("vue_issues"))),
+            bslib::nav_panel(
+              "Qualité des données", dash_qualite_ui(ns("vue_qualite"))),
+
+            # ── Exploration libre (fonctionnalités historiques) ──────────
+            bslib::nav_panel(
+              "Exploration libre",
+              shiny::br(),
+              shiny::fluidRow(
+                shiny::column(12,
+                  bs4Dash::bs4Card(
+                    title = shiny::tagList(shiny::icon("filter"), " Filtres Dynamiques"),
+                    status = "primary", solidHeader = FALSE, width = 12,
+                    collapsible = TRUE, collapsed = TRUE,
+                    shiny::uiOutput(ns("dynamic_filters_ui")),
+                    shiny::br(),
+                    shiny::actionButton(
+                      ns("btn_reset"), "Réinitialiser",
+                      icon = shiny::icon("rotate-left"),
+                      class = "btn-outline-secondary btn-sm"
+                    )
+                  )
+                )
+              ),
+              shiny::fluidRow(
+                shiny::column(12,
+                  bs4Dash::bs4Card(
+                    title = shiny::tagList(shiny::icon("gauge"), " KPIs Personnalisables"),
+                    status = "gray-dark", solidHeader = TRUE, width = 12,
+                    collapsible = TRUE, collapsed = TRUE,
+                    shiny::actionButton(ns("btn_add_kpi"),
+                      shiny::tagList(shiny::icon("plus"), " Ajouter un KPI"),
+                      class = "btn-success btn-sm"),
+                    shiny::hr(),
+                    shiny::uiOutput(ns("kpis_ui"))
+                  )
+                )
+              ),
+              shiny::fluidRow(
+                shiny::column(6,
+                  bs4Dash::bs4Card(
+                    title = shiny::tagList(shiny::icon("chart-bar"), " Explorateur"),
+                    status = "info", solidHeader = TRUE, width = 12,
+                    shiny::fluidRow(
+                      shiny::column(6, shiny::uiOutput(ns("chart1_x_ui"))),
+                      shiny::column(6, shiny::uiOutput(ns("chart1_y_ui")))
+                    ),
+                    plotly::plotlyOutput(ns("chart1_plot"), height = "400px")
+                  )
+                ),
+                shiny::column(6,
+                  bs4Dash::bs4Card(
+                    title = shiny::tagList(shiny::icon("chart-pie"), " Proportions"),
+                    status = "success", solidHeader = TRUE, width = 12,
+                    shiny::uiOutput(ns("pie_cat_ui")),
+                    plotly::plotlyOutput(ns("pie_plot"), height = "400px")
+                  )
+                )
+              ),
+              shiny::fluidRow(
+                shiny::column(12,
+                  bs4Dash::bs4Card(
+                    title = shiny::tagList(shiny::icon("chart-line"),
+                                           " Série Temporelle configurable"),
+                    status = "primary", solidHeader = TRUE, width = 12,
+                    shiny::fluidRow(
+                      shiny::column(3, shiny::uiOutput(ns("ts_date_ui"))),
+                      shiny::column(3, shiny::uiOutput(ns("ts_y_ui"))),
+                      shiny::column(3, shiny::uiOutput(ns("ts_group_ui"))),
+                      shiny::column(3, shinyWidgets::pickerInput(
+                        ns("ts_agg"), "Agrégation",
+                        choices = c("Jour" = "day", "Semaine" = "week",
+                                    "Mois" = "month", "Trimestre" = "quarter")
+                      ))
+                    ),
+                    plotly::plotlyOutput(ns("time_plot"), height = "400px")
+                  )
+                )
+              ),
+              shiny::fluidRow(
+                shiny::column(12,
+                  bs4Dash::bs4Card(
+                    title = shiny::tagList(shiny::icon("table"), " Données Filtrées"),
+                    status = "secondary", solidHeader = FALSE, width = 12,
+                    collapsible = TRUE, collapsed = TRUE,
+                    DT::DTOutput(ns("table_exploration"))
+                  )
                 )
               )
             )
           ),
 
-          # ── RANGÉE DE TUILES KPI (style Power BI) ──────────────────────
-          shiny::fluidRow(
-            shiny::column(3, shiny::div(class = "pbi-kpi pbi-primary",
-              shiny::div(class = "pbi-kpi-icon", shiny::icon("table")),
-              shiny::div(class = "pbi-kpi-body",
-                shiny::div(class = "pbi-kpi-value", scales::comma(nrow(d))),
-                shiny::div(class = "pbi-kpi-label", "Observations")
-              )
-            )),
-            shiny::column(3, shiny::div(class = "pbi-kpi pbi-info",
-              shiny::div(class = "pbi-kpi-icon", shiny::icon("columns")),
-              shiny::div(class = "pbi-kpi-body",
-                shiny::div(class = "pbi-kpi-value", ncol(d)),
-                shiny::div(class = "pbi-kpi-label", "Variables")
-              )
-            )),
-            shiny::column(3, shiny::div(class = "pbi-kpi pbi-warning",
-              shiny::div(class = "pbi-kpi-icon", shiny::icon("circle-question")),
-              shiny::div(class = "pbi-kpi-body",
-                shiny::div(class = "pbi-kpi-value",
-                           paste0(round(sum(is.na(d)) / (nrow(d) * ncol(d)) * 100, 1), "%")),
-                shiny::div(class = "pbi-kpi-label", "Valeurs manquantes")
-              )
-            )),
-            shiny::column(3, shiny::div(class = "pbi-kpi pbi-success",
-              shiny::div(class = "pbi-kpi-icon", shiny::icon("hashtag")),
-              shiny::div(class = "pbi-kpi-body",
-                shiny::div(class = "pbi-kpi-value", length(cols_numeric())),
-                shiny::div(class = "pbi-kpi-label", "Mesures numériques")
-              )
-            ))
-          ),
-
-          # ── FILTRES INTELLIGENTS ────────────────────────────────────────
+          # ── Exports des résultats filtrés ────────────────────────────────
           shiny::fluidRow(
             shiny::column(12,
               bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("filter"), " Filtres Dynamiques"
-                ),
-                status = "primary", solidHeader = FALSE, width = 12,
-                collapsible = TRUE, collapsed = TRUE,
-                shiny::uiOutput(ns("dynamic_filters_ui")),
-                shiny::br(),
-                shiny::actionButton(
-                  ns("btn_reset"), "Réinitialiser",
-                  icon = shiny::icon("rotate-left"),
-                  class = "btn-outline-secondary btn-sm"
-                )
-              )
-            )
-          ),
-
-          # ── KPIs DYNAMIQUES (ajout/suppression) ────────────────────────
-          shiny::fluidRow(
-            shiny::column(12,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("gauge"), " KPIs Personnalisables"
-                ),
-                status = "gray-dark", solidHeader = TRUE, width = 12,
-                shiny::actionButton(ns("btn_add_kpi"),
-                  shiny::tagList(shiny::icon("plus"), " Ajouter un KPI"),
-                  class = "btn-success btn-sm"),
-                shiny::hr(),
-                shiny::uiOutput(ns("kpis_ui"))
-              )
-            )
-          ),
-
-          # ── GRAPHIQUES RECOMMANDÉS ─────────────────────────────────────
-          shiny::fluidRow(
-            shiny::column(12,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("ranking-star"), " Top 10 districts"
-                ),
-                status = "success", solidHeader = TRUE, width = 12,
-                plotly::plotlyOutput(ns("top_districts"), height = "360px")
-              )
-            )
-          ),
-
-          # ── GRAPHIQUES EXPLORATOIRES ────────────────────────────────────
-          shiny::fluidRow(
-            shiny::column(6,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("chart-bar"), " Explorateur 1"
-                ),
-                status = "info", solidHeader = TRUE, width = 12,
-                shiny::fluidRow(
-                  shiny::column(6, shiny::uiOutput(ns("chart1_x_ui"))),
-                  shiny::column(6, shiny::uiOutput(ns("chart1_y_ui")))
-                ),
-                plotly::plotlyOutput(ns("chart1_plot"), height = "400px")
-              )
-            ),
-            shiny::column(6,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("chart-pie"), " Proportions"
-                ),
-                status = "success", solidHeader = TRUE, width = 12,
-                shiny::uiOutput(ns("pie_cat_ui")),
-                plotly::plotlyOutput(ns("pie_plot"), height = "400px")
-              )
-            )
-          ),
-
-          shiny::fluidRow(
-            shiny::column(12,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("chart-line"), " Série Temporelle"
-                ),
-                status = "primary", solidHeader = TRUE, width = 12,
-                shiny::fluidRow(
-                  shiny::column(3, shiny::uiOutput(ns("ts_date_ui"))),
-                  shiny::column(3, shiny::uiOutput(ns("ts_y_ui"))),
-                  shiny::column(3, shiny::uiOutput(ns("ts_group_ui"))),
-                  shiny::column(3, shinyWidgets::pickerInput(
-                    ns("ts_agg"), "Agrégation",
-                    choices = c("Jour" = "day", "Semaine" = "week",
-                                "Mois" = "month", "Trimestre" = "quarter")
-                  ))
-                ),
-                plotly::plotlyOutput(ns("time_plot"), height = "400px")
-              )
-            )
-          ),
-
-          # ── TABLEAU RÉCAPITULATIF ──────────────────────────────────────
-          shiny::fluidRow(
-            shiny::column(12,
-              bs4Dash::bs4Card(
-                title = shiny::tagList(
-                  shiny::icon("table"), " Données Filtrées"
-                ),
-                status = "secondary", solidHeader = FALSE, width = 12,
-                collapsible = TRUE,
-                DT::DTOutput(ns("table_exploration"))
+                title = shiny::tagList(shiny::icon("file-export"),
+                                       " Exporter les données filtrées"),
+                status = "secondary", solidHeader = TRUE, width = 12,
+                shiny::p(class = "text-muted small",
+                  "Export au format CSV ou Excel des enregistrements correspondant aux filtres actifs. ",
+                  "Pour un rapport PDF complet, utilisez le module Rapports."),
+                shiny::downloadButton(ns("dl_csv"), "CSV",
+                                      class = "btn-primary btn-sm"),
+                shiny::downloadButton(ns("dl_xlsx"), "Excel",
+                                      class = "btn-success btn-sm")
               )
             )
           )
         )
       }
+      logger::log_info("[DASH] contenu: rendu terminé")
+      d_res
     })
 
-    shiny::observeEvent(input$global_dates, {
-      dates <- input$global_dates
-      if (!is.null(rv_global) && length(dates) == 2 && all(!is.na(dates))) {
-        rv_global$date_debut <- as.Date(dates[1])
-        rv_global$date_fin <- as.Date(dates[2])
-      }
-    }, ignoreInit = TRUE)
+    # ── Filtres globaux partagés ────────────────────────────────────────────
+    filtres <- dashboard_filters_server("filtres", df = df, rv_global = rv_global)
+    data_f <- filtres$data
 
-    shiny::observeEvent(input$global_granularity, {
-      if (!is.null(rv_global)) {
-        rv_global$granularite <- input$global_granularity %||% "month"
-      }
-    }, ignoreInit = TRUE)
+    # ── Sous-vues spécialisées ──────────────────────────────────────────────
+    dash_generale_server("vue_generale", data = data_f, dates = filtres$dates)
+    dash_epidemio_server("vue_epidemio", data = data_f)
+    dash_diagnostic_server("vue_diagnostic", data = data_f)
+    dash_clinique_server("vue_clinique", data = data_f)
+    dash_therapeutique_server("vue_therapeutique", data = data_f)
+    dash_prevention_server("vue_prevention", data = data_f)
+    dash_issues_server("vue_issues", data = data_f)
+    dash_qualite_server("vue_qualite", data = data_f)
 
-    # ── FILTRES DYNAMIQUES ─────────────────────────────────────────────────
+    # ── EXPLORATION LIBRE ───────────────────────────────────────────────────
     output$dynamic_filters_ui <- shiny::renderUI({
-      d <- df()
+      d <- data_f()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cc <- cols_categorical()
       cc_valid <- cc[sapply(cc, function(col) {
@@ -318,16 +270,15 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     })
 
     shiny::observeEvent(input$btn_reset, {
-      d <- df()
+      d <- data_f()
       for (col in cols_categorical()) {
         vals <- sort(unique(stats::na.omit(d[[col]])))
         shinyWidgets::updatePickerInput(session, paste0("filter_", col), selected = vals)
       }
     })
 
-    # ── DONNÉES FILTRÉES ──────────────────────────────────────────────────
     df_filtered <- shiny::reactive({
-      d <- df()
+      d <- data_f()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       for (col in cols_categorical()) {
         fil_val <- input[[paste0("filter_", col)]]
@@ -338,14 +289,13 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d
     })
 
-    # ── KPIs DYNAMIQUES : ajout / suppression / configuration ─────────────
+    # ── KPIs DYNAMIQUES ─────────────────────────────────────────────────────
     OPERATIONS_KPI <- c("Compter Lignes", "Compter Uniques", "Somme", "Moyenne",
                         "Médiane", "Min", "Max", "Écart-type")
     rv_kpis <- shiny::reactiveValues(liste = list())
     kpi_seq <- shiny::reactiveVal(0L)
     init_kpis <- shiny::reactiveVal(FALSE)
 
-    # Initialisation : 2 KPIs par défaut (une seule fois)
     shiny::observe({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
@@ -353,7 +303,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       init_kpis(TRUE)
       num <- names(d)[sapply(d, is.numeric)]
       ajouter_kpi("Compter Lignes", NULL)
-      if ("cas_confirmes" %in% num) ajouter_kpi("Somme", "cas_confirmes")
+      if ("cas_positif" %in% num) ajouter_kpi("Somme", "cas_positif")
       else if (length(num)) ajouter_kpi("Somme", num[1])
     })
 
@@ -369,7 +319,6 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       ajouter_kpi("Compter Lignes", if (length(num)) num[1] else NULL)
     })
 
-    # Suppression : ids stables (pas d'index) pour éviter les suppressions en chaîne
     shiny::observe({
       l <- isolate(rv_kpis$liste)
       for (k in l) {
@@ -381,7 +330,6 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       }
     })
 
-    # Synchronisation des choix (type/variable) vers l'état
     shiny::observe({
       l <- rv_kpis$liste
       for (k in l) {
@@ -390,23 +338,18 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
         if (!is.null(t) && !identical(t, k$type)) {
           isolate({
             idx <- which(sapply(rv_kpis$liste, function(x) x$id == k$id))
-            if (length(idx)) {
-              rv_kpis$liste[[idx]]$type <- t
-            }
+            if (length(idx)) rv_kpis$liste[[idx]]$type <- t
           })
         }
         if (!is.null(v) && !identical(v, k$var)) {
           isolate({
             idx <- which(sapply(rv_kpis$liste, function(x) x$id == k$id))
-            if (length(idx)) {
-              rv_kpis$liste[[idx]]$var <- v
-            }
+            if (length(idx)) rv_kpis$liste[[idx]]$var <- v
           })
         }
       }
     })
 
-    # Rendu des tuiles éditables
     output$kpis_ui <- shiny::renderUI({
       l <- rv_kpis$liste
       if (length(l) == 0) {
@@ -418,88 +361,58 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
 
       tuiles <- lapply(l, function(k) {
         shiny::column(3,
-          shiny::div(class = "pbi-kpi pbi-edit",
-            shiny::actionButton(ns(paste0("kpi_del_", k$id)), "",
-              icon = shiny::icon("xmark"),
-              class = "pbi-kpi-del btn-sm"),
-            shinyWidgets::pickerInput(
-              ns(paste0("kpi_type_", k$id)), NULL,
-              choices = OPERATIONS_KPI, selected = k$type),
-            shinyWidgets::pickerInput(
-              ns(paste0("kpi_var_", k$id)), NULL,
-              choices = c(cn, cc), selected = k$var,
-              options = list(`live-search` = TRUE)),
-            shiny::uiOutput(ns(paste0("kpi_val_", k$id)))
-          ))
+          shiny::div(class = "pbi-kpi pbi-primary",
+            shiny::div(class = "d-flex justify-content-between",
+              shiny::selectInput(paste0("kpi_type_", k$id), NULL,
+                                 choices = OPERATIONS_KPI, selected = k$type,
+                                 width = "50%"),
+              shiny::selectInput(paste0("kpi_var_", k$id), NULL,
+                                 choices = c("—" = "", cn, cc),
+                                 selected = k$var, width = "45%")
+            ),
+            shiny::uiOutput(ns(paste0("kpi_val_", k$id))),
+            shiny::p(shiny::strong(
+              paste(k$type, if (!is.null(k$var) && nzchar(k$var %||% "")) paste0("— ", k$var) else "")),
+              class = "small text-muted"),
+            shiny::actionButton(paste0("kpi_del_", k$id), "",
+                                icon = shiny::icon("trash"),
+                                class = "btn-danger btn-sm")
+          )
+        )
       })
       shiny::fluidRow(tuiles)
     })
 
-    # Valeurs calculées par KPI (df_filtered)
-    calculer_kpi <- function(d, type, var) {
-      tryCatch({
-        if (type == "Compter Lignes") return(nrow(d))
-        shiny::req(!is.null(var), var %in% names(d))
-        switch(type,
-          "Compter Uniques" = length(unique(stats::na.omit(d[[var]]))),
-          "Somme"           = if (is.numeric(d[[var]])) sum(d[[var]], na.rm = TRUE) else NA_real_,
-          "Moyenne"         = if (is.numeric(d[[var]])) mean(d[[var]], na.rm = TRUE) else NA_real_,
-          "Médiane"         = if (is.numeric(d[[var]])) stats::median(d[[var]], na.rm = TRUE) else NA_real_,
-          "Min"             = if (is.numeric(d[[var]])) min(d[[var]], na.rm = TRUE) else NA_real_,
-          "Max"             = if (is.numeric(d[[var]])) max(d[[var]], na.rm = TRUE) else NA_real_,
-          "Écart-type"      = if (is.numeric(d[[var]])) stats::sd(d[[var]], na.rm = TRUE) else NA_real_,
-          NA_real_)
-      }, error = function(e) NA_real_)
-    }
-
+    # valeurs des tuiles KPI
     shiny::observe({
       l <- rv_kpis$liste
-      shiny::req(length(l) > 0)
-      for (k in l) {
+      for (kk in l) {
         local({
-          kk <- k
-          output[[paste0("kpi_val_", kk$id)]] <- shiny::renderUI({
+          k <- kk
+          output[[paste0("kpi_val_", k$id)]] <- shiny::renderUI({
             d <- df_filtered()
-            shiny::req(nrow(d) > 0)
-            val <- calculer_kpi(d, kk$type, kk$var)
-            display <- if (is.na(val)) "N/A" else scales::comma(round(val, 2))
-            shiny::div(
-              class = "pbi-kpi-value-sm",
-              display,
-              shiny::div(class = "pbi-kpi-label",
-                paste(kk$type, if (!is.null(kk$var) && nzchar(kk$var %||% "")) paste0("— ", kk$var) else ""))
-            )
+            val <- tryCatch({
+              x <- if (!is.null(k$var) && nzchar(k$var %||% "") && k$var %in% names(d)) {
+                d[[k$var]]
+              } else NULL
+              switch(k$type,
+                "Compter Lignes" = scales::comma(nrow(d)),
+                "Compter Uniques" = if (!is.null(x)) scales::comma(length(unique(stats::na.omit(x)))) else "—",
+                "Somme" = if (!is.null(x) && is.numeric(x)) scales::comma(sum(x, na.rm = TRUE)) else "—",
+                "Moyenne" = if (!is.null(x) && is.numeric(x)) round(mean(x, na.rm = TRUE), 2) else "—",
+                "Médiane" = if (!is.null(x) && is.numeric(x)) round(stats::median(x, na.rm = TRUE), 2) else "—",
+                "Min" = if (!is.null(x) && is.numeric(x)) round(min(x, na.rm = TRUE), 2) else "—",
+                "Max" = if (!is.null(x) && is.numeric(x)) round(max(x, na.rm = TRUE), 2) else "—",
+                "Écart-type" = if (!is.null(x) && is.numeric(x)) round(stats::sd(x, na.rm = TRUE), 2) else "—",
+                "—")
+            }, error = function(e) "—")
+            shiny::div(class = "pbi-kpi-value", val)
           })
         })
       }
     })
 
-    # ── GRAPHIQUE RECOMMANDÉ : Top 10 districts ────────────────────────────
-    output$top_districts <- plotly::renderPlotly({
-      d <- df_filtered()
-      shiny::req(nrow(d) > 0)
-      shiny::req(all(c("district_nom", "cas_confirmes") %in% names(d)))
-      g <- d |>
-        dplyr::group_by(district_nom) |>
-        dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE),
-                         .groups = "drop") |>
-        dplyr::arrange(dplyr::desc(cas)) |>
-        head(10)
-      shiny::req(nrow(g) > 0)
-      plotly::plot_ly(
-        data = g, x = ~cas, y = ~reorder(district_nom, cas),
-        type = "bar", orientation = "h",
-        marker = list(color = "#0b9d8e"),
-        hovertemplate = "<b>%{y}</b><br>%{x:,.0f} cas<extra></extra>"
-      ) |>
-        plotly::layout(
-          xaxis = list(title = "Cas confirmés"),
-          yaxis = list(title = ""),
-          margin = list(l = 10, r = 10, t = 10, b = 40)
-        )
-    })
-
-    # ── EXPLORATEUR 1 (Barplot / Boxplot) ─────────────────────────────────
+    # ── EXPLORATEUR ─────────────────────────────────────────────────────────
     output$chart1_x_ui <- shiny::renderUI({
       shinyWidgets::pickerInput(
         ns("chart1_x"), "Axe X (Regroupement)",
@@ -546,7 +459,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       plotly::ggplotly(p)
     })
 
-    # ── PIE CHART ─────────────────────────────────────────────────────────
+    # ── PROPORTIONS ─────────────────────────────────────────────────────────
     output$pie_cat_ui <- shiny::renderUI({
       shinyWidgets::pickerInput(
         ns("pie_cat"), "Dimension",
@@ -571,7 +484,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
         plotly::layout(showlegend = FALSE)
     })
 
-    # ── SÉRIE TEMPORELLE ──────────────────────────────────────────────────
+    # ── SÉRIE TEMPORELLE CONFIGURABLE ───────────────────────────────────────
     output$ts_date_ui <- shiny::renderUI({
       cd <- cols_date()
       if (length(cd) == 0) {
@@ -672,7 +585,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       plotly::ggplotly(p)
     })
 
-    # ── TABLEAU ──────────────────────────────────────────────────────────
+    # ── TABLE DES DONNÉES FILTRÉES ──────────────────────────────────────────
     output$table_exploration <- DT::renderDT({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
@@ -700,5 +613,19 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       )
     })
 
+    # ── EXPORTS CSV / EXCEL ─────────────────────────────────────────────────
+    output$dl_csv <- shiny::downloadHandler(
+      filename = function() paste0("dashboard_filtre_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+      content = function(file) {
+        utils::write.csv(df_filtered(), file, row.names = FALSE, fileEncoding = "UTF-8")
+      }
+    )
+
+    output$dl_xlsx <- shiny::downloadHandler(
+      filename = function() paste0("dashboard_filtre_", format(Sys.Date(), "%Y%m%d"), ".xlsx"),
+      content = function(file) {
+        openxlsx::write.xlsx(df_filtered(), file)
+      }
+    )
   })
 }

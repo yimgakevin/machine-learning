@@ -375,3 +375,125 @@ a:focus-visible, .btn:focus-visible, .nav-link:focus-visible,
 
 /* ── 21. Honeypot anti-bot (invisible) ───────────────────────────────────── */
 #auth-reg_hp { display: none !important; }
+
+/* ============================================================
+   DASHBOARD EXPERT (dsk-*) — cartes KPI, filtres, sections vides
+   ============================================================ */
+.dsk-filtres {
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 12px 16px 4px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(23,51,64,.08);
+}
+
+.dsk-kpi {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 2px 6px rgba(23,51,64,.10);
+  border-left: 5px solid #1C9950;
+  min-height: 92px;
+}
+.dsk-kpi-primary   { border-left-color: #2471a3; }
+.dsk-kpi-success   { border-left-color: #1C9950; }
+.dsk-kpi-warning   { border-left-color: #e67e22; }
+.dsk-kpi-danger    { border-left-color: #c0392b; }
+.dsk-kpi-info      { border-left-color: #2471a3; }
+.dsk-kpi-secondary { border-left-color: #607983; }
+
+.dsk-kpi-icon {
+  font-size: 30px;
+  color: #173340;
+  opacity: .75;
+  width: 44px;
+  text-align: center;
+}
+.dsk-kpi-value {
+  font-size: 30px;
+  font-weight: 800;
+  color: #173340;
+  line-height: 1.1;
+  letter-spacing: -.02em;
+}
+.dsk-kpi-label {
+  font-size: 13px;
+  color: #607983;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.dsk-kpi-sub {
+  font-size: 12px;
+  color: #90a4ae;
+  margin-top: 1px;
+}
+.dsk-comparaison {
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 3px;
+}
+.dsk-comp-up   { color: #c0392b; }
+.dsk-comp-down { color: #1C9950; }
+
+.dsk-kpi-value .dsk-tip { position: relative; font-size: 14px; color: #b0bec5; cursor: help; margin-left: 6px; }
+.dsk-tip-text {
+  visibility: hidden;
+  background: #173340;
+  color: #fff;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 400;
+  border-radius: 6px;
+  padding: 6px 10px;
+  position: absolute;
+  z-index: 1050;
+  bottom: 130%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 240px;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.dsk-tip:hover .dsk-tip-text { visibility: visible; opacity: 1; }
+
+.dsk-vide {
+  text-align: center;
+  padding: 40px 20px;
+}
+
+/* ============================================================
+   Navigation du Dashboard expert (navset_pill) — style pills
+   ============================================================ */
+#shiny-tab-dashboard ul.nav.nav-pills,
+#shiny-tab-dashboard ul.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 14px;
+  padding: 4px;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(23,51,64,.08);
+}
+#shiny-tab-dashboard ul.nav li a {
+  display: block;
+  padding: 8px 16px;
+  border-radius: 8px;
+  color: #607983;
+  font-weight: 600;
+  font-size: 13.5px;
+  text-decoration: none;
+  transition: background .15s, color .15s;
+}
+#shiny-tab-dashboard ul.nav li a:hover {
+  background: #eef4f5;
+  color: #173340;
+}
+#shiny-tab-dashboard ul.nav li a.active {
+  background: #1C9950;
+  color: #fff;
+}
