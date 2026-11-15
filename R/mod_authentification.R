@@ -549,6 +549,15 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         shinyjs::delay(1500, {
           trigger_refresh(trigger_refresh() + 1L)
         })
+        # Filet de sécurité : la tempête d'invalidations du login annule des
+        # calculs réactifs en cours (graphiques plotly, jointures spatiales,
+        # pickers) — des re-invalidations échelonnées les font re-exécuter
+        # une fois la phase d'init terminée.
+        lapply(c(15000, 35000, 60000), function(ms) {
+          shinyjs::delay(ms, {
+            trigger_refresh(trigger_refresh() + 1L)
+          })
+        })
       } else {
         attempts <- login_attempts() + 1
         login_attempts(attempts)
@@ -1195,7 +1204,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     mod_carte_statique_server("carte_statique", df = df_carto, con = con)
     mod_hotspots_server("hotspots", df = df_carto, con = con)
     mod_carto_inla_server("carto_inla", df = df, con = con, rv_global = rv_global)
-    mod_multivariee_server("multivariee", df = df)
+    mod_multivariee_server("multivariee", df = df_carto)
     mod_map_decisionnel_server("map_decisionnel", df = df, rv_global = rv_global)
 
     # IA & Prédictions

@@ -93,10 +93,10 @@ mod_multivariee_server <- function(id, df) {
       shiny::req(is.data.frame(d), nrow(d) > 0)
       num <- names(d)[sapply(d, is.numeric)]
       shiny::req(length(num) >= 2)
-      out <- d[, num, drop = FALSE]
-      out <- out[complete.cases(out), , drop = FALSE]
-      shiny::req(nrow(out) > 3)
-      out
+      # PAS de complete.cases ici : avec 40+ colonnes cliniques aux NAs
+      # dispersés, cela éliminait presque toutes les lignes. Le filtrage
+      # se fait dans result() sur les colonnes sélectionnées uniquement.
+      d[, num, drop = FALSE]
     })
 
     # ── UI : sélecteur de variables ──
@@ -127,6 +127,9 @@ mod_multivariee_server <- function(id, df) {
                  if ("district_nom" %in% names(df())) df()$district_nom else rep("A", nrow(d))
 
       tryCatch({
+        # complete.cases uniquement sur les colonnes sélectionnées
+        d <- d[stats::complete.cases(d), , drop = FALSE]
+        shiny::req(nrow(d) > 3)
         # Standardisation
         X <- scale(d)
         grp <- as.factor(facteur)
