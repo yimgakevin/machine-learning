@@ -200,6 +200,14 @@ mod_carte_interactive_server <- function(id, df, con) {
     # autres modules), les réactifs lourds sont souvent CANCELLED avant
     # d'aboutir : mécanisme de retry borné via invalidateLater.
     carto_retries <- shiny::reactiveVal(0L)
+    # dessin nécessaire : TRUE après chaque re-render de df() (login, import),
+    # FALSE après un dessin réussi — empêche le redraw perpétuel qui, avec
+    # future::sequential, annulait les calculs lourds des autres modules
+    redraw_needed <- shiny::reactiveVal(TRUE)
+    shiny::observe({
+      df()
+      redraw_needed(TRUE)
+    })
 
     shiny::observe({
       # dépendance à df() : après login, main_app_ui et les bindings leaflet
@@ -235,6 +243,13 @@ mod_carte_interactive_server <- function(id, df, con) {
           return()
         }
         carto_retries(0L)
+
+        # dessin unique : si déjà dessiné, heartbeat léger seulement
+        if (!redraw_needed()) {
+          shiny::invalidateLater(30000, session)
+          return()
+        }
+        redraw_needed(FALSE)
 
         if (mode == "choroplethe_districts") {
           domaine <- switch(var, pos = sf$Positifs, consult = sf$Consultations,
@@ -313,6 +328,7 @@ mod_carte_interactive_server <- function(id, df, con) {
           leaflet::addLegend("bottomright", pal = leaflet::colorNumeric("Greens",
             domain = vals), values = vals, title = var_label)
 
+        redraw_needed(FALSE)
         output$map_info <- shiny::renderUI({
           shiny::tagList(
             shiny::p(shiny::strong("Mode : "), "Symboles proportionnels (districts)"),
@@ -363,6 +379,7 @@ mod_carte_interactive_server <- function(id, df, con) {
                              values = c(0, 1),
                              title = "Test (0 = négatif, 1 = positif)",
                              labFormat = leaflet::labelFormat())
+        redraw_needed(FALSE)
 
         output$map_info <- shiny::renderUI({
           shiny::tagList(

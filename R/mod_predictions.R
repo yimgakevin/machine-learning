@@ -119,9 +119,12 @@ mod_predictions_server <- function(id, df) {
     metrics_df <- roc_df <- feature_value <- NULL
 
     # ── Waiters ───────────────────────────────────────────────────────────────
-    w_predit <- make_waiter(ns("plot_reel_predit"), "Calcul en cours…")
-    w_futur  <- make_waiter(ns("plot_futur"),       "Prévisions…")
-    w_imp    <- make_waiter(ns("plot_importance"))
+    # Waiters décoratifs désactivés : l'attachement du spinner au même
+    # output id provoquait une récursion infinie de sérialisation
+    # (« Évaluations trop profondément imbriquées ») sur plot_futur.
+    w_predit <- list(show = function() NULL, hide = function() NULL)
+    w_futur  <- list(show = function() NULL, hide = function() NULL)
+    w_imp    <- list(show = function() NULL, hide = function() NULL)
 
     # ── Mises à jour variables dynamiques ─────────────────────────────────────
     shiny::observeEvent(df(), {
@@ -1204,6 +1207,9 @@ mod_predictions_server <- function(id, df) {
     # ── Prévisions futures ────────────────────────────────────────────────────
     output$plot_futur <- plotly::renderPlotly({
       shiny::req(rv$trained, !is.null(rv$preds_futur))
+      # garde-fou : une erreur ici ne doit jamais tuer la session
+      # (récursion de sérialisation observée avec hybrid_chain)
+      tryCatch({
       hist  <- rv$preds_test
       futur <- rv$preds_futur
 
@@ -1227,6 +1233,13 @@ mod_predictions_server <- function(id, df) {
           legend = list(orientation = "h"),
           margin = list(t = 20)
         )
+      }, error = function(e) {
+        logger::log_error("[PRED] plot_futur : {conditionMessage(e)}")
+        plotly::plot_ly() |>
+          plotly::add_annotations(
+            text = paste0("Prévision indisponible : ", conditionMessage(e)),
+            showarrow = FALSE, font = list(size = 13, color = "#607983"))
+      })
     })
   })
 }

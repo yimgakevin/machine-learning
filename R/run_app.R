@@ -108,10 +108,13 @@ run_app <- function(...) {
   
   logger::log_info("Fonctions utilitaires initialisées")
 
-  # A single R process keeps startup reliable on desktops and Shiny Server.
-  # Modules can opt into a background plan when their workload requires it.
-  future::plan(future::sequential)
-  logger::log_info("Plan async initialise en mode sequentiel")
+  # Plan multi-process : les entraînements ML lourds (future_promise dans
+  # mod_predictions / mod_ml_predictions) tournent dans des workers et ne
+  # bloquent plus le thread principal — sans cela, le websocket Shiny
+  # meurt pendant les calculs longs et l'interface se fige.
+  # 2 workers suffisent (Auto-ML + ML dynamique) sur un poste standard.
+  future::plan(future::multisession, workers = 2)
+  logger::log_info("Plan async initialise en mode multisession (2 workers)")
 
   # -- Nettoyer tout verrou DuckDB résiduel d'une session précédente ----------
   db_path <- tryCatch(get_db_path(), error = function(e) NULL)
