@@ -16,6 +16,20 @@ charger_polygones_gadm <- function(niveau = 1L) {
   if (!is.null(.gadm_env[[cle]])) return(.gadm_env[[cle]])
 
   chemin <- getOption("malaria.gadm_dir", "gadm_cache")
+
+  # ── Cache fusionné pré-construit (gadm_cache/_all_L2.rds) : lecture en
+  # ~1 s au lieu de ~60 s (le rbind des 152 fichiers pays bloquait le
+  # thread principal au premier flush et tuait le websocket) ──
+  fusion <- file.path(chemin, paste0("_all_", cle, ".rds"))
+  if (file.exists(fusion)) {
+    out <- tryCatch(readRDS(fusion), error = function(e) NULL)
+    if (!is.null(out) && inherits(out, "sf") && nrow(out) > 0) {
+      rownames(out) <- NULL
+      .gadm_env[[cle]] <- out
+      return(out)
+    }
+  }
+
   motifs  <- list.files(chemin, pattern = paste0("_", cle, "[.]rds$"),
                         full.names = TRUE)
   if (length(motifs) == 0) return(NULL)

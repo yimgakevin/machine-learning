@@ -1185,9 +1185,15 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     mod_regression_expert_server("regression", df = df_individuel)
 
     # Cartographie
-    mod_carte_interactive_server("carte_interactive", df = df, con = con)
-    mod_carte_statique_server("carte_statique", df = df, con = con)
-    mod_hotspots_server("hotspots", df = df, con = con)
+    # Les modules de cartographie utilisent les POINTS individuels (la
+    # jointure spatiale point-dans-polygone a besoin de coordonnées par
+    # observation ; l'agrégat mensuel n'a pas de coordonnées fiables)
+    df_carto <- shiny::reactive({
+      if (nrow(df_individuel()) > 0) df_individuel() else df()
+    })
+    mod_carte_interactive_server("carte_interactive", df = df_carto, con = con)
+    mod_carte_statique_server("carte_statique", df = df_carto, con = con)
+    mod_hotspots_server("hotspots", df = df_carto, con = con)
     mod_carto_inla_server("carto_inla", df = df, con = con, rv_global = rv_global)
     mod_multivariee_server("multivariee", df = df)
     mod_map_decisionnel_server("map_decisionnel", df = df, rv_global = rv_global)

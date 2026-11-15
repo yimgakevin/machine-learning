@@ -153,8 +153,9 @@ dash_therapeutique_server <- function(id, data) {
       conf <- e$conforme[!is.na(e$conforme)]
       if (length(conf) == 0) return(dash_vide("Aucun cas évaluable pour la conformité"))
       g <- data.frame(
-        Conformite = ifelse(conf, "Conforme", "Non conforme"),
-        n = as.numeric(table(factor(conf, levels = c(TRUE, FALSE))))
+        Conformite = c("Conforme", "Non conforme"),
+        n = c(sum(conf %in% TRUE, na.rm = TRUE),
+              sum(conf %in% FALSE, na.rm = TRUE))
       )
       plotly::plot_ly(g, labels = ~Conformite, values = ~n, type = "pie",
                       hole = 0.5, textinfo = "label+value+percent",

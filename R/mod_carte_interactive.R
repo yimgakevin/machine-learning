@@ -139,37 +139,41 @@ mod_carte_interactive_server <- function(id, df, con) {
     districts_computed_for <- shiny::reactiveVal(0L)
     carto_retries <- shiny::reactiveVal(0L)
 
+    # Calcul de la jointure spatiale HORS graphe réactif via later::later()
+    # — un calcul réactif est annulé par chaque invalidation croisées des
+    # autres observers (dashboard, filtres) et ne finissait jamais. Un
+    # callback later ne peut pas être annulé : il aboutit toujours.
+    .carto_env <- new.env(parent = emptyenv())
+    .carto_env$en_cours <- FALSE
+    .carto_env$cle <- NULL
+
     shiny::observe({
       geo <- tryCatch(data_geo(), error = function(e) NULL)
-      if (is.null(geo) || nrow(geo) == 0) {
-        # auto-rescheduling : cet observer DOIT se ré-exécuter tant que le
-        # cache n'est pas rempli — la tempête d'invalidations du login peut
-        # annuler un calcul en cours ; sans timer il ne serait jamais repris
-        shiny::invalidateLater(10000, session)
-        return()
-      }
-      # déjà calculé pour ce volume de données ?
-      if (districts_computed_for() == nrow(geo)) return()
-      # programme une reprise si ce run est annulé par une invalidation
-      shiny::invalidateLater(20000, session)
+      if (is.null(geo) || nrow(geo) == 0) return()
+      cle <- paste(nrow(geo), format(Sys.time(), "%Y%m%d"))
+      if (identical(.carto_env$cle, cle) || isTRUE(.carto_env$en_cours)) return()
+      if (!is.null(sf_districts_cache())) return()  # déjà calculé
 
-      poly <- tryCatch(charger_polygones_gadm(2), error = function(e) NULL)
-      if (is.null(poly)) return()
-
-      res <- tryCatch(agreger_districts_polygones(geo, poly),
-                      error = function(e) {
-                        logger::log_error("[CARTO] agreter districts : {conditionMessage(e)}")
-                        NULL
-                      })
-      if (!is.null(res) && nrow(res) > 0) {
-        districts_computed_for(nrow(geo))
-        carto_retries(0L)
-        sf_districts_cache(res)
-        logger::log_info("[CARTO] cache districts: {nrow(res)} polygones")
-      } else if (carto_retries() < 10) {
-        carto_retries(carto_retries() + 1L)
-        shiny::invalidateLater(15000, session)
-      }
+      .carto_env$cle <- cle
+      .carto_env$en_cours <- TRUE
+      geo_snapshot <- geo
+      later::later(function() {
+        on.exit(assign("en_cours", FALSE, envir = .carto_env))
+        poly <- tryCatch(charger_polygones_gadm(2), error = function(e) NULL)
+        if (is.null(poly)) return()
+        res <- tryCatch(agreger_districts_polygones(geo_snapshot, poly),
+                        error = function(e) {
+                          logger::log_error("[CARTO] agreter districts : {conditionMessage(e)}")
+                          NULL
+                        })
+        if (!is.null(res) && nrow(res) > 0) {
+          shiny::isolate({
+            districts_computed_for(nrow(geo_snapshot))
+            sf_districts_cache(res)
+          })
+          logger::log_info("[CARTO] cache districts: {nrow(res)} polygones")
+        }
+      }, delay = 1)
     })
 
     # ── Polygones pays (GADM L1) — calcul léger, réactif simple ────────────

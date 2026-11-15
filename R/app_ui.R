@@ -410,6 +410,17 @@ app_ui <- function(request) {
           setTimeout(envoyerJeton, 3000);
         });
 
+        // ── Keep-alive websocket ─────────────────────────────────────────
+        // Certains navigateurs embarqués coupent les websockets inactifs
+        // après ~60 s. Un ping régulier maintient la connexion vivante
+        // pendant les entraînements ML longs (future_promise en worker).
+        setInterval(function() {
+          if (window.Shiny && Shiny.shinyapp && Shiny.shinyapp.$socket &&
+              Shiny.setInputValue) {
+            Shiny.setInputValue('keepalive_ts', Date.now(), { priority: 'event' });
+          }
+        }, 25000);
+
         // ── i18n : traduction côté client de la sidebar ──────────────────
         // Le serveur envoie {lang, dict} ; on stocke l'état et on applique
         // dès que la sidebar existe (après le rendu du main_app_ui).

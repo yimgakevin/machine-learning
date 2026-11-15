@@ -830,6 +830,27 @@ mod_predictions_server <- function(id, df) {
       # ── 5. Quand le worker a terminé avec succès ────────────────────────────
       promises::then(
         onFulfilled = function(result) {
+          # Sanitizer UTF-8 : les chaînes renvoyées par le worker peuvent
+          # arriver avec un encodage corrompu (locale Windows) — sans cela,
+          # la sérialisation vers le navigateur échoue avec
+          # « input string 1 is invalid UTF-8 »
+          res_utf8 <- function(x) {
+            if (is.character(x)) {
+              enc2utf8(x)
+            } else if (is.data.frame(x)) {
+              for (nm in names(x)) {
+                if (is.character(x[[nm]])) x[[nm]] <- enc2utf8(x[[nm]])
+              }
+              rn <- tryCatch(rownames(x), error = function(e) NULL)
+              if (!is.null(rn)) rownames(x) <- enc2utf8(rn)
+              x
+            } else if (is.list(x)) {
+              if (!is.null(names(x))) names(x) <- enc2utf8(names(x))
+              lapply(x, res_utf8)
+            } else x
+          }
+          result <- res_utf8(result)
+
           rv$model          <- result$model
           rv$metrics_df     <- result$metrics_df
           rv$metrics_bin    <- result$metrics_bin

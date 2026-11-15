@@ -16,6 +16,18 @@
 #' @export
 gadm_pays <- function() {
   if (!is.null(.gadm_hi_env$pays)) return(.gadm_hi_env$pays)
+
+  # ── Index pré-construit (gadm_cache/_pays_index.rds) : lecture en ~1 s
+  # au lieu de lire les 152 fichiers pays (~60 s de blocage au premier flush)
+  idx <- file.path("gadm_cache", "_pays_index.rds")
+  if (file.exists(idx)) {
+    pays <- tryCatch(readRDS(idx), error = function(e) NULL)
+    if (!is.null(pays) && nrow(pays) > 0) {
+      .gadm_hi_env$pays <- pays
+      return(pays)
+    }
+  }
+
   f1 <- list.files("gadm_cache", pattern = "_L1[.]rds$", full.names = TRUE)
   pays <- do.call(rbind, lapply(f1, function(f) {
     x <- tryCatch(readRDS(f), error = function(e) NULL)
