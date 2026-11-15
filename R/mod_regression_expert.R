@@ -308,17 +308,23 @@ mod_regression_expert_server <- function(id, df) {
         }
       }
 
-      bs4Dash::bs4Card(
-        title = "Diagnostic Expert", status = "warning",
-        solidHeader = FALSE, width = 12,
-        vif_msg, disp_msg, norm_msg,
-        if (is.null(vif_msg) && is.null(disp_msg) && is.null(norm_msg)) {
-          shiny::div(
-            class = "text-success",
-            shiny::icon("check"),
-            "Aucune anomalie majeure de postulat détectée."
-          )
-        }
+      # NOTE : bs4Card dans un renderUI se sérialise en JSON brut
+      # (bug bs4Dash connu) — carte HTML pure à la place
+      shiny::div(
+        class = "card card-warning",
+        style = "width:100%; margin-bottom:10px;",
+        shiny::div(class = "card-header",
+          shiny::strong(shiny::icon("stethoscope"), " Diagnostic Expert")),
+        shiny::div(class = "card-body",
+          vif_msg, disp_msg, norm_msg,
+          if (is.null(vif_msg) && is.null(disp_msg) && is.null(norm_msg)) {
+            shiny::div(
+              class = "text-success",
+              shiny::icon("check"),
+              " Aucune anomalie majeure de postulat détectée."
+            )
+          }
+        )
       )
     })
 
