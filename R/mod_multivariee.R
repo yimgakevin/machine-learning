@@ -78,8 +78,7 @@ mod_multivariee_ui <- function(id) {
           shiny::conditionalPanel(
             condition = sprintf("input['%s'] == 'pca'", ns("methode")),
             shinyWidgets::materialSwitch(ns("varimax"), "Rotation varimax",
-              value = FALSE, status = "primary",
-              help = "Rend les loadings plus interprétables (axes alignés sur les variables)")
+              value = FALSE, status = "primary")
           ),
           shiny::hr(),
           shiny::actionButton(ns("btn_run"),
