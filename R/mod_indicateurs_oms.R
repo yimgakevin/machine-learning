@@ -645,5 +645,25 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
           legend    = list(orientation = "h", y = -0.2)
         )
     })
+
+
+    # ── suspendWhenHidden = FALSE pour tous les outputs ──
+    lapply(c(
+      "vb_score",
+      "vb_dispo",
+      "vb_cibles_25",
+      "vb_cibles_30",
+      "table_indicateurs",
+      "dl_excel",
+      "dl_csv",
+      "plot_radar",
+      "plot_trend",
+      "plot_gts"
+    ), function(id) {
+      tryCatch(
+        outputOptions(output, id, suspendWhenHidden = FALSE),
+        error = function(e) NULL
+      )
+    })
   })
 }

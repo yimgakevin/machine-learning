@@ -1194,5 +1194,31 @@ mod_epidemio_server <- function(id, df, rv_global) {
         )
       )
     })
+
+
+    # ── suspendWhenHidden = FALSE pour tous les outputs ──
+    lapply(c(
+      "plot_epi_curve",
+      "kpi_epidemio",
+      "plot_canal",
+      "canal_interpretation",
+      "plot_rt",
+      "rt_summary",
+      "plot_cusum",
+      "plot_farrington",
+      "table_alertes_detect",
+      "vb_ta",
+      "vb_cfr",
+      "vb_tpr",
+      "vb_hop",
+      "plot_ta",
+      "plot_cfr",
+      "interpretation_auto"
+    ), function(id) {
+      tryCatch(
+        outputOptions(output, id, suspendWhenHidden = FALSE),
+        error = function(e) NULL
+      )
+    })
   })
 }

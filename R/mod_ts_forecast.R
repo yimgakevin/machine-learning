@@ -647,5 +647,24 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r) {
       }
     )
     
+
+
+    # ── suspendWhenHidden = FALSE pour tous les outputs ──
+    lapply(c(
+      "ui_btn_prevoir",
+      "ui_resultats",
+      "plot_forecast",
+      "info_model",
+      "info_horizon",
+      "table_comparaison",
+      "plot_acf",
+      "plot_decomp",
+      "dl_previsions"
+    ), function(id) {
+      tryCatch(
+        outputOptions(output, id, suspendWhenHidden = FALSE),
+        error = function(e) NULL
+      )
+    })
   })
 }

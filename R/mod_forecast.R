@@ -1342,5 +1342,35 @@ mod_forecast_server <- function(id, df, rv_global) {
       )
     })
 
+
+
+    # ── suspendWhenHidden = FALSE pour tous les outputs ──
+    lapply(c(
+      "model_info",
+      "forecast_subtitle",
+      "plot_forecast",
+      "backtest_table",
+      "forecast_table",
+      "dl_forecast_csv",
+      "plot_acf_ts",
+      "plot_pacf_ts",
+      "plot_stl_ts",
+      "plot_seasonal_ts",
+      "tests_stat_ts",
+      "resid_model_header",
+      "plot_resid_ts_time",
+      "plot_resid_ts_acf",
+      "plot_resid_ts_hist",
+      "plot_resid_ts_qq",
+      "plot_scenarios",
+      "scenario_kpi",
+      "plot_canal_epidemique",
+      "alertes_resume"
+    ), function(id) {
+      tryCatch(
+        outputOptions(output, id, suspendWhenHidden = FALSE),
+        error = function(e) NULL
+      )
+    })
   })
 }
