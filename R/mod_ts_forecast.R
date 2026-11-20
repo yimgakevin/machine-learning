@@ -111,7 +111,7 @@ mod_ts_forecast_ui <- function(id) {
 #' @param data_r Reactive - données
 #' @param metadata_r Reactive - métadonnées
 #' @export
-mod_ts_forecast_server <- function(id, data_r, metadata_r) {
+mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
@@ -143,6 +143,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r) {
     
     # === Détection automatique de la fréquence ===
     frequence_detectee <- shiny::reactive({
+      if (is.null(rv_global) || !"ts_forecast" %in% (rv_global$visited_tabs %||% c())) return(NULL)
       shiny::req(var_date()$variables)
       shiny::req(data_r())
       

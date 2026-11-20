@@ -623,6 +623,9 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       shiny::req(input$sidebar_menu)
       # Force bs4Dash à activer le bon tabItem via JavaScript
       tab_id <- input$sidebar_menu
+      # Tracker l'onglet actif et les onglets visités (calcul à la demande)
+      rv_global$active_tab <- tab_id
+      rv_global$visited_tabs <- unique(c(rv_global$visited_tabs, tab_id))
       shinyjs::runjs(sprintf("
         // Désactiver tous les tab-pane
         $('.tab-pane').removeClass('active show');
@@ -1236,7 +1239,8 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       data_r = shiny::reactive({
         if (nrow(df_individuel()) > 0) df_individuel() else df()
       }),
-      metadata_r = metadata_r
+      metadata_r = metadata_r,
+      rv_global = rv_global
     )
     mod_indicateurs_oms_server(
       "indicateurs_oms", df = df, rv_global = rv_global

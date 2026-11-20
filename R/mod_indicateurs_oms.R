@@ -389,6 +389,7 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
 
     # ── Calcul indicateurs ────────────────────────────────────────────────
     indicateurs <- shiny::reactive({
+      if (!"indicateurs_oms" %in% (rv_global$visited_tabs %||% c())) return(tibble::tibble())
       d <- df_annee()
       shiny::req(nrow(d) > 0)
       ind <- calculer_indicateurs_oms(d)

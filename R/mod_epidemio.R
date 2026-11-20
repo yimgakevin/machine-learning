@@ -492,6 +492,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
     # ── Incidence agrégée (série temporelle) ─────────────────────────────
     incidence_series <- shiny::reactive({
+
+      # Calcul à la demande : ne calcule que si l'onglet a été visité
+      if (!"epidemio" %in% rv_global$visited_tabs) return(tibble::tibble())
+
       d   <- df_filtered()
       shiny::req(nrow(d) > 0)
       var <- input$variable %||% "cas_confirmes"

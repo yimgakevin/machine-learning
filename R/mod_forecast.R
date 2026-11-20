@@ -560,6 +560,10 @@ mod_forecast_server <- function(id, df, rv_global) {
 
     # ── Série temporelle préparée (réactive, synchrone et rapide) ─────────────
     serie_ts <- shiny::reactive({
+
+      # Calcul à la demande : ne calcule que si l'onglet a été visité
+      if (!"forecast" %in% rv_global$visited_tabs) return(tibble::tibble())
+
       d    <- df()
       shiny::req(nrow(d) > 0)
       var  <- input$variable   %||% "cas_confirmes"

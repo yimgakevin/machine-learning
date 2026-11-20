@@ -18,7 +18,9 @@ app_server <- function(input, output, session) {
     date_fin     = as.Date("2100-12-31"),
     granularite  = "month",
     last_refresh = Sys.time(),
-    lang         = "fr"
+    lang         = "fr",
+    active_tab   = "import",
+    visited_tabs = c("import")
   )
 
   # ── 2. Connexion DuckDB ────────────────────────────────────────────────────
