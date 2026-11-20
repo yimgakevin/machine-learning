@@ -306,7 +306,7 @@ mod_multivariee_server <- function(id, df) {
 
     interprete_clust <- function(r) {
       sil_avg <- if (!is.null(r$silhouette)) {
-        round(mean(cluster::silhouette(r$silhouette)[, 3]), 2)
+        round(mean(r$silhouette[, 3]), 2)
       } else NA
       qualite <- if (is.na(sil_avg)) "non évaluée"
         else if (sil_avg >= 0.5) "bonne"
@@ -540,7 +540,7 @@ mod_multivariee_server <- function(id, df) {
       graphics::par(mar = c(2, 4, 2, 1))
       plot(r$hcl, main = "", xlab = "", sub = "",
            labels = FALSE, hang = -1)
-      graphics::rect.hclust(r$hcl, k = r$n_cl, border = c(PAL_POS, PAL_NEG, PAL_WARN,
+      rect.hclust(r$hcl, k = r$n_cl, border = c(PAL_POS, PAL_NEG, PAL_WARN,
         PAL_INFO, "#8e44ad", "#e67e22", "#2c3e50", "#16a085", "#f39c12", "#7f8c8d")[seq_len(r$n_cl)])
     })
 
