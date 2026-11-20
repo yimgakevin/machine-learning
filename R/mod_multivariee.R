@@ -75,6 +75,12 @@ mod_multivariee_ui <- function(id) {
             shiny::selectInput(ns("var_group"), "Variable de groupage",
               choices = NULL, selected = NULL)
           ),
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'pca'", ns("methode")),
+            shinyWidgets::materialSwitch(ns("varimax"), "Rotation varimax",
+              value = FALSE, status = "primary",
+              help = "Rend les loadings plus interprétables (axes alignés sur les variables)")
+          ),
           shiny::hr(),
           shiny::actionButton(ns("btn_run"),
             shiny::tagList(shiny::icon("play"), " Lancer l'analyse"),
@@ -229,6 +235,12 @@ mod_multivariee_server <- function(id, df) {
         if (methode == "pca") {
           pca <- prcomp(X, center = TRUE, scale. = TRUE)
           ve <- summary(pca)$importance[2, ]
+          # Rotation varimax si activée (rend les loadings plus interprétables)
+          if (isTRUE(input$varimax)) {
+            rot_v <- tryCatch(stats::varimax(pca$rotation),
+              error = function(e) NULL)
+            if (!is.null(rot_v)) pca$rotation <- rot_v$loadings
+          }
           # cos2 et contrib par variable (PC1-PC2)
           load2 <- pca$rotation[, 1:min(2, ncol(pca$rotation))]
           cos2 <- load2^2
