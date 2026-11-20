@@ -490,40 +490,58 @@ mod_epidemio_server <- function(id, df, rv_global) {
       ignoreNULL = FALSE
     )
 
-    # ── Incidence agrégée (série temporelle) ─────────────────────────────
-    incidence_series <- shiny::reactive({
+    # ── Incidence agrégée (série temporelle) — calcul async ─────────────
+    # Le calcul est déporté dans un worker future_promise pour ne pas
+    # bloquer le thread principal (le websocket reste vivant).
+    incidence_series <- shiny::reactiveVal(NULL)
+    epi_computing <- shiny::reactiveVal(FALSE)
 
+    shiny::observe({
       # Calcul à la demande : ne calcule que si l'onglet a été visité
-      if (!"epidemio" %in% rv_global$visited_tabs) return(tibble::tibble())
+      if (!"epidemio" %in% rv_global$visited_tabs) return()
+      d <- df_filtered()
+      if (is.null(d) || nrow(d) == 0) return()
+      if (epi_computing()) return()
 
-      d   <- df_filtered()
-      shiny::req(nrow(d) > 0)
       var <- input$variable %||% "cas_confirmes"
       gran <- input$granularite %||% "week"
 
-      d |>
-        dplyr::mutate(
-          periode = dplyr::case_when(
-            gran == "day"    ~ date,
-            gran == "week"   ~ lubridate::floor_date(date, "week",
-                                week_start = 1),
-            gran == "biweek" ~ lubridate::floor_date(date, "2 weeks"),
-            gran == "month"  ~ lubridate::floor_date(date, "month"),
-            TRUE             ~ lubridate::floor_date(date, "week",
-                                week_start = 1)
-          )
-        ) |>
-        dplyr::group_by(periode) |>
-        dplyr::summarise(
-          valeur            = if (var == "tpr") mean(tpr, na.rm = TRUE)
-                              else sum(.data[[var]], na.rm = TRUE),
-          cas_confirmes     = sum(cas_confirmes,    na.rm = TRUE),
-          cas_testes        = sum(cas_testes,       na.rm = TRUE),
-          deces             = sum(deces,            na.rm = TRUE),
-          cas_hospitalises  = sum(cas_hospitalises, na.rm = TRUE),
-          .groups           = "drop"
-        ) |>
-        dplyr::arrange(periode)
+      epi_computing(TRUE)
+      promises::future_promise({
+        d |>
+          dplyr::mutate(
+            periode = dplyr::case_when(
+              gran == "day"    ~ date,
+              gran == "week"   ~ lubridate::floor_date(date, "week",
+                                  week_start = 1),
+              gran == "biweek" ~ lubridate::floor_date(date, "2 weeks"),
+              gran == "month"  ~ lubridate::floor_date(date, "month"),
+              TRUE             ~ lubridate::floor_date(date, "week",
+                                  week_start = 1)
+            )
+          ) |>
+          dplyr::group_by(periode) |>
+          dplyr::summarise(
+            valeur            = if (var == "tpr") mean(tpr, na.rm = TRUE)
+                                else sum(.data[[var]], na.rm = TRUE),
+            cas_confirmes     = sum(cas_confirmes,    na.rm = TRUE),
+            cas_testes        = sum(cas_testes,       na.rm = TRUE),
+            deces             = sum(deces,            na.rm = TRUE),
+            cas_hospitalises  = sum(cas_hospitalises, na.rm = TRUE),
+            .groups           = "drop"
+          ) |>
+          dplyr::arrange(periode)
+      }, seed = TRUE) |>
+      promises::then(
+        onFulfilled = function(res) {
+          incidence_series(res)
+          epi_computing(FALSE)
+        },
+        onRejected = function(e) {
+          epi_computing(FALSE)
+          logger::log_error("[EPI] incidence_series : {conditionMessage(e)}")
+        }
+      )
     })
 
     # ==================================================================
