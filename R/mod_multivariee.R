@@ -99,16 +99,60 @@ mod_multivariee_server <- function(id, df) {
       d[, num, drop = FALSE]
     })
 
-    # ── UI : sélecteur de variables ──
+    # ── UI : sélecteur de variables (picker à recherche + tout/rien) ──
     output$vars_ui <- shiny::renderUI({
       num <- names(d_num())
       shiny::tagList(
-        shiny::p(shiny::strong(length(num)), " variables numériques détectées."),
-        shiny::p(style = "font-size:12px; color:#607983;",
-                 "Toutes sont incluses dans l'analyse par défaut."),
-        shiny::checkboxGroupInput(ns("vars_keep"), "Variables à inclure",
-                                  choices = num, selected = num)
+        shiny::p(shiny::strong(length(num)), " variables numériques détectées.",
+                 style = "margin-bottom:8px;"),
+        shiny::div(
+          style = "display:flex; gap:6px; margin-bottom:8px;",
+          shiny::actionButton(ns("sel_all"), "Tout",
+            icon = shiny::icon("check-double"), class = "btn-outline-success btn-sm"),
+          shiny::actionButton(ns("sel_none"), "Aucune",
+            icon = shiny::icon("times"), class = "btn-outline-danger btn-sm"),
+          shiny::actionButton(ns("sel_epi"), "Marqueurs palu",
+            icon = shiny::icon("virus"), class = "btn-outline-info btn-sm",
+            title = "Sélectionner les variables épidémiologiques clés")
+        ),
+        shinyWidgets::pickerInput(
+          ns("vars_keep"), "Variables pour l'analyse",
+          choices = num, selected = num,
+          multiple = TRUE,
+          options = list(
+            `actions-box` = TRUE,
+            `live-search` = TRUE,
+            `selected-text-format` = "count > 3",
+            size = 10
+          )
+        ),
+        shiny::p(style = "font-size:11px; color:#90a4ae; margin-top:6px;",
+          "Utilisez la recherche pour filtrer. Désélectionnez les variables non pertinentes.")
       )
+    })
+
+    # ── Boutons de sélection rapide ──────────────────────────────────────────
+    # Marqueurs paludisme (variables épidémiologiques et cliniques clés)
+    MARQUEURS_PALU <- c(
+      "age", "sexe", "temperature_axillaire_c", "hemoglobine_g_dl",
+      "densite_parasitaire_ul", "poids_kg", "taille_cm", "imc",
+      "parasitemie_log10", "globules_blancs_10e9_l", "plaquettes_10e9_l",
+      "hematocrite_pct", "cas_positif", "nb_criteres_severite_oms"
+    )
+
+    shiny::observeEvent(input$sel_all, {
+      shinyWidgets::updatePickerInput(session, "vars_keep",
+        selected = names(d_num()))
+    })
+    shiny::observeEvent(input$sel_none, {
+      shinyWidgets::updatePickerInput(session, "vars_keep", selected = character(0))
+    })
+    shiny::observeEvent(input$sel_epi, {
+      num <- names(d_num())
+      epi <- intersect(MARQUEURS_PALU, num)
+      if (length(epi) > 0) {
+        shinyWidgets::updatePickerInput(session, "vars_keep", selected = epi)
+      }
     })
 
     # ── Données filtrées par sélection utilisateur ──
@@ -184,12 +228,23 @@ mod_multivariee_server <- function(id, df) {
           list(methode = "manova", fit = fit, summary_manova = s,
                data = d, grp = grp)
         }
-      }, error = function(e) list(erreur = conditionMessage(e)))
+      }, error = function(e) {
+        logger::log_error("[MV] erreur analyse : {conditionMessage(e)}")
+        list(erreur = conditionMessage(e))
+      })
     })
 
     # ── Plot principal ────────────────────────────────────────────────────
     output$plot_principal <- shiny::renderPlot({
       r <- shiny::req(result())
+      # si le tryCatch a capturé une erreur, afficher le message
+      if (!is.null(r$erreur)) {
+        graphics::plot.new()
+        graphics::text(0.5, 0.5, paste0("Erreur analyse :
+", r$erreur),
+                       cex = 0.9, col = "darkred")
+        return()
+      }
       op <- graphics::par(mar = c(4, 4, 3, 1))
       on.exit(graphics::par(op), add = TRUE)
 
