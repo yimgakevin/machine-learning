@@ -243,6 +243,9 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
     })
 
     mapping_unites <- shiny::reactive({
+      # Calcul à la demande : les jointures spatiales sont lourdes (~60s)
+      # et ne s'exécutent que si l'utilisateur navigue vers Decisionnel
+      if (!"map_decisionnel" %in% (rv_global$visited_tabs %||% c())) return(NULL)
       gid0 <- pays_gadm()$gid0[match(input$geo_pays, pays_gadm()$pays)]
       niv  <- input$geo_niveau %||% "admin1"
       shiny::req(gid0, districts_courants())

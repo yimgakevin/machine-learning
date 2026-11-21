@@ -549,15 +549,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         shinyjs::delay(1500, {
           trigger_refresh(trigger_refresh() + 1L)
         })
-        # Filet de sécurité : la tempête d'invalidations du login annule des
-        # calculs réactifs en cours (graphiques plotly, jointures spatiales,
-        # pickers) — des re-invalidations échelonnées les font re-exécuter
-        # une fois la phase d'init terminée.
-        lapply(c(15000, 35000, 60000), function(ms) {
-          shinyjs::delay(ms, {
-            trigger_refresh(trigger_refresh() + 1L)
-          })
-        })
+        # NOTE : les re-invalidations échelonnées (15s/35s/60s) ont été
+        # retirées — elles re-invalidaient df() en boucle, annulant les
+        # entraînements ML et tuant le websocket. Le calcul à la demande
+        # (visited_tabs) remplace ce mécanisme.
       } else {
         attempts <- login_attempts() + 1
         login_attempts(attempts)
