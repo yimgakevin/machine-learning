@@ -387,3 +387,29 @@ resume_executif <- function(df, date_debut, date_fin) {
 app_sys <- function(...) {
   system.file(..., package = "malariaAISystem")
 }
+
+#' Sanitizer UTF-8 pour les résultats renvoyés par les workers future
+#'
+#' Les chaînes produites dans un worker (future_promise) peuvent arriver
+#' avec un encodage corrompu sous Windows (locale) — sans sanitization,
+#' la sérialisation vers le navigateur échoue avec
+# « input string 1 is invalid UTF-8 ». Applique enc2utf8 récursivement.
+#'
+#' @param x Objet R quelconque (character, data.frame, list)
+#' @return Le même objet avec toutes les chaînes en UTF-8 valide
+#' @export
+res_utf8 <- function(x) {
+  if (is.character(x)) {
+    enc2utf8(x)
+  } else if (is.data.frame(x)) {
+    for (nm in names(x)) {
+      if (is.character(x[[nm]])) x[[nm]] <- enc2utf8(x[[nm]])
+    }
+    rn <- tryCatch(rownames(x), error = function(e) NULL)
+    if (!is.null(rn)) rownames(x) <- enc2utf8(rn)
+    x
+  } else if (is.list(x)) {
+    if (!is.null(names(x))) names(x) <- enc2utf8(names(x))
+    lapply(x, res_utf8)
+  } else x
+}

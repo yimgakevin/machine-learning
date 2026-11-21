@@ -174,32 +174,60 @@ mod_tests_statistiques_server <- function(id, df) {
       }
     })
     
-    # Résultat du test réactif
-    test_result <- shiny::eventReactive(input$btn_run_test, {
+    # Résultat du test réactif — calcul async dans un worker (future_promise)
+    # Le thread principal reste libre (websocket vivant) pendant les tests.
+    # Règles worker : valeurs lues AVANT, passées en arguments.
+    test_result <- shiny::reactiveVal(NULL)
+    ts_running <- shiny::reactiveVal(FALSE)
+
+    shiny::observeEvent(input$btn_run_test, {
+      if (isTRUE(ts_running())) return()
+
       d <- df()
       shiny::req(nrow(d) > 0)
-      
+
       type <- input$type_test
       alpha <- input$alpha
-      
-      result <- tryCatch({
-        switch(type,
-          "t_test" = run_t_test(d, input$var_quant, input$var_binaire),
-          "wilcoxon" = run_wilcoxon(d, input$var_quant, input$var_binaire),
-          "chi2" = run_chi2(d, input$var_binaire, input$var_factor %||% "age_groupe"),
-          "anova" = run_anova(d, input$var_quant_anova, input$var_factor),
-          "kruskal" = run_kruskal(d, input$var_quant_anova, input$var_factor),
-          "cor_pearson" = run_correlation(d, input$var_x, input$var_y, "pearson"),
-          "cor_spearman" = run_correlation(d, input$var_x, input$var_y, "spearman"),
-          list(erreur = "Type de test non reconnu")
+      v_quant  <- input$var_quant
+      v_bin    <- input$var_binaire
+      v_factor <- input$var_factor %||% "age_groupe"
+      v_q_anova <- input$var_quant_anova
+      v_x <- input$var_x
+      v_y <- input$var_y
+
+      ts_running(TRUE)
+      test_result(NULL)
+
+      promises::future_promise({
+        tryCatch({
+          res <- switch(type,
+            "t_test" = run_t_test(d, v_quant, v_bin),
+            "wilcoxon" = run_wilcoxon(d, v_quant, v_bin),
+            "chi2" = run_chi2(d, v_bin, v_factor),
+            "anova" = run_anova(d, v_q_anova, v_factor),
+            "kruskal" = run_kruskal(d, v_q_anova, v_factor),
+            "cor_pearson" = run_correlation(d, v_x, v_y, "pearson"),
+            "cor_spearman" = run_correlation(d, v_x, v_y, "spearman"),
+            list(erreur = "Type de test non reconnu")
+          )
+          res$alpha <- alpha
+          res$type  <- type
+          res
+        }, error = function(e) {
+          list(erreur = conditionMessage(e))
+        })
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(res) {
+            test_result(res_utf8(res))
+            ts_running(FALSE)
+          },
+          onRejected = function(e) {
+            test_result(list(erreur = conditionMessage(e)))
+            ts_running(FALSE)
+            logger::log_error("[TESTS] worker : {conditionMessage(e)}")
+          }
         )
-      }, error = function(e) {
-        list(erreur = e$message)
-      })
-      
-      result$alpha <- alpha
-      result$type <- type
-      result
     })
     
     # Affichage des résultats

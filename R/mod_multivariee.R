@@ -204,16 +204,16 @@ mod_multivariee_server <- function(id, df) {
     })
 
     # ── ANALYSE ──────────────────────────────────────────────────────────────
-    result <- shiny::eventReactive(input$btn_run, {
-      d_raw <- shiny::req(d_selected())
-      methode <- input$methode %||% "pca"
-      n_cl <- input$n_clust %||% 3
+    # ── ANALYSE — calcul async dans un worker (future_promise) ───────────────
+    # Les 7 méthodes (ACP, CAH, K-means, LDA, MDS, Heatmap, MANOVA) tournent
+    # hors du thread principal : l'UI reste réactive et le websocket vivant.
+    # Règles worker : aucune référence à input$ / output$ / rv$ — toutes les
+    # valeurs sont lues AVANT et passées en arguments à .mv_compute().
+    result <- shiny::reactiveVal(NULL)
+    mv_running <- shiny::reactiveVal(FALSE)
 
-      col_grp <- input$var_group %||% ""
-      grp <- if (nzchar(col_grp) && col_grp %in% names(df())) {
-        as.factor(df()[[col_grp]])
-      } else rep("A", nrow(d_raw))
-
+    .mv_compute <- function(d_raw, methode, n_cl, std_m, do_varimax,
+                            dist_m, link_m, grp_full) {
       tryCatch({
         d <- d_raw[stats::complete.cases(d_raw), , drop = FALSE]
         if (nrow(d) < 3) {
@@ -221,21 +221,19 @@ mod_multivariee_server <- function(id, df) {
             "Moins de 3 observations complètes après filtrage des NAs. ",
             "Réduisez le nombre de variables sélectionnées.")))
         }
+        grp_sub <- grp_full[seq_len(nrow(d))]
 
         # Standardisation selon le choix
-        std_m <- input$standardisation %||% "scale"
         X <- switch(std_m,
           scale = scale(d),
           center = scale(d, scale = FALSE),
           d)
 
-        grp_sub <- grp[seq_len(nrow(d))]
-
         if (methode == "pca") {
           pca <- prcomp(X, center = TRUE, scale. = TRUE)
           ve <- summary(pca)$importance[2, ]
           # Rotation varimax si activée (rend les loadings plus interprétables)
-          if (isTRUE(input$varimax)) {
+          if (isTRUE(do_varimax)) {
             rot_v <- tryCatch(stats::varimax(pca$rotation),
               error = function(e) NULL)
             if (!is.null(rot_v)) pca$rotation <- rot_v$loadings
@@ -265,8 +263,6 @@ mod_multivariee_server <- function(id, df) {
           )
 
         } else if (methode == "cah") {
-          dist_m <- input$dist_methode %||% "euclidean"
-          link_m <- input$linkage %||% "ward.D2"
           dist_mat <- dist(X, method = dist_m)
           hcl <- hclust(dist_mat, method = link_m)
           clusters <- cutree(hcl, k = n_cl)
@@ -391,10 +387,56 @@ mod_multivariee_server <- function(id, df) {
         logger::log_error("[MV] erreur : {conditionMessage(e)}")
         list(erreur = conditionMessage(e))
       })
+    }
+
+    shiny::observeEvent(input$btn_run, {
+      if (isTRUE(mv_running())) return()
+
+      d_raw   <- shiny::req(d_selected())
+      methode <- input$methode %||% "pca"
+      n_cl    <- input$n_clust %||% 3
+      std_m   <- input$standardisation %||% "scale"
+      do_varimax <- isTRUE(input$varimax)
+      dist_m  <- input$dist_methode %||% "euclidean"
+      link_m  <- input$linkage %||% "ward.D2"
+      col_grp <- input$var_group %||% ""
+      grp_full <- if (nzchar(col_grp) && col_grp %in% names(df())) {
+        as.factor(df()[[col_grp]])
+      } else rep("A", nrow(d_raw))
+
+      if (nrow(d_raw) < 3) {
+        result(list(erreur = "Moins de 3 observations disponibles."))
+        return()
+      }
+
+      mv_running(TRUE)
+      result(NULL)
+
+      promises::future_promise(
+        .mv_compute(d_raw, methode, n_cl, std_m, do_varimax,
+                    dist_m, link_m, grp_full),
+        seed = TRUE
+      ) |>
+        promises::then(
+          onFulfilled = function(res) {
+            result(res_utf8(res))
+            mv_running(FALSE)
+          },
+          onRejected = function(e) {
+            result(list(erreur = conditionMessage(e)))
+            mv_running(FALSE)
+            logger::log_error("[MV] worker : {conditionMessage(e)}")
+          }
+        )
     })
 
     # ── Statut ───────────────────────────────────────────────────────────────
     output$mv_statut <- shiny::renderUI({
+      if (isTRUE(mv_running())) {
+        return(shiny::div(class = "alert alert-info",
+          shiny::icon("spinner", class = "fa-spin"),
+          " Calcul en cours dans un worker séparé (l'interface reste réactive)..."))
+      }
       r <- result()
       if (is.null(r)) return(NULL)
       if (!is.null(r$erreur)) {

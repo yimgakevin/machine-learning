@@ -115,12 +115,22 @@ mod_hotspots_server <- function(id, df, con) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
-    # Résultats du clustering
-    clusters_result <- shiny::eventReactive(input$btn_detect, {
+    # Résultats du clustering — calcul async dans un worker (future_promise)
+    # DBSCAN / Moran sur les districts tournent hors du thread principal.
+    clusters_result <- shiny::reactiveVal(NULL)
+    hs_running <- shiny::reactiveVal(FALSE)
+
+    shiny::observeEvent(input$btn_detect, {
+      if (isTRUE(hs_running())) return()
       d <- df()
       shiny::req(nrow(d) > 0)
-      
-      # Agréger par district
+
+      min_pts <- input$min_points
+      methode <- input$methode_cluster
+      dist_seuil <- input$distance_seuil
+      var_an <- input$var_analyse
+
+      # Agréger par district (léger — reste dans le thread principal)
       df_districts <- d |>
         dplyr::group_by(district_id, district_nom, latitude, longitude) |>
         dplyr::summarise(
@@ -130,25 +140,36 @@ mod_hotspots_server <- function(id, df, con) {
           .groups = "drop"
         ) |>
         dplyr::filter(!is.na(latitude), !is.na(longitude))
-      
-      shiny::req(nrow(df_districts) >= input$min_points)
-      
-      # Exécuter le clustering selon la méthode choisie
-      methode <- input$methode_cluster
-      
-      result <- tryCatch({
-        switch(methode,
-          "dbscan" = run_dbscan(df_districts, input$distance_seuil, input$min_points, input$var_analyse),
-          "kmeans" = run_kmeans(df_districts, 4, input$var_analyse),
-          "moran" = run_moran(df_districts, input$var_analyse),
-          list(erreur = "Méthode non implémentée")
+
+      shiny::req(nrow(df_districts) >= min_pts)
+
+      hs_running(TRUE)
+      clusters_result(NULL)
+
+      promises::future_promise({
+        tryCatch({
+          switch(methode,
+            "dbscan" = run_dbscan(df_districts, dist_seuil, min_pts, var_an),
+            "kmeans" = run_kmeans(df_districts, 4, var_an),
+            "moran" = run_moran(df_districts, var_an),
+            list(erreur = "Méthode non implémentée")
+          )
+        }, error = function(e) {
+          list(erreur = conditionMessage(e))
+        })
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(res) {
+            hs_running(FALSE)
+            res <- res_utf8(res)
+            res$data <- df_districts
+            clusters_result(res)
+          },
+          onRejected = function(e) {
+            hs_running(FALSE)
+            logger::log_error("[HOTSPOTS] worker : {conditionMessage(e)}")
+          }
         )
-      }, error = function(e) {
-        list(erreur = e$message)
-      })
-      
-      result$data <- df_districts
-      result
     })
     
     # Carte des hotspots

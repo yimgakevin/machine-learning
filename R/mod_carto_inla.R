@@ -209,102 +209,124 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
     })
 
     # ── État ─────────────────────────────────────────────────────────────────
-    res_inla   <- shiny::reactiveVal(NULL)
-    mesh_obj   <- shiny::reactiveVal(NULL)
-    spde_res   <- shiny::reactiveVal(NULL)
-    grille_res <- shiny::reactiveVal(NULL)
+    res_inla     <- shiny::reactiveVal(NULL)
+    mesh_obj     <- shiny::reactiveVal(NULL)
+    spde_res     <- shiny::reactiveVal(NULL)
+    grille_res   <- shiny::reactiveVal(NULL)
+    inla_running <- shiny::reactiveVal(FALSE)
+    spde_running <- shiny::reactiveVal(FALSE)
 
-    # ── Lancement du modèle (spatial classique) ─────────────────────────────
+    # ── Lancement du modèle (spatial classique) — async worker ──────────────
+    # Les fits INLA sont les plus lourds de l'application (minutes) : ils
+    # tournent dans un worker future_promise, le websocket reste vivant.
     shiny::observeEvent(input$btn_run, {
       if (!inla_dispo()) return()
       agg <- donnees_spatiales()
       shiny::req(agg, nrow(agg) > 2)
+      if (isTRUE(inla_running())) return()
+
       graph <- graphe_spatial()
       t0 <- Sys.time()
       type <- input$type_analyse
+      d_full <- df()
 
-      res <- tryCatch({
-        if (type == "sir") {
-          list(sir_only = TRUE)
-        } else if (type == "spatiotemporel") {
-          # Format long : district × année
-          d <- df()
-          if (!all(c("date", "cas_confirmes") %in% names(d))) {
-            return(list(erreur = "Données temporelles requises (colonne date)"))
-          }
-          d$annee <- as.integer(format(as.Date(d$date), "%Y"))
-          long <- d |>
-            dplyr::group_by(district_id, annee) |>
-            dplyr::summarise(
-              O  = sum(cas_confirmes, na.rm = TRUE),
-              N  = if ("cas_testes" %in% names(d)) sum(cas_testes, na.rm = TRUE) else NA_real_,
-              .groups = "drop")
-          long$district <- match(long$district_id, agg$district_id)
-          long <- long[!is.na(long$district), ]
-          form <- O ~ 1 +
-            f(district, model = "bym", graph = graph) +
-            f(annee, model = "ar1")
-          INLA::inla(form, family = "poisson", data = long,
-                     E = mean(long$O, na.rm = TRUE),
-                     control.predictor = list(compute = TRUE, link = 1),
-                     control.compute = list(waic = TRUE, dic = TRUE),
-                     verbose = FALSE)
-        } else {
-          fam  <- if (type == "binom_bym") "binomial" else "poisson"
-          effet <- switch(sub("poisson_", "", type),
-            "bym" = "bym", "car" = "besag", "iid" = "iid", "bym")
-          if (fam == "binomial") {
-            agg$pos <- pmax(0, round(agg$O))
-            agg$tot <- pmax(agg$N, agg$pos + 1)
-            form <- cbind(pos, tot - pos) ~ 1 + f(district, model = effet, graph = graph)
-            INLA::inla(form, family = "binomial", data = agg,
+      inla_running(TRUE)
+      promises::future_promise({
+        res <- tryCatch({
+          if (type == "sir") {
+            list(sir_only = TRUE)
+          } else if (type == "spatiotemporel") {
+            # Format long : district × année
+            d <- d_full
+            if (!all(c("date", "cas_confirmes") %in% names(d))) {
+              return(list(erreur = "Données temporelles requises (colonne date)"))
+            }
+            d$annee <- as.integer(format(as.Date(d$date), "%Y"))
+            long <- d |>
+              dplyr::group_by(district_id, annee) |>
+              dplyr::summarise(
+                O  = sum(cas_confirmes, na.rm = TRUE),
+                N  = if ("cas_testes" %in% names(d)) sum(cas_testes, na.rm = TRUE) else NA_real_,
+                .groups = "drop")
+            long$district <- match(long$district_id, agg$district_id)
+            long <- long[!is.na(long$district), ]
+            form <- O ~ 1 +
+              f(district, model = "bym", graph = graph) +
+              f(annee, model = "ar1")
+            INLA::inla(form, family = "poisson", data = long,
+                       E = mean(long$O, na.rm = TRUE),
+                       control.predictor = list(compute = TRUE, link = 1),
                        control.compute = list(waic = TRUE, dic = TRUE),
-                       control.predictor = list(compute = TRUE))
+                       verbose = FALSE)
           } else {
-            agg$district <- seq_len(nrow(agg))
-            form <- O ~ 1 + f(district, model = effet, graph = graph)
-            INLA::inla(form, family = "poisson", data = agg, E = agg$E,
-                       control.compute = list(waic = TRUE, dic = TRUE),
-                       control.predictor = list(compute = TRUE))
+            fam  <- if (type == "binom_bym") "binomial" else "poisson"
+            effet <- switch(sub("poisson_", "", type),
+              "bym" = "bym", "car" = "besag", "iid" = "iid", "bym")
+            if (fam == "binomial") {
+              agg$pos <- pmax(0, round(agg$O))
+              agg$tot <- pmax(agg$N, agg$pos + 1)
+              form <- cbind(pos, tot - pos) ~ 1 + f(district, model = effet, graph = graph)
+              INLA::inla(form, family = "binomial", data = agg,
+                         control.compute = list(waic = TRUE, dic = TRUE),
+                         control.predictor = list(compute = TRUE))
+            } else {
+              agg$district <- seq_len(nrow(agg))
+              form <- O ~ 1 + f(district, model = effet, graph = graph)
+              INLA::inla(form, family = "poisson", data = agg, E = agg$E,
+                         control.compute = list(waic = TRUE, dic = TRUE),
+                         control.predictor = list(compute = TRUE))
+            }
           }
+        }, error = function(e) list(erreur = conditionMessage(e)))
+
+        if (!is.null(res$erreur)) return(res)
+
+        # RR par district : exp de l'effet spatial (marginales fitted)
+        if (is.null(res$sir_only) && !is.null(res$summary.fitted.values)) {
+          fv <- res$summary.fitted.values
+          agg$RR <- fv[seq_len(nrow(agg)), "mean"]
+          agg$RR_inf <- fv[seq_len(nrow(agg)), "0.025quant"]
+          agg$RR_sup <- fv[seq_len(nrow(agg)), "0.975quant"]
+          # P(RR>1) à partir des marginales du prédicteur linéaire
+          prob <- sapply(seq_len(nrow(agg)), function(i) {
+            m <- res$marginals.fitted.values[[i]]
+            if (is.null(m)) return(NA_real_)
+            1 - INLA::inla.pmarginal(q = 0, marginal = m)
+          })
+          agg$prob_exces <- prob
+          agg$sd_rr <- fv[seq_len(nrow(agg)), "sd"]
         }
-      }, error = function(e) list(erreur = conditionMessage(e)))
+        agg$SIR <- agg$O / agg$E
 
-      if (!is.null(res$erreur)) {
-        shinyWidgets::sendSweetAlert(session, title = "Erreur INLA",
-          text = res$erreur, type = "error")
-        return()
-      }
-
-      # RR par district : exp de l'effet spatial (marginales fitted)
-      if (is.null(res$sir_only) && !is.null(res$summary.fitted.values)) {
-        fv <- res$summary.fitted.values
-        agg$RR <- fv[seq_len(nrow(agg)), "mean"]
-        agg$RR_inf <- fv[seq_len(nrow(agg)), "0.025quant"]
-        agg$RR_sup <- fv[seq_len(nrow(agg)), "0.975quant"]
-        # P(RR>1) à partir des marginales du prédicteur linéaire
-        prob <- sapply(seq_len(nrow(agg)), function(i) {
-          m <- res$marginals.fitted.values[[i]]
-          if (is.null(m)) return(NA_real_)
-          1 - INLA::inla.pmarginal(q = 0, marginal = m)
-        })
-        agg$prob_exces <- prob
-        agg$sd_rr <- fv[seq_len(nrow(agg)), "sd"]
-      }
-      agg$SIR <- agg$O / agg$E
-
-      # Publier pour le sous-module Decisionnel (overlay INLA sur la carte)
-      rv_global$inla_results <- list(agg = agg, type = type,
-                                     horodateur = Sys.time())
-
-      res_inla(list(
-        model = res, type = type, agg = agg,
-        n_data = nrow(agg),
-        duree = as.numeric(difftime(Sys.time(), t0, units = "secs")),
-        waic = if (!is.null(res$waic)) res$waic$waic else NA,
-        dic  = if (!is.null(res$dic)) res$dic$dic else NA,
-        popt = if (!is.null(res$waic)) res$waic$p.eff else NA
-      ))
+        list(
+          model = res, type = type, agg = agg,
+          n_data = nrow(agg),
+          duree = as.numeric(difftime(Sys.time(), t0, units = "secs")),
+          waic = if (!is.null(res$waic)) res$waic$waic else NA,
+          dic  = if (!is.null(res$dic)) res$dic$dic else NA,
+          popt = if (!is.null(res$waic)) res$waic$p.eff else NA
+        )
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(r) {
+            inla_running(FALSE)
+            if (!is.null(r$erreur)) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur INLA",
+                text = r$erreur, type = "error")
+              return()
+            }
+            # Publier pour le sous-module Decisionnel (overlay INLA sur la carte)
+            rv_global$inla_results <- list(agg = r$agg, type = r$type,
+                                           horodateur = Sys.time())
+            res_inla(r)
+          },
+          onRejected = function(e) {
+            inla_running(FALSE)
+            shinyWidgets::sendSweetAlert(session, title = "Erreur INLA",
+              text = conditionMessage(e), type = "error")
+            logger::log_error("[INLA] worker : {conditionMessage(e)}")
+          }
+        )
     })
 
     # ── Construction du mesh ────────────────────────────────────────────────
@@ -330,49 +352,64 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
       mesh_obj(m)
     })
 
-    # ── SPDE : modèle continu + prédictions sur grille ─────────────────────
+    # ── SPDE : modèle continu + prédictions sur grille — async worker ──────
     shiny::observeEvent(list(input$btn_run, input$btn_mesh), {
       if (!inla_dispo()) return()
       m <- mesh_obj()
       shiny::req(m)
+      if (isTRUE(spde_running())) return()
       agg <- donnees_spatiales()
       shiny::req(agg)
 
-      res <- tryCatch({
-        spde <- INLA::inla.spde2.pcmatern(
-          mesh = m, prior.range = c(2, 0.5), prior.sigma = c(1, 0.5))
+      spde_running(TRUE)
+      promises::future_promise({
+        res <- tryCatch({
+          spde <- INLA::inla.spde2.pcmatern(
+            mesh = m, prior.range = c(2, 0.5), prior.sigma = c(1, 0.5))
 
-        # ── inlabru : composants + likelihood (matrice de coordonnées
-        #    comme variable unique — contourne le bug fm_crs d'inlabru 2.15
-        #    avec la syntaxe 2 colonnes) ──
-        agg$coords <- cbind(agg$longitude, agg$latitude)
-        cmp <- ~ field(coords, model = spde) + intcpt(1)
-        lik <- inlabru::bru_obs(formula = O ~ ., family = "poisson",
-                                E = agg$E, data = agg)
-        fit <- inlabru::bru(cmp, lik, options = list(
-          control.compute = list(waic = TRUE, dic = TRUE)))
+          # ── inlabru : composants + likelihood (matrice de coordonnées
+          #    comme variable unique — contourne le bug fm_crs d'inlabru 2.15
+          #    avec la syntaxe 2 colonnes) ──
+          agg$coords <- cbind(agg$longitude, agg$latitude)
+          cmp <- ~ field(coords, model = spde) + intcpt(1)
+          lik <- inlabru::bru_obs(formula = O ~ ., family = "poisson",
+                                  E = agg$E, data = agg)
+          fit <- inlabru::bru(cmp, lik, options = list(
+            control.compute = list(waic = TRUE, dic = TRUE)))
 
-        # ── Grille de prédiction (échelle log puis transformation) ──
-        rng <- apply(as.matrix(agg[, c("longitude", "latitude")]), 2, range)
-        gr <- expand.grid(
-          longitude = seq(rng[1, 1], rng[2, 1], length.out = 40),
-          latitude  = seq(rng[1, 2], rng[2, 2], length.out = 40))
-        gr$coords <- cbind(gr$longitude, gr$latitude)
-        pl <- predict(fit, gr, formula = ~ intcpt + field)  # log-RR
-        gr$RR <- exp(pl$mean)
-        gr$sd <- pl$sd
-        gr$prob_exces <- 1 - stats::pnorm(0, mean = pl$mean, sd = pl$sd)
-        list(fit = fit, grille = gr,
-             waic = fit$waic$waic, dic = fit$dic$dic)
-      }, error = function(e) list(erreur = conditionMessage(e)))
-
-      if (!is.null(res$erreur)) {
-        shinyWidgets::sendSweetAlert(session, title = "Erreur SPDE",
-          text = res$erreur, type = "error")
-        return()
-      }
-      spde_res(res)
-      grille_res(res$grille)
+          # ── Grille de prédiction (échelle log puis transformation) ──
+          rng <- apply(as.matrix(agg[, c("longitude", "latitude")]), 2, range)
+          gr <- expand.grid(
+            longitude = seq(rng[1, 1], rng[2, 1], length.out = 40),
+            latitude  = seq(rng[1, 2], rng[2, 2], length.out = 40))
+          gr$coords <- cbind(gr$longitude, gr$latitude)
+          pl <- predict(fit, gr, formula = ~ intcpt + field)  # log-RR
+          gr$RR <- exp(pl$mean)
+          gr$sd <- pl$sd
+          gr$prob_exces <- 1 - stats::pnorm(0, mean = pl$mean, sd = pl$sd)
+          list(fit = fit, grille = gr,
+               waic = fit$waic$waic, dic = fit$dic$dic)
+        }, error = function(e) list(erreur = conditionMessage(e)))
+        res
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(res) {
+            spde_running(FALSE)
+            if (!is.null(res$erreur)) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur SPDE",
+                text = res$erreur, type = "error")
+              return()
+            }
+            spde_res(res)
+            grille_res(res$grille)
+          },
+          onRejected = function(e) {
+            spde_running(FALSE)
+            shinyWidgets::sendSweetAlert(session, title = "Erreur SPDE",
+              text = conditionMessage(e), type = "error")
+            logger::log_error("[SPDE] worker : {conditionMessage(e)}")
+          }
+        )
     })
 
     # ── Sorties ──────────────────────────────────────────────────────────────

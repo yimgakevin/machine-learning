@@ -597,118 +597,149 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     })
 
     # ── Forest Plot brut (Tab 3) ────────────────────────────────────────────
+    ct_running <- shiny::reactiveVal(FALSE)
+
+    # ── Forest plot OR bruts — calcul async dans un worker ────────────────
     shiny::observeEvent(input$btn_forest, {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_forest)
+      if (isTRUE(ct_running())) return()
 
-      results <- purrr::map_dfr(vs, function(v) {
-        tryCatch({
-          res <- calculate_odds_ratio(d, v, label_cas = "cas")
-          data.frame(variable = v, or = res$or, lo = res$lower, hi = res$upper,
-                     p_value = res$p_value, label = res$label,
-                     stringsAsFactors = FALSE)
-        }, error = function(e) NULL)
-      })
+      ct_running(TRUE)
+      promises::future_promise({
+        purrr::map_dfr(vs, function(v) {
+          tryCatch({
+            res <- calculate_odds_ratio(d, v, label_cas = "cas")
+            data.frame(variable = v, or = res$or, lo = res$lower, hi = res$upper,
+                       p_value = res$p_value, label = res$label,
+                       stringsAsFactors = FALSE)
+          }, error = function(e) NULL)
+        })
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(results) {
+            ct_running(FALSE)
+            if (is.null(results) || nrow(results) == 0) return()
 
-      if (is.null(results) || nrow(results) == 0) return()
+            results$sig       <- results$p_value < 0.05
+            results$couleur   <- ifelse(results$sig & results$or > 1, "#e74c3c",
+                                   ifelse(results$sig & results$or < 1, "#27ae60", "#95a5a6"))
+            results <- results[order(results$or, decreasing = FALSE), ]
 
-      results$sig       <- results$p_value < 0.05
-      results$couleur   <- ifelse(results$sig & results$or > 1, "#e74c3c",
-                             ifelse(results$sig & results$or < 1, "#27ae60", "#95a5a6"))
-      results <- results[order(results$or, decreasing = FALSE), ]
-
-      output$plot_forest <- plotly::renderPlotly({
-        plotly::plot_ly(results,
-          x    = ~or,
-          y    = ~variable,
-          type = "scatter", mode = "markers",
-          error_x = list(type = "data", symmetric = FALSE,
-                         arrayminus = ~or - lo, array = ~hi - or),
-          marker      = list(size = 10, color = ~couleur),
-          text        = ~paste0(variable, "<br>OR = ", label,
-                                "<br>p = ", round(p_value, 3)),
-          hoverinfo   = "text"
-        ) |>
-          plotly::add_lines(
-            x = c(1, 1), y = c(0, nrow(results) + 1),
-            line = list(color = "#7f8c8d", dash = "dash", width = 1.5),
-            showlegend = FALSE, inherit = FALSE
-          ) |>
-          plotly::layout(
-            xaxis = list(title = "Odds Ratio (IC 95%)", type = "log"),
-            yaxis = list(title = "", autorange = "reversed"),
-            margin  = list(l = 160),
-            shapes  = list(
-              list(type="line", x0=1, x1=1, y0=0, y1=1,
-                   yref="paper", line=list(dash="dash", color="#7f8c8d"))
-            )
-          )
-      })
+            output$plot_forest <- plotly::renderPlotly({
+              plotly::plot_ly(results,
+                x    = ~or,
+                y    = ~variable,
+                type = "scatter", mode = "markers",
+                error_x = list(type = "data", symmetric = FALSE,
+                               arrayminus = ~or - lo, array = ~hi - or),
+                marker      = list(size = 10, color = ~couleur),
+                text        = ~paste0(variable, "<br>OR = ", label,
+                                      "<br>p = ", round(p_value, 3)),
+                hoverinfo   = "text"
+              ) |>
+                plotly::add_lines(
+                  x = c(1, 1), y = c(0, nrow(results) + 1),
+                  line = list(color = "#7f8c8d", dash = "dash", width = 1.5),
+                  showlegend = FALSE, inherit = FALSE
+                ) |>
+                plotly::layout(
+                  xaxis = list(title = "Odds Ratio (IC 95%)", type = "log"),
+                  yaxis = list(title = "", autorange = "reversed"),
+                  margin  = list(l = 160),
+                  shapes  = list(
+                    list(type="line", x0=1, x1=1, y0=0, y1=1,
+                         yref="paper", line=list(dash="dash", color="#7f8c8d"))
+                  )
+                )
+            })
+          },
+          onRejected = function(e) {
+            ct_running(FALSE)
+            logger::log_error("[CASE-TEMOIN] forest : {conditionMessage(e)}")
+          }
+        )
     })
 
-    # ── OR Ajustés — Régression logistique (Tab 4) ─────────────────────────
+    # ── OR Ajustés — Régression logistique (Tab 4) — async worker ──────────
     shiny::observeEvent(input$btn_logit, {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_logit)
       shiny::validate(shiny::need("statut" %in% names(d), "Colonne 'statut' manquante"))
+      if (isTRUE(ct_running())) return()
 
-      res <- tryCatch(
-        calculate_or_multivariate(d, "statut", vs, label_cas = "cas"),
-        error = function(e) {
-          shinyWidgets::sendSweetAlert(session, title = "Erreur", text = e$message,
-                                       type = "error")
-          NULL
-        }
-      )
-      shiny::req(!is.null(res))
+      ct_running(TRUE)
+      promises::future_promise({
+        tryCatch(
+          calculate_or_multivariate(d, "statut", vs, label_cas = "cas"),
+          error = function(e) list(erreur = conditionMessage(e))
+        )
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(res) {
+            ct_running(FALSE)
+            if (!is.null(res$erreur)) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur",
+                text = res$erreur, type = "error")
+              return()
+            }
+            shiny::req(!is.null(res))
 
-      output$logit_fit_info <- shiny::renderUI(shiny::div(
-        class = "alert alert-success",
-        shiny::icon("check"), " Modèle ajusté sur ", nrow(d), " sujets et ",
-        length(vs), " covariables."
-      ))
+            output$logit_fit_info <- shiny::renderUI(shiny::div(
+              class = "alert alert-success",
+              shiny::icon("check"), " Modèle ajusté sur ", nrow(d), " sujets et ",
+              length(vs), " covariables."
+            ))
 
-      output$table_or_ajuste <- DT::renderDT({
-        DT::datatable(
-          res |>
-            dplyr::mutate(
-              OR    = round(OR, 3),
-              lower = round(lower, 3),
-              upper = round(upper, 3),
-              p_value = round(p_value, 4)
-            ),
-          rownames = FALSE,
-          options  = list(pageLength = 20, scrollX = TRUE)
-        ) |>
-          DT::formatStyle("p_value",
-            backgroundColor = DT::styleInterval(0.05, c("#d4edda", "white")))
-      })
+            output$table_or_ajuste <- DT::renderDT({
+              DT::datatable(
+                res |>
+                  dplyr::mutate(
+                    OR    = round(OR, 3),
+                    lower = round(lower, 3),
+                    upper = round(upper, 3),
+                    p_value = round(p_value, 4)
+                  ),
+                rownames = FALSE,
+                options  = list(pageLength = 20, scrollX = TRUE)
+              ) |>
+                DT::formatStyle("p_value",
+                  backgroundColor = DT::styleInterval(0.05, c("#d4edda", "white")))
+            })
 
-      res$couleur <- ifelse(res$p_value < 0.05 & res$OR > 1, "#e74c3c",
-                     ifelse(res$p_value < 0.05 & res$OR < 1, "#27ae60", "#95a5a6"))
-      res <- res[order(res$OR), ]
+            res$couleur <- ifelse(res$p_value < 0.05 & res$OR > 1, "#e74c3c",
+                           ifelse(res$p_value < 0.05 & res$OR < 1, "#27ae60", "#95a5a6"))
+            res <- res[order(res$OR), ]
 
-      output$plot_forest_ajuste <- plotly::renderPlotly({
-        plotly::plot_ly(res,
-          x = ~OR, y = ~variable, type = "scatter", mode = "markers",
-          error_x = list(type = "data", symmetric = FALSE,
-                         arrayminus = ~OR - lower, array = ~upper - OR),
-          marker    = list(size = 10, color = ~couleur),
-          text      = ~paste0(variable, "<br>OR ajusté = ", label,
-                              "<br>p = ", round(p_value, 3)),
-          hoverinfo = "text"
-        ) |>
-          plotly::add_lines(
-            x = c(1, 1), y = c(0, nrow(res) + 1),
-            line = list(color = "#7f8c8d", dash = "dash", width = 1.5),
-            showlegend = FALSE, inherit = FALSE
-          ) |>
-          plotly::layout(
-            xaxis = list(title = "OR ajust\u00e9 (IC 95%)", type = "log"),
-            yaxis = list(title = "", autorange = "reversed"),
-            margin = list(l = 180)
-          )
-      })
+            output$plot_forest_ajuste <- plotly::renderPlotly({
+              plotly::plot_ly(res,
+                x = ~OR, y = ~variable, type = "scatter", mode = "markers",
+                error_x = list(type = "data", symmetric = FALSE,
+                               arrayminus = ~OR - lower, array = ~upper - OR),
+                marker    = list(size = 10, color = ~couleur),
+                text      = ~paste0(variable, "<br>OR ajusté = ", label,
+                                    "<br>p = ", round(p_value, 3)),
+                hoverinfo = "text"
+              ) |>
+                plotly::add_lines(
+                  x = c(1, 1), y = c(0, nrow(res) + 1),
+                  line = list(color = "#7f8c8d", dash = "dash", width = 1.5),
+                  showlegend = FALSE, inherit = FALSE
+                ) |>
+                plotly::layout(
+                  xaxis = list(title = "OR ajusté (IC 95%)", type = "log"),
+                  yaxis = list(title = "", autorange = "reversed"),
+                  margin = list(l = 180)
+                )
+            })
+          },
+          onRejected = function(e) {
+            ct_running(FALSE)
+            shinyWidgets::sendSweetAlert(session, title = "Erreur",
+              text = conditionMessage(e), type = "error")
+            logger::log_error("[CASE-TEMOIN] logit : {conditionMessage(e)}")
+          }
+        )
     })
 
     # ── McNemar (Tab 5) ────────────────────────────────────────────────────
@@ -768,21 +799,33 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         choices = cols_cat, selected = utils::head(cols_cat, 4))
     })
 
-    # ── [EXPERT] ROC du modèle logistique (Tab 6) ─────────────────────────────
+    # ── [EXPERT] ROC du modèle logistique (Tab 6) — async worker ──────────────
     shiny::observeEvent(input$btn_roc, {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_roc)
       shiny::validate(shiny::need("statut" %in% names(d), "Colonne 'statut' manquante"))
+      if (isTRUE(ct_running())) return()
 
-      d$.y <- as.integer(d$statut == "cas")
-      fm   <- as.formula(paste(".y ~", paste(vs, collapse = " + ")))
-      m    <- tryCatch(glm(fm, data = d, family = binomial()),
-                       error = function(e) { notify_error(e$message); NULL })
-      shiny::req(!is.null(m))
-
-      scores <- predict(m, type = "response")
-      roc    <- compute_roc_auc(d$.y, scores)
-      shiny::req(!is.null(roc))
+      ct_running(TRUE)
+      promises::future_promise({
+        d$.y <- as.integer(d$statut == "cas")
+        fm   <- as.formula(paste(".y ~", paste(vs, collapse = " + ")))
+        tryCatch({
+          m      <- glm(fm, data = d, family = binomial())
+          scores <- predict(m, type = "response")
+          roc    <- compute_roc_auc(d$.y, scores)
+          if (is.null(roc)) list(erreur = "ROC indisponible") else
+            list(roc = roc, vars = vs)
+        }, error = function(e) list(erreur = conditionMessage(e)))
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = function(res) {
+            ct_running(FALSE)
+            if (!is.null(res$erreur)) {
+              notify_error(res$erreur)
+              return()
+            }
+            roc <- shiny::req(res$roc)
 
       output$roc_auc_badge <- shiny::renderUI(shiny::div(
         class = paste0("alert alert-",
@@ -827,6 +870,13 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
           shiny::strong("p = "), round(fe$p_value, 5)
         ))
       }
+          },
+          onRejected = function(e) {
+            ct_running(FALSE)
+            notify_error(conditionMessage(e))
+            logger::log_error("[CASE-TEMOIN] roc : {conditionMessage(e)}")
+          }
+        )
     })
 
     # ── [EXPERT] E-value (Tab 7) ──────────────────────────────────────────────
