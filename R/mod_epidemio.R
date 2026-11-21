@@ -555,6 +555,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       fill <- input$epi_fill %||% "none"
 
       serie <- incidence_series()
+      shiny::req(serie, nrow(serie) > 0)
 
       if (fill == "none") {
         plotly::plot_ly(
@@ -619,6 +620,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
       s <- incidence_series()
+      shiny::req(s, nrow(s) > 0)
       peak <- s |> dplyr::slice_max(valeur, n = 1, with_ties = FALSE)
 
       shiny::tagList(
@@ -748,6 +750,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
     # ==================================================================
     rt_data <- shiny::reactive({
       s <- incidence_series()
+      shiny::req(s, nrow(s) > 0)
       shiny::req(nrow(s) >= 10)
       I <- s$valeur
       I[is.na(I)] <- 0
@@ -838,6 +841,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
     # ==================================================================
     output$plot_cusum <- plotly::renderPlotly({
       s <- incidence_series()
+      shiny::req(s, nrow(s) > 0)
       shiny::req(nrow(s) >= 10)
       I  <- s$valeur; I[is.na(I)] <- 0
       cs <- cusum(I)
@@ -917,6 +921,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
       far   <- if (nrow(d) > 0) farrington(d, var) else tibble::tibble()
       s     <- incidence_series()
+      shiny::req(s, nrow(s) > 0)
       I     <- if (nrow(s) >= 10) s$valeur else numeric(0)
       I[is.na(I)] <- 0
       cs    <- if (length(I) >= 10) cusum(I) else list(alerte = rep(FALSE, nrow(s)))
