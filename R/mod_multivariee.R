@@ -418,15 +418,15 @@ mod_multivariee_server <- function(id, df) {
         seed = TRUE
       ) |>
         promises::then(
-          onFulfilled = function(res) {
+          onFulfilled = promises_sans_risque(function(res) {
             result(res_utf8(res))
             mv_running(FALSE)
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             result(list(erreur = conditionMessage(e)))
             mv_running(FALSE)
             logger::log_error("[MV] worker : {conditionMessage(e)}")
-          }
+          })
         )
     })
 

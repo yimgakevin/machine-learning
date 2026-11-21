@@ -305,6 +305,8 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
       if (isTRUE(auto_logue()) || !is.null(rv_global$user) || is.null(tok)) return()
       u <- tryCatch(valider_token_souvenir(con, tok), error = function(e) NULL)
       if (is.null(u) || nrow(u) == 0) return()
+      # Garde : un rôle inconnu ferait planter permissions[[u$role]]
+      if (is.null(u$role) || !u$role %in% names(permissions)) return()
       auto_logue(TRUE)
       remember_token(tok)
       rv_global$user <- list(
@@ -518,14 +520,18 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         i18n_dom_envoyer(session, rv_global$lang %||% "fr")
 
         # ── Mémorisation (« Se souvenir de moi ») ──
-        if (isTRUE(input$remember_me)) {
-          tok <- creer_token_souvenir(con, user_match$username, jours = 30L)
-          if (!is.null(tok)) {
-            remember_token(tok)
-            shinyjs::runjs(sprintf(
-              "document.cookie = 'mala_remember=%s; path=/; max-age=2592000; SameSite=Lax';",
-              tok))
-          }
+        # Un jeton de session est posé à CHAQUE connexion réussie (24 h) :
+        # il permet la reconnexion transparente après une coupure websocket
+        # (recovery automatique côté client). La case « Se souvenir de moi »
+        # prolonge la durée à 30 jours.
+        tok_duree <- if (isTRUE(input$remember_me)) 30L else 1L
+        tok <- creer_token_souvenir(con, user_match$username, jours = tok_duree)
+        if (!is.null(tok)) {
+          remember_token(tok)
+          cookie_max <- if (isTRUE(input$remember_me)) 2592000 else 86400
+          shinyjs::runjs(sprintf(
+            "document.cookie = 'mala_remember=%s; path=/; max-age=%d; SameSite=Lax';",
+            tok, cookie_max))
         }
 
         # ── Audit de sécurité ──
@@ -535,8 +541,14 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         # Quand le client signale que l'UI est liée (input$ui_rendered,
         # envoyé par le JS après le rendu du main_app_ui), invalider les
         # données pour que tous les pickers reçoivent leurs choix.
+        # Un SEUL bump par session : le client envoie ui_rendered 5 fois
+        # (1.5s→18s) ; chaque bump ré-invalide df() et fait re-rendre ~200
+        # outputs — la tempête saturait le websocket et le fermait.
         shiny::observeEvent(input$ui_rendered, {
-          trigger_refresh(trigger_refresh() + 1L)
+          if (!isTRUE(ui_rendered_seen())) {
+            ui_rendered_seen(TRUE)
+            trigger_refresh(trigger_refresh() + 1L)
+          }
         }, ignoreInit = TRUE)
 
         # Les serveurs de modules démarrent avec l'application, mais leur UI
@@ -546,9 +558,6 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         # tous les modules renvoient leurs mises à jour ; un second bump
         # retardé sert de filet si le rendu HTML n'était pas terminé.
         trigger_refresh(trigger_refresh() + 1L)
-        shinyjs::delay(1500, {
-          trigger_refresh(trigger_refresh() + 1L)
-        })
         # NOTE : les re-invalidations échelonnées (15s/35s/60s) ont été
         # retirées — elles re-invalidaient df() en boucle, annulant les
         # entraînements ML et tuant le websocket. Le calcul à la demande
@@ -1084,6 +1093,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
 
     # ── Données réactives partagées ──────────────────────────────────────────
     trigger_refresh <- shiny::reactiveVal(0L)
+    ui_rendered_seen <- shiny::reactiveVal(FALSE)
     date_debut_r <- shiny::reactive(rv_global$date_debut) |>
       shiny::debounce(400L)
     date_fin_r <- shiny::reactive(rv_global$date_fin) |>
@@ -1230,15 +1240,15 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     mod_epidemio_server("epidemio", df = df, rv_global = rv_global)
     mod_forecast_server("forecast", df = df, rv_global = rv_global)
     mod_ts_forecast_server(
-      "ts_forecast",
-      data_r = shiny::reactive({
-        if (nrow(df_individuel()) > 0) df_individuel() else df()
-      }),
-      metadata_r = metadata_r,
-      rv_global = rv_global
+    "ts_forecast",
+    data_r = shiny::reactive({
+    if (nrow(df_individuel()) > 0) df_individuel() else df()
+    }),
+    metadata_r = metadata_r,
+    rv_global = rv_global
     )
     mod_indicateurs_oms_server(
-      "indicateurs_oms", df = df, rv_global = rv_global
+    "indicateurs_oms", df = df, rv_global = rv_global
     )
 
     # Études

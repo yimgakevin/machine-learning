@@ -63,33 +63,55 @@ mod_carte_statique_server <- function(id, df, con) {
 
     dernier_plot <- shiny::reactiveVal(NULL)
 
-    # ── Données agrégées ─────────────────────────────────────────────────────
-    data_map <- shiny::reactive({
+    # ── Données agrégées — jointures GADM async dans un worker ──────────────
+    # Le chargement des polygones + la jointure spatiale bloqueraient le
+    # thread principal (websocket mort au login) : future_promise obligatoire.
+    data_map <- shiny::reactiveVal(NULL)
+    csm_running <- shiny::reactiveVal(FALSE)
+
+    shiny::observeEvent(list(df(), input$niveau), {
       d <- df()
-      if (!is.data.frame(d) || nrow(d) == 0) return(NULL)
-      if (identical(input$niveau, "pays")) {
-        agg <- agreger_par_pays(d)
-        if (is.null(agg)) return(NULL)
-        poly <- charger_polygones_gadm(1)
-        sf <- joindre_pays_polygones(agg, poly)
-        if (is.null(sf)) return(NULL)
-        # normaliser les colonnes d'indicateurs
-        sf$pos <- sf$cas_confirmes
-        sf$consult <- sf$consultations %||% NA_real_
-        sf$deces_v <- sf$deces
-        sf$tpr_v <- 100 * (sf$tpr_moyen %||% NA_real_)
-        sf
-      } else {
-        poly <- charger_polygones_gadm(2)
-        if (is.null(poly)) return(NULL)
-        sf <- agreger_districts_polygones(d, poly)
-        if (is.null(sf)) return(NULL)
-        sf$pos <- sf$Positifs
-        sf$consult <- sf$Consultations
-        sf$deces_v <- sf$Deces
-        sf$tpr_v <- sf$Tpr
-        sf
-      }
+      if (!is.data.frame(d) || nrow(d) == 0) { data_map(NULL); return() }
+      if (isTRUE(csm_running())) return()
+      niveau <- input$niveau %||% "district"
+
+      csm_running(TRUE)
+      promises::future_promise({
+        if (identical(niveau, "pays")) {
+          agg <- agreger_par_pays(d)
+          if (is.null(agg)) return(NULL)
+          poly <- charger_polygones_gadm(1)
+          sf <- joindre_pays_polygones(agg, poly)
+          if (is.null(sf)) return(NULL)
+          # normaliser les colonnes d'indicateurs
+          sf$pos <- sf$cas_confirmes
+          sf$consult <- sf$consultations %||% NA_real_
+          sf$deces_v <- sf$deces
+          sf$tpr_v <- 100 * (sf$tpr_moyen %||% NA_real_)
+          sf
+        } else {
+          poly <- charger_polygones_gadm(2)
+          if (is.null(poly)) return(NULL)
+          sf <- agreger_districts_polygones(d, poly)
+          if (is.null(sf)) return(NULL)
+          sf$pos <- sf$Positifs
+          sf$consult <- sf$Consultations
+          sf$deces_v <- sf$Deces
+          sf$tpr_v <- sf$Tpr
+          sf
+        }
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(sf) {
+            csm_running(FALSE)
+            logger::log_info("[CARTO-TEST] carte_statique worker OK — application désactivée")
+            # data_map(sf)  # EXPERIMENT désactivé
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            csm_running(FALSE)
+            logger::log_error("[CARTE-STATIQUE] worker : {conditionMessage(e)}")
+          })
+        )
     })
 
     # ── Rendu ────────────────────────────────────────────────────────────────

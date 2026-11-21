@@ -617,7 +617,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         })
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(results) {
+          onFulfilled = promises_sans_risque(function(results) {
             ct_running(FALSE)
             if (is.null(results) || nrow(results) == 0) return()
 
@@ -653,11 +653,11 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
                   )
                 )
             })
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             ct_running(FALSE)
             logger::log_error("[CASE-TEMOIN] forest : {conditionMessage(e)}")
-          }
+          })
         )
     })
 
@@ -676,7 +676,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         )
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(res) {
+          onFulfilled = promises_sans_risque(function(res) {
             ct_running(FALSE)
             if (!is.null(res$erreur)) {
               shinyWidgets::sendSweetAlert(session, title = "Erreur",
@@ -732,13 +732,13 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
                   margin = list(l = 180)
                 )
             })
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             ct_running(FALSE)
             shinyWidgets::sendSweetAlert(session, title = "Erreur",
               text = conditionMessage(e), type = "error")
             logger::log_error("[CASE-TEMOIN] logit : {conditionMessage(e)}")
-          }
+          })
         )
     })
 
@@ -819,7 +819,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         }, error = function(e) list(erreur = conditionMessage(e)))
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(res) {
+          onFulfilled = promises_sans_risque(function(res) {
             ct_running(FALSE)
             if (!is.null(res$erreur)) {
               notify_error(res$erreur)
@@ -870,12 +870,12 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
           shiny::strong("p = "), round(fe$p_value, 5)
         ))
       }
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             ct_running(FALSE)
             notify_error(conditionMessage(e))
             logger::log_error("[CASE-TEMOIN] roc : {conditionMessage(e)}")
-          }
+          })
         )
     })
 

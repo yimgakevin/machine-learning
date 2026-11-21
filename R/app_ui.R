@@ -367,7 +367,7 @@ app_ui <- function(request) {
           });
           // Signal serveur : l'UI est liée → les modules peuvent renvoyer
           // leurs mises à jour (choix des pickers alimentés par la base)
-          [1500, 4000, 8000, 12000, 18000].forEach(function(delay) {
+          [1500, 8000].forEach(function(delay) {
             setTimeout(function() {
               if (typeof Shiny.setInputValue === 'function') {
                 Shiny.setInputValue('auth-ui_rendered', Date.now(),
@@ -419,7 +419,27 @@ app_ui <- function(request) {
               Shiny.setInputValue) {
             Shiny.setInputValue('keepalive_ts', Date.now(), { priority: 'event' });
           }
-        }, 25000);
+        }, 15000);
+
+        // Réception de l'écho serveur : tout message entrant réarme le
+        // watchdog de session de shiny.js (fermeture silencieuse sinon).
+        Shiny.addCustomMessageHandler('malaria-keepalive', function(msg) { });
+
+        // ── Recovery automatique de session ──────────────────────────────
+        // Les tempêtes de messages du démarrage (rendu UI complet, rendus
+        // plotly initiaux) peuvent couper le websocket. shiny.js affiche
+        // l'overlay « Déconnecté » et tente quelques reconnexions ; sans
+        // succès il abandonne. On recharge la page automatiquement
+        // (5 tentatives max) : le jeton souvenir (posé à chaque connexion)
+        // relogue l'utilisateur sans action manuelle.
+        var __recoTries = 0;
+        $(document).on('shiny:connected', function() { __recoTries = 0; });
+        $(document).on('shiny:disconnected', function() {
+          __recoTries++;
+          if (__recoTries <= 5) {
+            setTimeout(function() { location.reload(); }, 4000);
+          }
+        });
 
         // ── i18n : traduction côté client de la sidebar ──────────────────
         // Le serveur envoie {lang, dict} ; on stocke l'état et on applique

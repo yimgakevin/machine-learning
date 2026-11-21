@@ -159,16 +159,16 @@ mod_hotspots_server <- function(id, df, con) {
         })
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(res) {
+          onFulfilled = promises_sans_risque(function(res) {
             hs_running(FALSE)
             res <- res_utf8(res)
             res$data <- df_districts
             clusters_result(res)
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             hs_running(FALSE)
             logger::log_error("[HOTSPOTS] worker : {conditionMessage(e)}")
-          }
+          })
         )
     })
     

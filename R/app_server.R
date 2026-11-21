@@ -84,6 +84,22 @@ app_server <- function(input, output, session) {
   # Disponible sur toutes les pages
   mod_aide_server("aide")
 
+  # ── Journalisation de fin de session ──────────────────────────────────────
+  # Trace les fermetures côté serveur (coupures websocket, arrêt applicatif)
+  shiny::onSessionEnded(function() {
+    logger::log_info("[SESSION] session terminée (websocket fermé)")
+  })
+
+  # ── Echo keep-alive ────────────────────────────────────────────────────────
+  # Le client ping toutes les 15 s (app_ui). Sans réponse du serveur, son
+  # watchdog de session décrète la connexion morte et ferme la socket
+  # (mort silencieuse observée après ~2-3 min de repos). L'écho maintient
+  # le flux serveur→client et l'existence de la session.
+  shiny::observeEvent(input$keepalive_ts, {
+    session$sendCustomMessage("malaria-keepalive",
+                              list(ts = input$keepalive_ts %||% 0L))
+  }, ignoreNULL = TRUE)
+
   # ── 5. Helpers shinyhelper (icônes ? sur les inputs) ──────────────────────
   shinyhelper::observe_helpers(withMathJax = FALSE)
 }

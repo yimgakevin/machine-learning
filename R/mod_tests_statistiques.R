@@ -218,15 +218,15 @@ mod_tests_statistiques_server <- function(id, df) {
         })
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(res) {
+          onFulfilled = promises_sans_risque(function(res) {
             test_result(res_utf8(res))
             ts_running(FALSE)
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             test_result(list(erreur = conditionMessage(e)))
             ts_running(FALSE)
             logger::log_error("[TESTS] worker : {conditionMessage(e)}")
-          }
+          })
         )
     })
     

@@ -63,28 +63,44 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
     ns <- session$ns
 
     # ── Initialisation de la période depuis les données ─────────────────────
+    # GUARD anti-boucle : cet observer met à jour input$dates, dont dépend
+    # df() via rv_global → une mise à jour inconditionnelle créerait une
+    # boucle d'invalidation infinie.
+    memo_dates <- shiny::reactiveVal(NULL)
     shiny::observe({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0, "date" %in% names(d))
       dt <- suppressWarnings(as.Date(d$date))
       shiny::req(!all(is.na(dt)))
+      per <- c(min(dt, na.rm = TRUE), max(dt, na.rm = TRUE))
+      memo <- memo_dates()
+      if (!is.null(memo) && identical(as.character(memo), as.character(per))) {
+        return()
+      }
+      memo_dates(per)
       shiny::updateDateRangeInput(session, "dates",
-        start = min(dt, na.rm = TRUE), end = max(dt, na.rm = TRUE),
-        min = min(dt, na.rm = TRUE), max = max(dt, na.rm = TRUE))
+        start = per[1], end = per[2],
+        min = per[1], max = per[2])
     })
 
     # ── Cascade géographique : Région → District ────────────────────────────
+    memo_regions <- shiny::reactiveVal(NULL)
     shiny::observe({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       col_r <- dash_col(d, c("region_nom", "region", "province"))
       shiny::req(col_r)
       regs <- sort(unique(stats::na.omit(as.character(d[[col_r]]))))
+      memo <- memo_regions()
+      if (!is.null(memo) && identical(memo, regs)) return()
+      memo_regions(regs)
       shinyWidgets::updatePickerInput(session, "region", choices = regs,
-                                      selected = input$region)
+                                      selected = intersect(input$region %||%
+                                        character(0), regs))
     })
 
     # Districts disponibles : tous, ou ceux de la région sélectionnée (cascade)
+    memo_dists <- shiny::reactiveVal(NULL)
     shiny::observe({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
@@ -97,6 +113,9 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
         dd <- dd[as.character(dd[[col_r]]) %in% sel_r, , drop = FALSE]
       }
       dists <- sort(unique(stats::na.omit(as.character(dd[[col_d]]))))
+      memo <- memo_dists()
+      if (!is.null(memo) && identical(memo, dists)) return()
+      memo_dists(dists)
       # conserver la sélection déjà faite si toujours valide
       sel_d <- intersect(input$district %||% character(0), dists)
       shinyWidgets::updatePickerInput(session, "district", choices = dists,

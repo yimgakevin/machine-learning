@@ -505,7 +505,11 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
 
     # ── Radar ─────────────────────────────────────────────────────────────
     output$plot_radar <- plotly::renderPlotly({
-      ind <- indicateurs() |>
+      ind0 <- shiny::req(indicateurs())
+      # indicateurs() peut être vide/incomplet au premier flush : sans garde,
+      # filter(Disponible) plante en boucle et sature la session d'erreurs.
+      if (nrow(ind0) == 0 || !"Disponible" %in% names(ind0)) return(NULL)
+      ind <- ind0 |>
         dplyr::filter(Disponible) |>
         dplyr::group_by(Domaine) |>
         dplyr::summarise(

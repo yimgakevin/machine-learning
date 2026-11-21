@@ -175,7 +175,10 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
     # Mettre à jour le selectInput de fréquence
     shiny::observeEvent(var_date()$variables, {
       freq <- frequence_detectee()
-      
+      # frequence_detectee() est NULL hors de l'onglet : sans garde,
+      # if (NULL != "unknown") plante en boucle à chaque invalidation de df()
+      shiny::req(freq)
+
       if (freq != "unknown") {
         labels <- c(
           daily = "Quotidienne - Détectée",

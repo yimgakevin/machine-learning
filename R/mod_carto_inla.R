@@ -308,7 +308,7 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
         )
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(r) {
+          onFulfilled = promises_sans_risque(function(r) {
             inla_running(FALSE)
             if (!is.null(r$erreur)) {
               shinyWidgets::sendSweetAlert(session, title = "Erreur INLA",
@@ -319,13 +319,13 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
             rv_global$inla_results <- list(agg = r$agg, type = r$type,
                                            horodateur = Sys.time())
             res_inla(r)
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             inla_running(FALSE)
             shinyWidgets::sendSweetAlert(session, title = "Erreur INLA",
               text = conditionMessage(e), type = "error")
             logger::log_error("[INLA] worker : {conditionMessage(e)}")
-          }
+          })
         )
     })
 
@@ -393,7 +393,7 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
         res
       }, seed = TRUE) |>
         promises::then(
-          onFulfilled = function(res) {
+          onFulfilled = promises_sans_risque(function(res) {
             spde_running(FALSE)
             if (!is.null(res$erreur)) {
               shinyWidgets::sendSweetAlert(session, title = "Erreur SPDE",
@@ -402,13 +402,13 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
             }
             spde_res(res)
             grille_res(res$grille)
-          },
-          onRejected = function(e) {
+          }),
+          onRejected = promises_sans_risque(function(e) {
             spde_running(FALSE)
             shinyWidgets::sendSweetAlert(session, title = "Erreur SPDE",
               text = conditionMessage(e), type = "error")
             logger::log_error("[SPDE] worker : {conditionMessage(e)}")
-          }
+          })
         )
     })
 

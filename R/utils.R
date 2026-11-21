@@ -413,3 +413,23 @@ res_utf8 <- function(x) {
     lapply(x, res_utf8)
   } else x
 }
+
+#' Enveloppe un callback de promise pour capturer toute erreur
+#'
+#' Une erreur non interceptée dans un callback promises::then() (onFulfilled /
+#' onRejected) n'est PAS gérée par le système d'erreurs des observers Shiny :
+#' elle remonte comme rejet de promise non traité et FERME LA SESSION
+#' (websocket fermé, code 1000). Ce wrapper capture et journalise.
+#'
+#' @param f Fonction callback (reçoit le résultat de la promise)
+#' @return Fonction équivalente avec capture d'erreur intégrée
+#' @export
+promises_sans_risque <- function(f) {
+  force(f)
+  function(...) {
+    tryCatch(f(...), error = function(e) {
+      logger::log_error("[PROMISE] callback : {conditionMessage(e)}")
+      invisible(NULL)
+    })
+  }
+}

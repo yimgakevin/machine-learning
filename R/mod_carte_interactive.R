@@ -130,50 +130,53 @@ mod_carte_interactive_server <- function(id, df, con) {
       geo[format(as.Date(geo$date), "%Y-%m") %in% sel, , drop = FALSE]
     })
 
-    # ── Polygones districts (GADM L2) — CACHE NON-RÉACTIF ───────────────────
+    # ── Polygones districts (GADM L2) — CACHE NON-RÉACTIF — ASYNC WORKER ────
     # Le calcul de jointure spatiale est lourd (~15 s sur le cache GADM
-    # complet). Il est calculé UNE FOIS par jeu de données dans un observer
-    # dédié (les retries ne l'annulent pas en cours de calcul), puis stocké
-    # dans un reactiveVal lu par le rendu de la carte.
+    # complet). Il tourne dans un worker future_promise : le thread principal
+    # reste libre (websocket vivant), contrairement à later::later qui
+    # bloquait tout le serveur pendant des minutes au login.
     sf_districts_cache <- shiny::reactiveVal(NULL)
     districts_computed_for <- shiny::reactiveVal(0L)
     carto_retries <- shiny::reactiveVal(0L)
+    carto_geo_running <- shiny::reactiveVal(FALSE)
 
-    # Calcul de la jointure spatiale HORS graphe réactif via later::later()
-    # — un calcul réactif est annulé par chaque invalidation croisées des
-    # autres observers (dashboard, filtres) et ne finissait jamais. Un
-    # callback later ne peut pas être annulé : il aboutit toujours.
     .carto_env <- new.env(parent = emptyenv())
-    .carto_env$en_cours <- FALSE
     .carto_env$cle <- NULL
 
     shiny::observe({
       geo <- tryCatch(data_geo(), error = function(e) NULL)
       if (is.null(geo) || nrow(geo) == 0) return()
       cle <- paste(nrow(geo), format(Sys.time(), "%Y%m%d"))
-      if (identical(.carto_env$cle, cle) || isTRUE(.carto_env$en_cours)) return()
+      if (identical(.carto_env$cle, cle) || isTRUE(carto_geo_running())) return()
       if (!is.null(sf_districts_cache())) return()  # déjà calculé
 
       .carto_env$cle <- cle
-      .carto_env$en_cours <- TRUE
+      carto_geo_running(TRUE)
       geo_snapshot <- geo
-      later::later(function() {
-        on.exit(assign("en_cours", FALSE, envir = .carto_env))
+      promises::future_promise({
         poly <- tryCatch(charger_polygones_gadm(2), error = function(e) NULL)
-        if (is.null(poly)) return()
-        res <- tryCatch(agreger_districts_polygones(geo_snapshot, poly),
-                        error = function(e) {
-                          logger::log_error("[CARTO] agreter districts : {conditionMessage(e)}")
-                          NULL
-                        })
-        if (!is.null(res) && nrow(res) > 0) {
-          shiny::isolate({
-            districts_computed_for(nrow(geo_snapshot))
-            sf_districts_cache(res)
+        if (is.null(poly)) return(NULL)
+        tryCatch(agreger_districts_polygones(geo_snapshot, poly),
+                 error = function(e) {
+                   logger::log_error("[CARTO] agreter districts : {conditionMessage(e)}")
+                   NULL
+                 })
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            carto_geo_running(FALSE)
+            if (!is.null(res) && nrow(res) > 0) {
+              districts_computed_for(nrow(geo_snapshot))
+              logger::log_info("[CARTO-TEST] résultat worker reçu ({nrow(res)} polygones) — application désactivée")
+              # sf_districts_cache(res)  # EXPERIMENT désactivé
+              logger::log_info("[CARTO] cache districts: {nrow(res)} polygones (worker)")
+            }
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            carto_geo_running(FALSE)
+            logger::log_error("[CARTO] worker districts : {conditionMessage(e)}")
           })
-          logger::log_info("[CARTO] cache districts: {nrow(res)} polygones")
-        }
-      }, delay = 1)
+        )
     })
 
     # ── Polygones pays (GADM L1) — calcul léger, réactif simple ────────────

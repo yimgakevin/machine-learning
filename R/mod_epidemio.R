@@ -470,10 +470,14 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
     # ── Données filtrées ──────────────────────────────────────────────────
     df_filtered <- shiny::eventReactive(
-      list(input$btn_analyser, df()),
+      list(input$btn_analyser, df(), input$dates),
       {
         d <- df()
         shiny::req(nrow(d) > 0)
+        # input$dates peut être NULL au premier flush (dateRangeInput pas
+        # encore initialisé) : sans req, dplyr::filter(date >= NULL) plante
+        # en boucle infinie à chaque invalidation.
+        shiny::req(input$dates, length(input$dates) == 2L)
 
         d <- d |>
           dplyr::filter(
@@ -533,14 +537,14 @@ mod_epidemio_server <- function(id, df, rv_global) {
           dplyr::arrange(periode)
       }, seed = TRUE) |>
       promises::then(
-        onFulfilled = function(res) {
+        onFulfilled = promises_sans_risque(function(res) {
           incidence_series(res)
           epi_computing(FALSE)
-        },
-        onRejected = function(e) {
+        }),
+        onRejected = promises_sans_risque(function(e) {
           epi_computing(FALSE)
           logger::log_error("[EPI] incidence_series : {conditionMessage(e)}")
-        }
+        })
       )
     })
 
