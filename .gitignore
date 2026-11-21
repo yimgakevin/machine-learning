@@ -71,3 +71,4 @@ __MACOSX/
 # Linux
 *~
 .posit/assistant
+_dbcheck.R
