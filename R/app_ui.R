@@ -418,6 +418,18 @@ app_ui <- function(request) {
           if (window.Shiny && Shiny.shinyapp && Shiny.shinyapp.$socket &&
               Shiny.setInputValue) {
             Shiny.setInputValue('keepalive_ts', Date.now(), { priority: 'event' });
+            // Onglet actif : le binding bs4Dash de la sidebar ne délivre pas
+            // input$sidebar_menu de façon fiable — on le déduit du DOM et
+            // on l'envoie par le canal qui fonctionne (setInputValue).
+            var pane = document.querySelector('.content-wrapper .tab-pane.active');
+            var tabId = (pane && pane.id.indexOf('shiny-tab-') === 0)
+              ? pane.id.replace('shiny-tab-', '') : null;
+            var tabId = pane ? pane.id.replace('shiny-tab-', '') : null;
+            if (tabId && window.__lastTabSent !== tabId) {
+              window.__lastTabSent = tabId;
+              Shiny.setInputValue('auth-active_tab_js', tabId,
+                                  { priority: 'event' });
+            }
           }
         }, 15000);
 

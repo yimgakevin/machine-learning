@@ -127,10 +127,18 @@ canal_epidemique <- function(df, var = "cas_confirmes",
   canal
 }
 
-#' Algorithme de Farrington simplifié (ECDC/OMS)
-#' Modèle binomial négatif sur données historiques + PI 95%
+#' Algorithme de Farrington (ECDC/OMS) — implémentation fidèle
+#' GLM quasi-Poisson avec tendance + downweighting itératif des outliers
+#' (Farrington et al. 1996 ; Nuñez-Garcia & Abellan 2017)
+#' @param df data.frame avec colonne `date` et la variable d'incidence
+#' @param var variable d'incidence agrégée
+#' @param n_annees profondeur historique (5 ans OMS)
+#' @param semaines_ref demi-fenêtre de référence (±3 semaines OMS)
+#' @param reweight_iters itérations de downweighting (défaut 3)
+#' @return tibble semaine, observes, attendus, seuil, alerte, p_value
 farrington <- function(df, var = "cas_confirmes",
-                        n_annees = 5L, semaines_ref = 3L) {
+                        n_annees = 5L, semaines_ref = 3L,
+                        reweight_iters = 3L) {
   if (nrow(df) == 0) return(tibble::tibble())
   df <- df |>
     dplyr::mutate(
@@ -151,36 +159,104 @@ farrington <- function(df, var = "cas_confirmes",
 
   resultats <- lapply(semaines_curr, function(s) {
     sem_ref <- seq(s - semaines_ref, s + semaines_ref)
+    # Semaines ISO enroulent : 52±3 → 49..55 → garder 1..53 aussi
     hist <- df |>
       dplyr::filter(
         annee  <  annee_max,
         annee  >= annee_max - n_annees,
-        semaine %in% sem_ref
+        semaine %in% sem_ref | semaine %in% (sem_ref %% 53L + 1L)
       )
     obs <- df |>
       dplyr::filter(annee == annee_max, semaine == s) |>
       dplyr::pull(valeur)
     obs <- if (length(obs) == 0) 0L else obs[1]
 
-    if (nrow(hist) < 3) return(NULL)
+    if (nrow(hist) < 5) return(NULL)
 
-    mu_h  <- mean(hist$valeur, na.rm = TRUE)
-    sig_h <- sd(hist$valeur,   na.rm = TRUE)
-    sig_h <- if (is.na(sig_h) || sig_h == 0) mu_h * 0.5 else sig_h
+    # ── GLM quasi-Poisson avec tendance temporelle ──────────────────────
+    hist <- hist |> dplyr::arrange(annee, semaine)
+    hist$idx <- seq_len(nrow(hist))
 
-    seuil <- mu_h + 1.645 * sig_h   # IC unilatéral 95%
+    poids <- rep(1, nrow(hist))
+    fit <- NULL
+    for (it in seq_len(max(1L, reweight_iters))) {
+      fit <- tryCatch(
+        stats::glm(valeur ~ idx, family = stats::quasipoisson(),
+                   data = hist, weights = poids),
+        error = function(e) NULL
+      )
+      if (is.null(fit)) break
+      # Downweighting Farrington : seules les observations DÉPASSANT la
+      # tendance (résidus de Pearson positifs) sont sous-pondérées —
+      # w = (1 + r)^(-2) pour r > seuil (Nuñez-Garcia 2017)
+      res <- suppressWarnings(as.numeric(
+        stats::residuals(fit, type = "pearson")))
+      res[is.na(res)] <- 0
+      if (length(res) != nrow(hist)) break
+      r_pos <- sqrt(pmax(res, 0))
+      nouveau_poids <- ifelse(r_pos > 2, (1 + r_pos)^(-2), 1)
+      if (isTRUE(all.equal(nouveau_poids, poids))) break
+      poids <- nouveau_poids
+    }
+    if (is.null(fit)) {
+      # repli : moyenne historique pondérée
+      mu_h <- stats::weighted.mean(hist$valeur, poids, na.rm = TRUE)
+      sig_h <- max(stats::sd(hist$valeur, na.rm = TRUE) * 0.5, 0.5)
+      attendus <- mu_h
+      seuil <- mu_h + 1.645 * sig_h
+      p_val <- stats::pnorm(obs, mean = mu_h, sd = sig_h,
+                            lower.tail = FALSE)
+    } else {
+      nd <- data.frame(idx = nrow(hist) + 0.5)
+      pred <- tryCatch(stats::predict(fit, newdata = nd, se.fit = TRUE),
+                       error = function(e) NULL)
+      if (is.null(pred)) return(NULL)
+      attendus <- max(as.numeric(exp(pred$fit)), 0.01)
+      # Seuil : quantile 97.5 % de la prédiction (approx. normale sur l'échelle
+      # log) × correction de sur-dispersion
+      disp <- max(summary(fit)$dispersion, 1)
+      se_log <- as.numeric(pred$se.fit) * sqrt(disp)
+      seuil <- exp(as.numeric(pred$fit) + stats::qnorm(0.975) * se_log)
+      p_val <- stats::pnorm(obs, mean = attendus, sd = sqrt(attendus * disp),
+                            lower.tail = FALSE)
+    }
 
     list(
       semaine  = s,
       observes = obs,
-      attendus = round(mu_h, 1),
+      attendus = round(attendus, 1),
       seuil    = round(seuil, 1),
-      alerte   = obs > seuil
+      alerte   = obs > seuil,
+      p_value  = round(min(1, p_val), 5)
     )
   })
   resultats <- resultats[!vapply(resultats, is.null, logical(1))]
   if (length(resultats) == 0) return(tibble::tibble())
   dplyr::bind_rows(resultats)
+}
+
+#' Exhaustivité de notification (indicateur OMS)
+#' % de districts ayant rapporté au moins 1 cas par semaine épidémique
+#' @return tibble semaine, n_rapportant, n_total, pct_exhaustivite
+exhaustivite_notification <- function(df, n_total_ref = NULL) {
+  if (nrow(df) == 0) return(tibble::tibble())
+  par_sem <- df |>
+    dplyr::mutate(semaine = lubridate::floor_date(date, "week",
+                                                   week_start = 1)) |>
+    dplyr::group_by(semaine) |>
+    dplyr::summarise(
+      n_rapportant = dplyr::n_distinct(district_id),
+      .groups = "drop"
+    )
+  # Référence = nombre total de districts ayant déjà rapporté sur la période
+  n_total <- if (!is.null(n_total_ref) && n_total_ref > 0) n_total_ref else
+    dplyr::n_distinct(df$district_id)
+  par_sem |>
+    dplyr::mutate(
+      pct_exhaustivite = if (n_total > 0)
+        round(.data$n_rapportant / n_total * 100, 1) else NA_real_,
+      n_total = n_total
+    )
 }
 
 
@@ -404,7 +480,55 @@ mod_epidemio_ui <- function(id) {
         )
       ),
 
-      # ── Tab 5 : Taux & CFR ────────────────────────────────────────────
+      # ── Tab 5 : Surveillance OMS (saisonnalité · EWMA · exhaustivité) ─
+      shiny::tabPanel(
+        title = shiny::tagList(shiny::icon("globe-africa"), " Surveillance OMS"),
+
+        shiny::fluidRow(
+          shiny::column(8,
+            bs4Dash::bs4Card(
+              title = "Saisonnalité — heatmap année × semaine épidémique",
+              status = "info", solidHeader = TRUE, width = 12,
+              shiny::p(class = "text-muted small",
+                "Chaque ligne = une année. Le profil saisonnier typique et la ",
+                "position de la semaine courante y sont lisibles d'un coup d'œil."),
+              plotly::plotlyOutput(ns("plot_saisonnalite"), height = "380px")
+            )
+          ),
+          shiny::column(4,
+            bs4Dash::bs4Card(
+              title = "EWMA (Roberts 1959)", status = "warning",
+              solidHeader = TRUE, width = 12,
+              plotly::plotlyOutput(ns("plot_ewma"), height = "380px")
+            )
+          )
+        ),
+        shiny::fluidRow(
+          shiny::column(8,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("clipboard-check"),
+                " Exhaustivité de notification (objectif OMS ≥ 80 %)"),
+              status = "success", solidHeader = TRUE, width = 12,
+              plotly::plotlyOutput(ns("plot_exhaustivite"), height = "300px")
+            )
+          ),
+          shiny::column(4,
+            bs4Dash::bs4Card(
+              title = "Export des alertes", status = "secondary",
+              solidHeader = TRUE, width = 12,
+              shiny::p(class = "text-muted small",
+                "Les alertes combinées (Farrington · CUSUM · EWMA) au format CSV,",
+                " prêtes pour le rapport hebdomadaire OMS / DHIS2."),
+              shiny::downloadButton(ns("dl_alertes"),
+                "Alertes CSV (3 méthodes)", class = "btn-outline-danger"),
+              shiny::br(), shiny::br(),
+              shiny::uiOutput(ns("vb_exhaustivite"))
+            )
+          )
+        )
+      ),
+
+      # ── Tab 6 : Taux & CFR ────────────────────────────────────────────
       shiny::tabPanel(
         title = shiny::tagList(shiny::icon("percentage"), " Taux & CFR"),
 
@@ -470,19 +594,28 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
     # ── Données filtrées ──────────────────────────────────────────────────
     df_filtered <- shiny::eventReactive(
-      list(input$btn_analyser, df(), input$dates),
+      list(input$btn_analyser, df()),
       {
         d <- df()
         shiny::req(nrow(d) > 0)
-        # input$dates peut être NULL au premier flush (dateRangeInput pas
-        # encore initialisé) : sans req, dplyr::filter(date >= NULL) plante
-        # en boucle infinie à chaque invalidation.
-        shiny::req(input$dates, length(input$dates) == 2L)
+        # input$dates ne parvient pas toujours côté serveur (binding
+        # dateRange enregistré sous un nom suffixé) : on ne le met PAS dans
+        # les déclencheurs et on retombe sur la plage des données.
+        dates <- input$dates
+        if (is.null(dates) || length(dates) != 2L) {
+          rng <- suppressWarnings(range(d$date, na.rm = TRUE))
+          shiny::req(!any(is.na(rng)))
+          dates <- rng
+        }
+        d_rng <- suppressWarnings(range(d$date, na.rm = TRUE))
+        if (!any(d$date >= dates[1] & d$date <= dates[2], na.rm = TRUE)) {
+          dates <- d_rng
+        }
 
         d <- d |>
           dplyr::filter(
-            date >= input$dates[1],
-            date <= input$dates[2]
+            date >= dates[1],
+            date <= dates[2]
           )
 
         dists <- input$district[nzchar(input$district)]
@@ -494,6 +627,22 @@ mod_epidemio_server <- function(id, df, rv_global) {
       ignoreNULL = FALSE
     )
 
+    # ── Auto-calibrage de la période sur les données disponibles ────────
+    # Le défaut (730 derniers jours) peut ne couvrir aucune observation
+    # (base historique) : on recadre la période sur min-max des données.
+    shiny::observeEvent(df(), {
+      d <- df()
+      shiny::req(nrow(d) > 0, "date" %in% names(d))
+      rng <- suppressWarnings(range(d$date, na.rm = TRUE))
+      if (!all(!is.na(rng))) return()
+      cur <- input$dates
+      if (is.null(cur) || length(cur) != 2 ||
+          rng[2] < cur[1] || rng[1] > cur[2]) {
+        shiny::updateDateRangeInput(session, "dates",
+          start = rng[1], end = rng[2])
+      }
+    })
+
     # ── Incidence agrégée (série temporelle) — calcul async ─────────────
     # Le calcul est déporté dans un worker future_promise pour ne pas
     # bloquer le thread principal (le websocket reste vivant).
@@ -501,24 +650,59 @@ mod_epidemio_server <- function(id, df, rv_global) {
     epi_computing <- shiny::reactiveVal(FALSE)
 
     shiny::observe({
-      # Calcul à la demande : ne calcule que si l'onglet a été visité
+      # Calcul à la demande : ne calcule que si l'onglet a été visité.
+      # NOTE : on lit df() DIRECTEMENT (pas df_filtered, dont la chaîne
+      # eventReactive + debounce se figeait lorsqu'évaluée depuis un
+      # observer pendant les tempêtes d'invalidation du login). Les
+      # filtres dates/districts sont appliqués DANS le worker.
       if (!"epidemio" %in% rv_global$visited_tabs) return()
-      d <- df_filtered()
+      d <- df()
       if (is.null(d) || nrow(d) == 0) return()
-      if (epi_computing()) return()
+      # ISOLATE : la lecture réactive de epi_computing créerait une boucle —
+      # sa remise à FALSE dans onFulfilled ré-invaliderait cet observer qui
+      # re-soumettrait le worker indéfiniment (churn de sortie → client vide).
+      if (isTRUE(shiny::isolate(epi_computing()))) return()
 
-      var <- input$variable %||% "cas_confirmes"
+      var  <- input$variable %||% "cas_confirmes"
       gran <- input$granularite %||% "week"
+      # input$dates peut ne jamais arriver côté serveur (le binding
+      # dateRange s'enregistre sous un nom suffixé :shiny.date selon les
+      # versions) : repli ROBUSTE sur la plage des données elles-mêmes.
+      dates <- input$dates
+      if (is.null(dates) || length(dates) != 2) {
+        rng <- suppressWarnings(range(d$date, na.rm = TRUE))
+        if (!all(!is.na(rng))) return()
+        dates <- rng
+      }
+      # Clamp : la valeur PAR DÉFAUT du dateRangeInput peut exclure toutes
+      # les données (base historique + horloge du poste) et l'update client
+      # ne remonte pas (binding :shiny.date) → recadrage sur les données.
+      d_rng <- suppressWarnings(range(d$date, na.rm = TRUE))
+      if (!any(d$date >= dates[1] & d$date <= dates[2], na.rm = TRUE)) {
+        dates <- d_rng
+      }
+      dists_sel <- input$district
+      dists_sel <- dists_sel[nzchar(dists_sel)]
 
       epi_computing(TRUE)
       promises::future_promise({
+        d <- d |>
+          dplyr::filter(
+            date >= dates[1],
+            date <= dates[2]
+          )
+        if (length(dists_sel) > 0) {
+          d <- d |> dplyr::filter(district_nom %in% dists_sel)
+        }
         d |>
           dplyr::mutate(
             periode = dplyr::case_when(
               gran == "day"    ~ date,
               gran == "week"   ~ lubridate::floor_date(date, "week",
                                   week_start = 1),
-              gran == "biweek" ~ lubridate::floor_date(date, "2 weeks"),
+              gran == "biweek" ~ lubridate::floor_date(date, "week",
+                                  week_start = 1) -
+                ((lubridate::isoweek(date) - 1L) %% 2L) * 7,
               gran == "month"  ~ lubridate::floor_date(date, "month"),
               TRUE             ~ lubridate::floor_date(date, "week",
                                   week_start = 1)
@@ -679,7 +863,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       var <- input$variable %||% "cas_confirmes"
       if (var == "tpr") var <- "cas_confirmes"  # Canal uniquement pour les cas
 
-      canal <- canal_epidemique(d, var, n_annees = input$canal_annees)
+      canal <- canal_epidemique(d, var, n_annees = input$canal_annees %||% 5L)
       shiny::req(nrow(canal) > 0)
 
       plotly::plot_ly(canal, x = ~semaine) |>
@@ -729,7 +913,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
     output$canal_interpretation <- shiny::renderUI({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
-      canal <- canal_epidemique(d, "cas_confirmes", input$canal_annees)
+      canal <- canal_epidemique(d, "cas_confirmes", input$canal_annees %||% 5L)
       shiny::req(nrow(canal) > 0)
 
       n_ep  <- sum(canal$zone == "Épidémie", na.rm = TRUE)
@@ -895,7 +1079,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
         plotly::add_lines(
           y    = ~seuil,
           line = list(color = "#e74c3c", dash = "dash", width = 1.5),
-          name = "Seuil Farrington (95%)"
+          name = "Seuil Farrington (GLM, 97.5%)"
         ) |>
         plotly::add_lines(
           y    = ~attendus,
@@ -918,56 +1102,231 @@ mod_epidemio_server <- function(id, df, rv_global) {
         )
     })
 
-    output$table_alertes_detect <- DT::renderDT({
+    # ── Alertes combinées (3 méthodes) — partagées tableau / export ──────
+    alertes_combinees <- shiny::reactive({
       d    <- df_filtered()
       var  <- input$variable %||% "cas_confirmes"
       if (var == "tpr") var <- "cas_confirmes"
 
-      far   <- if (nrow(d) > 0) farrington(d, var) else tibble::tibble()
-      s     <- incidence_series()
+      s <- incidence_series()
       shiny::req(s, nrow(s) > 0)
-      I     <- if (nrow(s) >= 10) s$valeur else numeric(0)
+      I  <- s$valeur
       I[is.na(I)] <- 0
-      cs    <- if (length(I) >= 10) cusum(I) else list(alerte = rep(FALSE, nrow(s)))
 
-      alertes_far <- if (nrow(far) > 0) {
+      far <- if (nrow(d) > 0)
+        tryCatch(farrington(d, var), error = function(e) tibble::tibble())
+        else tibble::tibble()
+      cs <- if (length(I) >= 10) cusum(I) else NULL
+      ew <- if (length(I) >= 10) ewma(I)  else NULL
+
+      al_far <- if (nrow(far) > 0) {
         far |>
           dplyr::filter(alerte) |>
           dplyr::transmute(
-            Methode    = "Farrington",
-            Semaine    = semaine,
-            Observes   = observes,
-            Attendus   = attendus,
-            Seuil      = seuil
+            Methode  = "Farrington (GLM OMS)",
+            Semaine  = semaine,
+            Observes = observes,
+            Attendus = attendus,
+            Seuil    = seuil,
+            p_value  = p_value
           )
       } else tibble::tibble()
 
-      alertes_cusum <- if (length(cs$alerte) > 0 && any(cs$alerte, na.rm = TRUE)) {
+      al_cusum <- if (!is.null(cs) && any(cs$alerte, na.rm = TRUE)) {
+        idx <- which(cs$alerte)
         tibble::tibble(
           Methode  = "CUSUM",
-          Semaine  = lubridate::isoweek(s$periode[cs$alerte]),
-          Observes = s$valeur[cs$alerte],
+          Semaine  = lubridate::isoweek(s$periode[idx]),
+          Observes = s$valeur[idx],
           Attendus = NA_real_,
-          Seuil    = cs$h
+          Seuil    = cs$h,
+          p_value  = NA_real_
         )
       } else tibble::tibble()
 
-      tout <- dplyr::bind_rows(alertes_far, alertes_cusum)
+      al_ewma <- if (!is.null(ew) && any(ew$alerte, na.rm = TRUE)) {
+        idx <- which(ew$alerte)
+        tibble::tibble(
+          Methode  = "EWMA",
+          Semaine  = lubridate::isoweek(s$periode[idx]),
+          Observes = s$valeur[idx],
+          Attendus = round(mean(I, na.rm = TRUE), 1),
+          Seuil    = round(ew$UCL, 1),
+          p_value  = NA_real_
+        )
+      } else tibble::tibble()
+
+      tout <- dplyr::bind_rows(al_far, al_cusum, al_ewma)
+      if (nrow(tout) > 0) tout <- tout |> dplyr::arrange(Semaine, Methode)
+      tout
+    })
+
+    output$table_alertes_detect <- DT::renderDT({
+      tout <- shiny::req(alertes_combinees())
       if (nrow(tout) == 0) tout <- data.frame(
         Message = "Aucune alerte détectée sur la période.")
 
-      DT::datatable(tout,
+      dt <- DT::datatable(tout,
         options = list(pageLength = 10, scrollX = TRUE),
         rownames = FALSE
-      ) |>
-        DT::formatStyle(
-          "Methode",
-          backgroundColor = DT::styleEqual(
-            c("Farrington", "CUSUM"),
-            c("#fff3cd", "#f8d7da")
+      )
+      if ("Methode" %in% names(tout)) {
+        dt <- dt |>
+          DT::formatStyle(
+            "Methode",
+            backgroundColor = DT::styleEqual(
+              c("Farrington (GLM OMS)", "CUSUM", "EWMA"),
+              c("#fff3cd", "#f8d7da", "#ffe8cc")
+            )
           )
+      }
+      dt
+    })
+
+    # ── Export CSV des alertes combinées ────────────────────────────────
+    output$dl_alertes <- shiny::downloadHandler(
+      filename = function()
+        glue::glue("alertes_epidemio_{format(Sys.Date(), '%Y%m%d')}.csv"),
+      content  = function(file) {
+        tout <- shiny::req(alertes_combinees())
+        utils::write.csv(tout, file, row.names = FALSE,
+                         fileEncoding = "UTF-8")
+      }
+    )
+
+    # ==================================================================
+    # SURVEILLANCE OMS : saisonnalité · EWMA · exhaustivité
+    # ==================================================================
+    saisonnalite_data <- shiny::reactive({
+      s <- incidence_series()
+      shiny::req(s, nrow(s) > 0)
+      s |>
+        dplyr::mutate(
+          annee = lubridate::year(periode),
+          sem   = lubridate::isoweek(periode)
         )
     })
+
+    output$plot_saisonnalite <- plotly::renderPlotly({
+      sd_ <- shiny::req(saisonnalite_data())
+      annees <- sort(unique(sd_$annee))
+      if (length(annees) < 2) return(NULL)
+
+      plotly::plot_ly(
+        sd_,
+        x    = ~sem,
+        y    = ~factor(annee, levels = annees),
+        z    = ~valeur,
+        type = "heatmap",
+        colorscale = "YlOrRd",
+        hovertemplate = paste0(
+          "Année %{y}<br>Semaine %{x}<br>",
+          "Cas : %{z:,}<extra></extra>"
+        ),
+        colorbar = list(title = "Cas", len = 0.9)
+      ) |>
+        plotly::layout(
+          xaxis = list(title = "Semaine épidémique (ISO)", dtick = 4),
+          yaxis = list(title = "Année", autorange = "reversed"),
+          margin = list(l = 40, r = 10, t = 10, b = 40)
+        )
+    })
+
+    output$plot_ewma <- plotly::renderPlotly({
+      s <- incidence_series()
+      shiny::req(s, nrow(s) >= 10)
+      I <- s$valeur
+      I[is.na(I)] <- 0
+      ew <- ewma(I)
+
+      df_e <- data.frame(
+        date   = s$periode,
+        Z      = ew$Z,
+        alerte = ew$alerte
+      )
+
+      plotly::plot_ly(df_e, x = ~date) |>
+        plotly::add_lines(
+          y    = ~Z,
+          line = list(color = "#e67e22", width = 1.8),
+          name = "EWMA",
+          hovertemplate = "%{x}: EWMA = %{y:.1f}<extra></extra>"
+        ) |>
+        plotly::add_lines(
+          x    = range(df_e$date),
+          y    = c(ew$UCL, ew$UCL),
+          line = list(color = "#e74c3c", dash = "dash"),
+          name = "UCL (μ+3σ)"
+        ) |>
+        plotly::add_markers(
+          data = df_e |> dplyr::filter(alerte),
+          x = ~date, y = ~Z,
+          marker = list(color = "#e74c3c", size = 8, symbol = "x"),
+          name = "Alerte"
+        ) |>
+        plotly::layout(
+          xaxis = list(title = ""),
+          yaxis = list(title = "EWMA"),
+          hovermode = "x unified"
+        )
+    })
+
+    exhaustivite_r <- shiny::reactive({
+      d <- df_filtered()
+      shiny::req(nrow(d) > 0)
+      exhaustivite_notification(d)
+    })
+
+    output$plot_exhaustivite <- plotly::renderPlotly({
+      ex <- shiny::req(exhaustivite_r())
+      shiny::req(nrow(ex) > 0)
+
+      couleurs <- ifelse(ex$pct_exhaustivite >= 80, "#1C9950",
+                         ifelse(ex$pct_exhaustivite >= 50, "#e67e22", "#c0392b"))
+
+      plotly::plot_ly(ex, x = ~semaine) |>
+        plotly::add_bars(
+          y    = ~pct_exhaustivite,
+          marker = list(color = couleurs),
+          hovertemplate = paste0(
+            "<b>Sem %{x|%d/%m/%Y}</b><br>",
+            "%{y:.0f}% des districts<extra></extra>"
+          )
+        ) |>
+        plotly::add_lines(
+          x    = range(ex$semaine),
+          y    = c(80, 80),
+          line = list(color = "#2980b9", dash = "dash", width = 1.5),
+          name = "Cible OMS 80%",
+          hoverinfo = "skip"
+        ) |>
+        plotly::layout(
+          xaxis      = list(title = ""),
+          yaxis      = list(title = "% districts rapportant",
+                            range = c(0, 105)),
+          hovermode  = "x unified",
+          showlegend = FALSE
+        )
+    })
+
+    output$vb_exhaustivite <- shiny::renderUI({
+      ex <- shiny::req(exhaustivite_r())
+      shiny::req(nrow(ex) > 0)
+      moy <- round(mean(ex$pct_exhaustivite, na.rm = TRUE), 0)
+      n_sous <- sum(ex$pct_exhaustivite < 80, na.rm = TRUE)
+
+      couleur <- if (moy >= 80) "success" else
+                 if (moy >= 50) "warning" else "danger"
+      shiny::div(
+        class = glue::glue("alert alert-{couleur}"),
+        shiny::strong(paste0("Exhaustivité moyenne : ", moy, "%")),
+        shiny::br(),
+        if (n_sous > 0)
+          paste0(n_sous, " semaine(s) sous la cible OMS de 80%.")
+        else "Objectif OMS atteint sur toute la période."
+      )
+    })
+
 
     # ==================================================================
     # TAUX D'ATTAQUE & CFR
@@ -1116,6 +1475,8 @@ mod_epidemio_server <- function(id, df, rv_global) {
       shiny::req(nrow(d) > 0)
       rt  <- tryCatch(rt_data(), error = function(e) NULL)
       far <- tryCatch(farrington(d, "cas_confirmes"), error = function(e) NULL)
+      all_alertes <- tryCatch(alertes_combinees(), error = function(e) NULL)
+      ex <- tryCatch(exhaustivite_r(), error = function(e) NULL)
 
       # ── Indicateurs clés ────────────────────────────────────────────
       total_cas  <- sum(d$cas_confirmes, na.rm = TRUE)
@@ -1125,6 +1486,16 @@ mod_epidemio_server <- function(id, df, rv_global) {
       n_dist     <- dplyr::n_distinct(d$district_id)
       rt_val     <- if (!is.null(rt) && nrow(rt) > 0) round(tail(rt$Rt_mean, 1), 2) else NA
       n_far_al   <- if (!is.null(far) && nrow(far) > 0) sum(far$alerte, na.rm = TRUE) else 0
+      n_alertes  <- if (!is.null(all_alertes) && nrow(all_alertes) > 0)
+        nrow(all_alertes) else 0
+      n_meth     <- if (!is.null(all_alertes) && nrow(all_alertes) > 0)
+        dplyr::n_distinct(all_alertes$Methode) else 0
+      ex_moy     <- if (!is.null(ex) && nrow(ex) > 0)
+        round(mean(ex$pct_exhaustivite, na.rm = TRUE), 0) else NA_real_
+      ex_statut  <- if (!is.na(ex_moy)) {
+        if (ex_moy >= 80) paste0("🟢 Exhaustivité ", ex_moy, "% (objectif atteint)")
+        else paste0("🔴 Exhaustivité ", ex_moy, "% (sous l'objectif OMS de 80%)")
+      } else "⚫ Exhaustivité non calculée"
 
       # ── Classification OMS ──────────────────────────────────────────
       statut_oms <- dplyr::case_when(
@@ -1178,29 +1549,30 @@ mod_epidemio_server <- function(id, df, rv_global) {
                     } ml-2"),
                     statut_oms
                   )
-                )
+                ),
+                shiny::tags$li(shiny::strong("Notification : "), ex_statut)
               ),
 
               shiny::hr(),
               shiny::h4("Alertes de détection"),
-              if (n_far_al > 0) {
+              if (n_alertes > 0) {
                 shiny::div(
                   class = "alert alert-danger",
                   shiny::icon("exclamation-triangle"),
                   shiny::strong(paste0(
-                    " ", n_far_al,
-                    " semaine(s) en alerte (algorithme de Farrington)"
+                    " ", n_alertes,
+                    " semaine(s) en alerte — ", n_meth,
+                    " méthode(s) sur 3 (Farrington GLM · CUSUM · EWMA)"
                   ))
                 )
               } else {
                 shiny::div(
                   class = "alert alert-success",
                   shiny::icon("check-circle"),
-                  " Aucune alerte Farrington détectée sur la période."
+                  " Aucune alerte détectée (Farrington GLM · CUSUM · EWMA)."
                 )
               },
-
-              shiny::hr(),
+                      shiny::hr(),
               shiny::h4("Recommandations OMS"),
               shiny::tags$ol(
                 if (tpr_moy > 40)
@@ -1244,7 +1616,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
       "vb_hop",
       "plot_ta",
       "plot_cfr",
-      "interpretation_auto"
+      "interpretation_auto",
+      "plot_saisonnalite",
+      "plot_ewma",
+      "plot_exhaustivite",
+      "vb_exhaustivite"
     ), function(id) {
       tryCatch(
         outputOptions(output, id, suspendWhenHidden = FALSE),

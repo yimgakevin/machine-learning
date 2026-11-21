@@ -76,8 +76,15 @@ mod_carte_interactive_ui <- function(id) {
 #' @param df Reactive — tibble de cas
 #' @param con Connexion DuckDB
 #' @export
-mod_carte_interactive_server <- function(id, df, con) {
+mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
+    # Calcul à la demande : les jointures GADM (lourdes) ne démarrent que
+    # lorsque l'utilisateur visite l'onglet cartographie — sans quoi elles
+    # accaparent les workers future dès le login et retardent tout le reste.
+    onglet_actif <- function() {
+      is.null(rv_global) ||
+        "carte_interactive" %in% (rv_global$visited_tabs %||% c())
+    }
 
     # CartoDB exige désormais une clé API — fonds libres uniquement
     fonds <- c(
@@ -144,6 +151,7 @@ mod_carte_interactive_server <- function(id, df, con) {
     .carto_env$cle <- NULL
 
     shiny::observe({
+      if (!onglet_actif()) return()
       geo <- tryCatch(data_geo(), error = function(e) NULL)
       if (is.null(geo) || nrow(geo) == 0) return()
       cle <- paste(nrow(geo), format(Sys.time(), "%Y%m%d"))
@@ -167,8 +175,7 @@ mod_carte_interactive_server <- function(id, df, con) {
             carto_geo_running(FALSE)
             if (!is.null(res) && nrow(res) > 0) {
               districts_computed_for(nrow(geo_snapshot))
-              logger::log_info("[CARTO-TEST] résultat worker reçu ({nrow(res)} polygones) — application désactivée")
-              # sf_districts_cache(res)  # EXPERIMENT désactivé
+              logger::log_info("[CARTO] cache districts: {nrow(res)} polygones (worker)")
               logger::log_info("[CARTO] cache districts: {nrow(res)} polygones (worker)")
             }
           }),

@@ -43,9 +43,12 @@ app_server <- function(input, output, session) {
       if (identical(Sys.getenv("MALARIA_DEMO_AUTOLOAD"), "1")) {
         precharger_donnees_csv(c)
       }
-      # Stocker pour les sessions suivantes et nettoyer à la fin
+      # Stocker pour les sessions suivantes. NE PAS fermer la connexion à
+      # la fin d'une session : elle est PARTAGÉE par toutes les sessions du
+      # process — une session zombie qui se terminait fermait le handle et
+      # bloquait les requêtes des sessions vivantes (cascade de morts).
+      # La fermeture est assurée par onStop dans run_app().
       .app_con <<- c
-      shiny::onSessionEnded(function() close_db(.app_con))
       c
     }, error = function(e) {
       logger::log_error("DuckDB : {e$message}")

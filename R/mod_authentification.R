@@ -623,6 +623,17 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     # NAVIGATION : Observer pour gérer le changement d'onglet manuellement
     # Corrige le problème de tabItems invisibles avec renderUI dynamique
     # =====================================================================
+    # Source secondaire de l'onglet actif : le JS envoie auth-active_tab_js
+    # (déduit du DOM) via setInputValue — le binding bs4Dash de la sidebar
+    # ne délivre pas input$sidebar_menu de façon fiable.
+    shiny::observeEvent(input$active_tab_js, {
+      tab_id <- input$active_tab_js
+      if (!is.character(tab_id) || !nzchar(tab_id)) return()
+      if (identical(tab_id, rv_global$active_tab)) return()
+      rv_global$active_tab <- tab_id
+      rv_global$visited_tabs <- unique(c(rv_global$visited_tabs, tab_id))
+    }, ignoreInit = TRUE)
+
     shiny::observeEvent(input$sidebar_menu, {
       shiny::req(input$sidebar_menu)
       # Force bs4Dash à activer le bon tabItem via JavaScript
@@ -1208,8 +1219,10 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     df_carto <- shiny::reactive({
       if (nrow(df_individuel()) > 0) df_individuel() else df()
     })
-    mod_carte_interactive_server("carte_interactive", df = df_carto, con = con)
-    mod_carte_statique_server("carte_statique", df = df_carto, con = con)
+    mod_carte_interactive_server("carte_interactive", df = df_carto, con = con,
+                                 rv_global = rv_global)
+    mod_carte_statique_server("carte_statique", df = df_carto, con = con,
+                              rv_global = rv_global)
     mod_hotspots_server("hotspots", df = df_carto, con = con)
     mod_carto_inla_server("carto_inla", df = df, con = con, rv_global = rv_global)
     mod_multivariee_server("multivariee", df = df_carto)

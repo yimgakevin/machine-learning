@@ -58,8 +58,12 @@ mod_carte_statique_ui <- function(id) {
 #' @param df Reactive — tibble de cas
 #' @param con Connexion DuckDB
 #' @export
-mod_carte_statique_server <- function(id, df, con) {
+mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
+    onglet_actif <- function() {
+      is.null(rv_global) ||
+        "carte_statique" %in% (rv_global$visited_tabs %||% c())
+    }
 
     dernier_plot <- shiny::reactiveVal(NULL)
 
@@ -70,6 +74,7 @@ mod_carte_statique_server <- function(id, df, con) {
     csm_running <- shiny::reactiveVal(FALSE)
 
     shiny::observeEvent(list(df(), input$niveau), {
+      if (!onglet_actif()) return()
       d <- df()
       if (!is.data.frame(d) || nrow(d) == 0) { data_map(NULL); return() }
       if (isTRUE(csm_running())) return()
@@ -104,8 +109,7 @@ mod_carte_statique_server <- function(id, df, con) {
         promises::then(
           onFulfilled = promises_sans_risque(function(sf) {
             csm_running(FALSE)
-            logger::log_info("[CARTO-TEST] carte_statique worker OK — application désactivée")
-            # data_map(sf)  # EXPERIMENT désactivé
+            data_map(sf)
           }),
           onRejected = promises_sans_risque(function(e) {
             csm_running(FALSE)
