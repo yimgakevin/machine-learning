@@ -329,7 +329,124 @@ mod_tes_ui <- function(id) {
             )
           )
         )
-      )
+      ),
+
+      # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      # Onglet Protocole & Design — puissance, non-infériorité, CONSORT,
+      # randomisation, registre (rang mondial OMS)
+      # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      shiny::tabPanel(
+        shiny::tagList(shiny::icon("clipboard-check"), " Protocole & Design"),
+
+        # ── Puissance & taille d'échantillon ──────────────────────────────
+        shiny::fluidRow(
+          shiny::column(6,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("calculator"),
+                " Taille d'échantillon TES (précision sur l'ACPR)"),
+              status = "info", solidHeader = TRUE, width = 12,
+              shiny::fluidRow(
+                shiny::column(6,
+                  shiny::numericInput(ns("pwr_acpr"), "ACPR attendu (%)",
+                                      93, min = 50, max = 100),
+                  shiny::numericInput(ns("pwr_precision"),
+                    "Précision (± %)", 5, min = 1, max = 15)
+                ),
+                shiny::column(6,
+                  shiny::numericInput(ns("pwr_lfu"), "Perdus de vue (%)",
+                                      10, min = 0, max = 40),
+                  shiny::actionButton(ns("btn_pwr_tes"), "Calculer",
+                    class = "btn-info btn-block mt-3")
+                )
+              ),
+              shiny::uiOutput(ns("pwr_tes_resultat"))
+            )
+          ),
+          shiny::column(6,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("random"),
+                " Randomisation centralisée par blocs"),
+              status = "success", solidHeader = TRUE, width = 12,
+              shiny::numericInput(ns("rnd_n"), "Nb patients à randomiser",
+                                  120, min = 6, max = 2000),
+              shinyWidgets::materialSwitch(ns("rnd_seed_fixed"),
+                "Graine fixe (reproductibilité)", value = TRUE,
+                status = "success"),
+              shiny::actionButton(ns("btn_rnd"), "Randomiser",
+                class = "btn-success btn-block"),
+              DT::DTOutput(ns("table_rnd"))
+            )
+          )
+        ),
+
+        # ── Non-infériorité OMS ───────────────────────────────────────────
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("balance-scale"),
+                " Analyse de NON-INFÉRIORITÉ (marge OMS)"),
+              status = "danger", solidHeader = TRUE, width = 12,
+              shiny::p(class = "text-muted small",
+                "Le bras expérimental est non-inférieur si la borne inférieure ",
+                "de l'IC 95 % de (ACPR_exp - ACPR_comp) est > -marge. ",
+                "Marge standard OMS : -10 % (zones sensibles : -5 %)."),
+              shiny::fluidRow(
+                shiny::column(3, shiny::numericInput(ns("ni_comp"),
+                  "ACPR comparateur (n)", 100, min = 10, max = 5000)),
+                shiny::column(3, shiny::numericInput(ns("ni_comp_x"),
+                  "ACPR comparateur (succès)", 90, min = 0, max = 5000)),
+                shiny::column(3, shiny::numericInput(ns("ni_exp"),
+                  "ACPR expérimental (n)", 100, min = 10, max = 5000)),
+                shiny::column(3, shiny::numericInput(ns("ni_exp_x"),
+                  "ACPR expérimental (succès)", 88, min = 0, max = 5000))
+              ),
+              shiny::fluidRow(
+                shiny::column(6, shinyWidgets::pickerInput(ns("ni_marge"),
+                  "Marge de non-infériorité",
+                  choices = c("-10 % (OMS standard)" = "0.10",
+                              "-5 % (zone de résistance)" = "0.05"),
+                  selected = "0.10")),
+                shiny::column(6, shiny::actionButton(ns("btn_ni"),
+                  "Analyser la non-infériorité", class = "btn-danger btn-block mt-3"))
+              ),
+              shiny::uiOutput(ns("ni_resultat"))
+            )
+          )
+        ),
+
+        # ── CONSORT ───────────────────────────────────────────────────────
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("project-diagram"),
+                " Diagramme de flux CONSORT (données réelles)"),
+              status = "primary", solidHeader = TRUE, width = 12,
+              shiny::uiOutput(ns("consort_diagram"))
+            )
+          )
+        ),
+
+        # ── Registre du protocole ─────────────────────────────────────────
+        shiny::fluidRow(
+          shiny::column(12,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("archive"),
+                " Registre du protocole (métadonnées)"),
+              status = "secondary", solidHeader = FALSE, width = 12,
+              shiny::fluidRow(
+                shiny::column(3, shiny::textInput(ns("reg_num"),
+                  "N° protocole", "WHO/HTM/GMP/2009.3")),
+                shiny::column(3, shiny::textInput(ns("reg_sponsor"),
+                  "Promoteur", "OMS / Programme national")),
+                shiny::column(3, shiny::textInput(ns("reg_zone"),
+                  "Zone de résistance", "Zone 1 — sensible")),
+                shiny::column(3, shiny::textInput(ns("reg_version"),
+                  "Version protocole", "v1.0"))
+              )
+            )
+          )
+        )
+      ),
     )
   )
 }
@@ -509,6 +626,120 @@ mod_tes_server <- function(id, df, con) {
         shiny::div(class = "text-muted small",
           shiny::icon("info-circle"),
           " Test exact de Fisher sur l'ACPR — significatif si p < 0.05."))
+    })
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # PROTOCOLE & DESIGN (rang mondial)
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    # Puissance & taille d'échantillon
+    output$pwr_tes_resultat <- shiny::renderUI({
+      if (input$btn_pwr_tes == 0) {
+        return(shiny::div(class = "alert alert-info",
+          shiny::icon("calculator"), " Cliquez « Calculer »."))
+      }
+      p_att <- (input$pwr_acpr %||% 93) / 100
+      prec <- (input$pwr_precision %||% 5) / 100
+      lfu <- (input$pwr_lfu %||% 10) / 100
+      res <- pwr_tes_precision(p_att, prec, lfu)
+      shiny::div(class = "alert alert-success",
+        shiny::h4(shiny::strong(paste0(res$n_par_bras_random, " patients par bras"))),
+        shiny::p(paste0("Analyse complète : ", res$n_par_bras_analyse,
+                        " patients par bras (sans perdus de vue).")),
+        shiny::p(paste0("Total 3 bras : ", res$n_total, " patients à randomiser.")),
+        shiny::small(paste0("Formule OMS : n = z²·P(1-P)/d², gonflé par ",
+                            round(lfu * 100), "% de perdus de vue.")))
+    })
+
+    # Randomisation centralisée
+    output$table_rnd <- DT::renderDT({
+      if (input$btn_rnd == 0) {
+        return(DT::datatable(data.frame(Message = "Cliquez « Randomiser »."),
+                             rownames = FALSE))
+      }
+      seed <- if (isTRUE(input$rnd_seed_fixed)) 42 else NULL
+      n <- input$rnd_n %||% 120
+      ass <- randomiser_blocs(n, c("AL", "ASAQ", "DHP"), seed = seed)
+      DT::datatable(
+        tibble::tibble(Patient = paste0("TES_", seq_len(n)),
+                       Bras = ass) |>
+          dplyr::group_by(Bras) |>
+          dplyr::summarise(N = dplyr::n(), .groups = "drop"),
+        rownames = FALSE, options = list(pageLength = 5))
+    })
+
+    # Non-infériorité
+    output$ni_resultat <- shiny::renderUI({
+      if (input$btn_ni == 0) {
+        return(shiny::div(class = "alert alert-info",
+          shiny::icon("balance-scale"),
+          " Renseignez les ACPR et cliquez « Analyser »."))
+      }
+      res <- non_inferiorite_tes(
+        input$ni_comp_x %||% 90, input$ni_comp %||% 100,
+        input$ni_exp_x %||% 88, input$ni_exp %||% 100,
+        as.numeric(input$ni_marge %||% "0.10"))
+      couleur <- if (res$non_inferieur) "success" else "danger"
+      verdict <- if (res$non_inferieur)
+        "✓ NON-INFÉRIEUR — le bras expérimental est accepté (OMS)"
+        else "✗ INFÉRIEUR — non-infériorité NON démontrée"
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::h4(verdict),
+        shiny::p(paste0("ACPR comparateur : ",
+          round(res$p_comp * 100, 1), "% — expérimental : ",
+          round(res$p_exp * 100, 1), "%")),
+        shiny::p(paste0("Différence : ", round(res$diff * 100, 1), "% ",
+          "[", round(res$ic_inf * 100, 1), "% – ",
+          round(res$ic_sup * 100, 1), "%]")),
+        shiny::p(paste0("Borne inférieure : ", round(res$ic_inf * 100, 1),
+          "% vs marge -", round(as.numeric(input$ni_marge %||% "0.10") * 100),
+          "% — p unilatéral = ",
+          if (res$p_one_sided < 0.001) "< 0.001"
+          else round(res$p_one_sided, 4))))
+    })
+
+    # CONSORT (données réelles)
+    output$consort_diagram <- shiny::renderUI({
+      p <- patients()
+      n_rand <- nrow(p)
+      if (n_rand == 0) {
+        return(shiny::div(class = "alert alert-warning",
+          " Aucun patient TES — simulez une cohorte pour générer le CONSORT."))
+      }
+      bras_list <- sort(unique(p$bras_traitement))
+      evaluable <- p |> dplyr::filter(!is.na(classification),
+                                       classification != "")
+      ltfu <- p |> dplyr::filter(is.na(classification) | classification == "")
+      blocs <- shiny::tagList(
+        shiny::div(class = "text-center mb-3",
+          shiny::div(class = "alert alert-primary d-inline-block",
+            shiny::strong(paste0("Randomisés : ", n_rand)),
+            shiny::br(), shiny::small("Protocole OMS 2009.3"))
+        ),
+        shiny::fluidRow(
+          lapply(bras_list, function(b) {
+            pb <- p |> dplyr::filter(bras_traitement == b)
+            pe <- pb |> dplyr::filter(!is.na(classification), classification != "")
+            pl <- pb |> dplyr::filter(is.na(classification) | classification == "")
+            shiny::column(4,
+              shiny::div(class = "alert alert-info text-center",
+                shiny::strong(paste0("Bras ", b, " : ", nrow(pb), " randomisés"))),
+              shiny::div(class = "alert alert-success text-center",
+                shiny::strong(paste0("Analysés : ", nrow(pe)))),
+              if (nrow(pl) > 0)
+                shiny::div(class = "alert alert-warning text-center",
+                  shiny::strong(paste0("Perdus de vue : ", nrow(pl))))
+              else NULL)
+          })
+        ),
+        shiny::div(class = "text-center",
+          shiny::small(class = "text-muted",
+            paste0("Analysés total : ", nrow(evaluable), "/",
+                   n_rand, " (",
+                   if (n_rand > 0) round(nrow(evaluable) / n_rand * 100, 1) else 0,
+                   "%) — période courante")))
+      )
+      blocs
     })
 
     output$kpi_inclus <- shiny::renderUI({

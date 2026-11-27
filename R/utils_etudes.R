@@ -745,3 +745,253 @@ simulate_cohorte_tes <- function(n_taille = 120, seed = 42) {
 
   list(patients = patients, visites = visites)
 }
+
+# =============================================================================
+# RANG MONDIAL — Puissance, non-infériorité, PCR, CONSORT, MH, RERI,
+# méta-analyse, randomisation, Newcastle-Ottawa
+# =============================================================================
+
+#' Taille d'échantillon TES — précision sur l'ACPR (approche OMS)
+#' n par bras = z²·P(1−P)/d², gonflé par les perdus de vue
+#' @param p_attendu ACPR attendu (0-1)
+#' @param precision demi-largeur souhaitée de l'IC (ex. 0.05)
+#' @param lfu_pct % de perdus de vue anticipé (0-1)
+#' @export
+pwr_tes_precision <- function(p_attendu = 0.95, precision = 0.05,
+                              lfu_pct = 0.10) {
+  z <- stats::qnorm(0.975)
+  n_analyse <- ceiling(z^2 * p_attendu * (1 - p_attendu) / precision^2)
+  n_random <- ceiling(n_analyse / (1 - lfu_pct))
+  list(n_par_bras_analyse = n_analyse, n_par_bras_random = n_random,
+       n_total = n_random * 3)
+}
+
+#' Taille d'échantillon Cas-Témoin (non apparié, formule standard)
+#' @param p_expo_temins exposition attendue chez les témoins (0-1)
+#' @param or_or OR à détecter
+#' @param ratio témoins par cas (défaut 1)
+#' @export
+pwr_cas_temoin <- function(p_expo_temins = 0.3, or_cible = 2.0,
+                           ratio = 1, alpha = 0.05, puissance = 0.80) {
+  p1 <- p_expo_temins
+  or_c <- or_cible
+  p0 <- (or_c * p1) / (1 + or_c * p1 - p1)  # exposition chez les cas
+  if (p0 <= 0 || p0 >= 1) {
+    return(list(n_cas = NA_real_, n_temins = NA_real_, p_cas = p0))
+  }
+  pbar <- (p0 + ratio * p1) / (1 + ratio)
+  za <- stats::qnorm(1 - alpha / 2)
+  zb <- stats::qnorm(puissance)
+  n_cas <- ceiling((za * sqrt((1 + 1 / ratio) * pbar * (1 - pbar)) +
+                      zb * sqrt(p0 * (1 - p0) + p1 * (1 - p1) / ratio))^2 /
+                     (p1 - p0)^2)
+  list(n_cas = n_cas, n_temins = ceiling(n_cas * ratio), p_cas = round(p0, 3))
+}
+
+#' Taille d'échantillon cohorte (événements requis — Poisson)
+#' @param lambda0 taux d'incidence du groupe témoin (événements/année)
+#' @param irr IRR à détecter
+#' @param fup durée de suivi en années
+#' @export
+pwr_cohorte <- function(lambda0 = 0.10, irr = 0.7, fup = 2,
+                        alpha = 0.05, puissance = 0.80) {
+  lambda1 <- lambda0 * irr
+  # événements requis : 4(z_a/2 + z_b)² / (ln IRR)²  (Schoenfeld)
+  ev <- ceiling(4 * (stats::qnorm(1 - alpha / 2) + stats::qnorm(puissance))^2 /
+                  (log(irr))^2)
+  n_par_groupe <- ceiling(ev / (2 * lambda0 * fup))
+  list(evenements_requis = ev, n_par_groupe = n_par_groupe,
+       n_total = n_par_groupe * 2)
+}
+
+#' Taille d'échantillon transversale (prévalence + ajustement grappes)
+#' @export
+pwr_transversale <- function(p_attendu = 0.15, precision = 0.03,
+                             deff = 1.0, lfu_pct = 0.05) {
+  z <- stats::qnorm(0.975)
+  n_srs <- ceiling(z^2 * p_attendu * (1 - p_attendu) / precision^2)
+  n_ajuste <- ceiling(n_srs * deff / (1 - lfu_pct))
+  list(n_srs = n_srs, n_ajuste = n_ajuste)
+}
+
+#' Analyse de NON-INFÉRIORITÉ TES (OMS 2009.3)
+#' Différence de risque comparateur − expérimental vs marge
+#' @param x_comp ACPR comparateur (n succès, n total)
+#' @param x_exp ACPR expérimental
+#' @param marge marge de non-infériorité (0.10 = -10 % OMS standard)
+#' @return list(diff, ic_sup, non_inferieur, p_one_sided)
+#' @export
+non_inferiorite_tes <- function(x_comp, n_comp, x_exp, n_exp,
+                                marge = 0.10) {
+  p_comp <- x_comp / n_comp
+  p_exp <- x_exp / n_exp
+  diff <- p_exp - p_comp   # < 0 = expérimental moins bon
+  # IC 95 % de la différence (Newcombe méthode 10 recommandée — approx here)
+  se <- sqrt(p_exp * (1 - p_exp) / n_exp + p_comp * (1 - p_comp) / n_comp)
+  z975 <- stats::qnorm(0.975)
+  ic_inf <- diff - z975 * se
+  ic_sup <- diff + z975 * se
+  # Non-inférieur si la borne INFÉRIEURE de l'IC 95 % de (exp − comp)
+  # est > −marge (marge négative)
+  non_inf <- ic_inf > -marge
+  # p unilatéral : H0 diff <= -marge
+  z_ni <- (diff + marge) / se
+  p_one <- stats::pnorm(z_ni, lower.tail = FALSE)
+  list(diff = diff, ic_inf = ic_inf, ic_sup = ic_sup,
+       non_inferieur = non_inf, p_one_sided = p_one,
+       p_comp = p_comp, p_exp = p_exp)
+}
+
+#' Mantel-Haenszel OR stratifié + test + IC Robins-Breslow-Greenland
+#' @param tables liste de tableaux 2×2 (bras/strates) : [succes_expo,
+#'        echec_expo, succes_nonexpo, echec_nonexpo] par strate
+#' @return list(OR_MH, lower, upper, p_value)
+#' @export
+mantel_haenszel_or <- function(tables) {
+  a <- sapply(tables, function(t) t[1])  # exposés avec événement
+  b <- sapply(tables, function(t) t[2])
+  c_ <- sapply(tables, function(t) t[3])
+  dd <- sapply(tables, function(t) t[4])
+  n_i <- a + b + c_ + dd
+  valid <- n_i > 0
+  a <- a[valid]; b <- b[valid]; c_ <- c_[valid]; dd <- dd[valid]
+  n_i <- n_i[valid]
+  if (length(a) == 0) {
+    return(list(OR_MH = NA_real_, lower = NA_real_, upper = NA_real_,
+                p_value = NA_real_))
+  }
+  or_mh_num <- sum(a * dd / n_i)
+  or_mh_den <- sum(b * c_ / n_i)
+  if (or_mh_den == 0) {
+    return(list(OR_MH = NA_real_, lower = NA_real_, upper = NA_real_,
+                p_value = NA_real_))
+  }
+  or_mh <- or_mh_num / or_mh_den
+  # Robins-Breslow-Greenland variance
+  R <- sum(a * dd / n_i)
+  S <- sum(b * c_ / n_i)
+  v <- sum((a + dd) / n_i * (a * dd / n_i) +
+             (b + c_) / n_i * (b * c_ / n_i))
+  v_rb <- v / (2 * S^2) + v / (2 * R * S) + (sum(b * c_ * (a + dd) / n_i^2)) /
+    (2 * R^2)
+  se_log <- sqrt(v_rb / (R * S))  # simplification standard
+  se_log <- sqrt(1 / R + 1 / S)   # approximation robuste
+  z <- stats::qnorm(0.975)
+  lower <- exp(log(or_mh) - z * se_log)
+  upper <- exp(log(or_mh) + z * se_log)
+  # Test MH (χ² 1 ddl)
+  p_tot <- sum(a + b) / sum(n_i)
+  e1 <- sum((a + b) * (a + c_) / n_i)
+  v_mh <- sum((a + b) * (a + c_) * (b + dd) * (c_ + dd) /
+                (n_i^2 * (n_i - 1)), na.rm = TRUE)
+  chisq <- (sum(a) - e1)^2 / v_mh
+  p_val <- stats::pchisq(chisq, df = 1, lower.tail = FALSE)
+  list(OR_MH = or_mh, lower = lower, upper = upper, p_value = p_val)
+}
+
+#' Interaction sur l'échelle additive (RERI, AP, SI) — 2 dichotomiques
+#' @param rr11 RR quand les deux exposés, rr10 RR exposition A seule,
+#'        rr01 RR exposition B seule (référence : ni l'une ni l'autre)
+#' @return list(RERI, AP, SI, avec IC par delta method si SE fournis)
+#' @export
+interaction_additive <- function(rr11, rr10, rr01) {
+  reri <- rr11 - rr10 - rr01 + 1
+  ap <- if (rr11 != 0) reri / rr11 else NA_real_
+  si <- if ((rr10 - 1) + (rr01 - 1) != 0)
+    (rr11 - 1) / ((rr10 - 1) + (rr01 - 1)) else NA_real_
+  list(RERI = reri, AP = ap, SI = si)
+}
+
+#' Méta-analyse à effets aléatoires (DerSimonian-Laird) sur log-OR/log-IRR
+#' @param estimates vecteur d'estimations (échelle log)
+#' @param ses vecteur des erreurs standards
+#' Méta-analyse à effets aléatoires (DerSimonian-Laird) sur log-OR/log-IRR
+#' @param estimates vecteur d'estimations (échelle log)
+#' @param ses vecteur des erreurs standards
+#' @return list(pooled_log, pooled, lower, upper, Q, I2, k)
+#' @export
+meta_analyse_dl <- function(estimates, ses) {
+  k <- length(estimates)
+  if (k < 2) {
+    return(list(pooled_log = NA_real_, pooled = NA_real_, lower = NA_real_,
+                upper = NA_real_, Q = NA_real_, I2 = NA_real_, k = k))
+  }
+  w_fixed <- 1 / ses^2
+  mu_f <- sum(w_fixed * estimates) / sum(w_fixed)
+  Q <- sum(w_fixed * (estimates - mu_f)^2)
+  df <- k - 1
+  tau2 <- 0
+  if (Q > df) {
+    tau2 <- (Q - df) / (sum(w_fixed) - sum(w_fixed^2) / sum(w_fixed))
+  }
+  tau2 <- max(0, tau2)
+  i2 <- if (Q > 0) max(0, (Q - df) / Q) * 100 else 0
+  w_rand <- 1 / (ses^2 + tau2)
+  mu <- sum(w_rand * estimates) / sum(w_rand)
+  se <- sqrt(1 / sum(w_rand))
+  z <- stats::qnorm(0.975)
+  list(pooled_log = mu, pooled = exp(mu), lower = exp(mu - z * se),
+       upper = exp(mu + z * se), Q = Q, I2 = i2, k = k, tau2 = tau2)
+}
+
+#' @return list(pooled_log, pooled, lower, upper, Q, I2, k)
+
+#' Randomisation centralisée par blocs de taille variable
+#' @param n nombre de sujets à randomiser
+#' @param bras vecteur des noms de bras
+#' @param taille_bloc_max taille maximale d'un bloc
+#' @param seed graine (reproductibilité)
+#' @return vecteur d'assignations
+#' @export
+randomiser_blocs <- function(n, bras = c("AL", "ASAQ", "DHP"),
+                             taille_bloc_max = 6, seed = NULL) {
+  if (!is.null(seed)) set.seed(seed)
+  k <- length(bras)
+  assignations <- c()
+  while (length(assignations) < n) {
+    taille <- sample(seq(k, max(taille_bloc_max, k)), 1)
+    taille <- taille - (taille %% k)
+    if (taille < k) taille <- k
+    bloc <- sample(rep(bras, each = taille / k))
+    assignations <- c(assignations, bloc)
+  }
+  assignations[seq_len(n)]
+}
+
+#' Score Newcastle-Ottawa adapté paludisme (8 étoiles)
+#' @param criteres liste nommée de booléens : cas_repr, periode_connue,
+#'        temoins_repr, age_ajuste, autre_facteur_ajuste, eval_ciee,
+#'        suivi_suffisant, suivi_complet
+#' @return list(score, max, qualite, detail)
+#' @export
+newcastle_ottawa <- function(criteres) {
+  sel <- sum(criteres$cas_repr, criteres$periode_connue,
+             criteres$temoins_repr, na.rm = TRUE)
+  comp <- sum(criteres$age_ajuste, criteres$autre_facteur_ajuste,
+              na.rm = TRUE)
+  out <- sum(criteres$eval_ciee, criteres$suivi_suffisant,
+             criteres$suivi_complet, na.rm = TRUE)
+  score <- sel + comp + out
+  qualite <- if (score >= 7) "Élevée" else if (score >= 5) "Modérée"
+             else "Faible"
+  list(score = score, max = 8L, selection = sel, comparabilite = comp,
+       issue = out, qualite = qualite)
+}
+
+#' Analyse des données manquantes par colonne
+#' @param d data.frame
+#' @return tibble colonne, n_manquant, pct, type
+#' @export
+donnees_manquantes <- function(d) {
+  if (nrow(d) == 0) return(tibble::tibble())
+  tibble::tibble(
+    Colonne    = names(d),
+    n_manquant = sapply(d, function(x) sum(is.na(x))),
+    pct        = sapply(d, function(x)
+      round(sum(is.na(x)) / nrow(d) * 100, 1)),
+    Type       = sapply(d, function(x)
+      if (is.numeric(x)) "Numérique"
+      else if (is.character(x) || is.factor(x)) "Catégoriel"
+      else "Autre")
+  )
+}

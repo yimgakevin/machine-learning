@@ -363,6 +363,50 @@ mod_cas_temoin_ui <- function(id) {
         )
       ),
 
+      # ── Puissance & Confondants (rang mondial) ─────────────────────────
+      shiny::tabPanel(
+        shiny::tagList(shiny::icon("calculator"), " Puissance & Confondants"),
+        shiny::fluidRow(
+          shiny::column(6,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("calculator"),
+                " Taille d'échantillon (Schlesselmann)"),
+              status = "info", solidHeader = TRUE, width = 12,
+              shiny::numericInput(ns("pwr_expo_tem"), "Exposition attendue chez témoins (%)",
+                                  30, min = 5, max = 95),
+              shiny::numericInput(ns("pwr_or"), "OR à détecter", 2.0, min = 1.1, max = 10),
+              shiny::actionButton(ns("btn_pwr_ct"), "Calculer",
+                class = "btn-info btn-block"),
+              shiny::uiOutput(ns("pwr_ct_resultat"))
+            )
+          ),
+          shiny::column(6,
+            bs4Dash::bs4Card(
+              title = shiny::tagList(shiny::icon("star"),
+                " Score de qualité (Newcastle-Ottawa adapté paludisme)"),
+              status = "success", solidHeader = TRUE, width = 12,
+              shinyWidgets::materialSwitch(ns("no_cas_repr"), "Cas représentatifs",
+                value = TRUE, status = "success"),
+              shinyWidgets::materialSwitch(ns("no_periode"), "Période connue",
+                value = TRUE, status = "success"),
+              shinyWidgets::materialSwitch(ns("no_temoins_repr"), "Témoins représentatifs",
+                value = TRUE, status = "success"),
+              shinyWidgets::materialSwitch(ns("no_age"), "Âge ajusté",
+                value = FALSE, status = "warning"),
+              shinyWidgets::materialSwitch(ns("no_autre"), "Autre facteur ajusté",
+                value = FALSE, status = "warning"),
+              shinyWidgets::materialSwitch(ns("no_eval"), "Évaluation ciee",
+                value = TRUE, status = "success"),
+              shinyWidgets::materialSwitch(ns("no_suivi_suff"), "Suivi suffisant",
+                value = TRUE, status = "success"),
+              shinyWidgets::materialSwitch(ns("no_suivi_comp"), "Suivi complet",
+                value = TRUE, status = "success"),
+              shiny::uiOutput(ns("no_resultat"))
+            )
+          )
+        )
+      ),
+
       # ── Tab 8 : [EXPERT] PAR / NNT ─────────────────────────────────
       shiny::tabPanel(
         shiny::tagList(shiny::icon("percent"),
@@ -616,6 +660,38 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     })
 
     # ── Forest Plot brut (Tab 3) ────────────────────────────────────────────
+    # ── Puissance (Schlesselmann) + Newcastle-Ottawa ─────────────────────
+    output$pwr_ct_resultat <- shiny::renderUI({
+      if (input$btn_pwr_ct == 0) {
+        return(shiny::div(class = "alert alert-info",
+          shiny::icon("calculator"), " Cliquez « Calculer »."))
+      }
+      res <- pwr_cas_temoin(
+        p_expo_temins = (input$pwr_expo_tem %||% 30) / 100,
+        or_cible = input$pwr_or %||% 2.0)
+      shiny::div(class = "alert alert-success",
+        shiny::h4(shiny::strong(paste0(res$n_cas, " cas + ", res$n_temins, " témoins"))),
+        shiny::small(paste0("Exposition attendue chez cas : ", res$p_cas * 100,
+                            "% — OR à détecter : ", input$pwr_or %||% 2.0)))
+    })
+
+    output$no_resultat <- shiny::renderUI({
+      no <- newcastle_ottawa(list(
+        cas_repr = input$no_cas_repr, periode_connue = input$no_periode,
+        temoins_repr = input$no_temoins_repr, age_ajuste = input$no_age,
+        autre_facteur_ajuste = input$no_autre, eval_ciee = input$no_eval,
+        suivi_suffisant = input$no_suivi_suff, suivi_complet = input$no_suivi_comp))
+      couleur <- if (no$score >= 7) "success" else if (no$score >= 5) "warning"
+                 else "danger"
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::h3(shiny::strong(paste0(no$score, " / ", no$max, " étoiles"))),
+        shiny::strong(no$qualite),
+        shiny::br(),
+        shiny::small(paste0("Sélection : ", no$selection, "/3 — ",
+                            "Comparabilité : ", no$comparabilite, "/2 — ",
+                            "Issue : ", no$issue, "/3")))
+    })
+
     ct_running <- shiny::reactiveVal(FALSE)
 
     # ── Forest plot OR bruts — calcul async dans un worker ────────────────

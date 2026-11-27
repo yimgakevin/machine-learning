@@ -146,6 +146,14 @@ mod_longitudinales_ui <- function(id) {
                     "test du score de Poisson. IRR > 1 : le groupe 1 a plus d'épisodes."),
                   shiny::uiOutput(ns("irr_resultats"))
                 )
+              ),
+              shiny::column(12,
+                bs4Dash::bs4Card(
+                  title = shiny::tagList(shiny::icon("battery-three-quarters"),
+                    " Puissance OBSERVÉE de l'étude"),
+                  status = "success", solidHeader = TRUE, width = 12,
+                  shiny::uiOutput(ns("pwr_longi_resultat"))
+                )
               )
             )
           )
@@ -609,6 +617,40 @@ mod_longitudinales_server <- function(id, df = NULL) {
           "Événements : ", g1$episodes[1], " (", round(g1$pt[1], 1), " années-personnes) vs ",
           g0$episodes[1], " (", round(g0$pt[1], 1), " années-personnes)")))
     })
+
+    # ── Puissance cohorte (événements requis) ────────────────────────────
+    output$pwr_longi_resultat <- shiny::renderUI({
+      if (is.null(rv$data) || nrow(rv$data) == 0) {
+        return(shiny::div(class = "alert alert-warning",
+          " Chargez des données pour calculer la puissance observée."))
+      }
+      # Puissance OBSERVÉE à partir des données réelles
+      par_g <- rv$data |>
+        dplyr::group_by(groupe) |>
+        dplyr::summarise(
+          ep = sum(episode, na.rm = TRUE),
+          pt = sum(jours_suivi, na.rm = TRUE) / 365,
+          .groups = "drop"
+        )
+      if (nrow(par_g) < 2) return(NULL)
+      g1 <- par_g$ep[1]; pt1 <- par_g$pt[1]
+      g0 <- par_g$ep[2]; pt0 <- par_g$pt[2]
+      irr_obs <- (g1 / pt1) / (g0 / pt0)
+      se <- sqrt(1 / g1 + 1 / g0)
+      z <- stats::qnorm(0.975)
+      pui <- if (irr_obs > 1)
+        stats::pnorm(abs(log(irr_obs)) / se - z) else
+        stats::pnorm(abs(log(irr_obs)) / se - z)
+      couleur <- if (pui >= 0.8) "success" else if (pui >= 0.5) "warning" else "danger"
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::strong("Puissance OBSERVÉE de l'étude : "),
+        shiny::strong(paste0(round(pui * 100, 0), "%")),
+        shiny::br(),
+        shiny::small(paste0("IRR observé : ", round(irr_obs, 2),
+          " — événements totaux : ", g1 + g0,
+          " — puissance ≥ 80% = conclusion fiable.")))
+    })
+
 
     })
 

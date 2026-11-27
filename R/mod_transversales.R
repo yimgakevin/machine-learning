@@ -149,6 +149,14 @@ mod_transversales_ui <- function(id) {
                   status = "danger", solidHeader = TRUE, width = 12,
                   shiny::uiOutput(ns("poisson_resultats"))
                 )
+              ),
+              shiny::column(12,
+                bs4Dash::bs4Card(
+                  title = shiny::tagList(shiny::icon("battery-three-quarters"),
+                    " Puissance — échantillon vs requis (précision ±3%)"),
+                  status = "info", solidHeader = TRUE, width = 12,
+                  shiny::uiOutput(ns("pwr_transv_resultat"))
+                )
               )
             )
           )
@@ -578,6 +586,38 @@ mod_transversales_server <- function(id, df = NULL) {
         shiny::br(),
         shiny::tags$small(interpole))
     })
+
+    # ── Puissance transversale : n requis vs n réel ──────────────────────
+    output$pwr_transv_resultat <- shiny::renderUI({
+      d <- rv$data
+      if (is.null(d) || nrow(d) == 0) {
+        return(shiny::div(class = "alert alert-warning",
+          " Chargez des données."))
+      }
+      vc <- input$var_cas
+      if (is.null(vc) || !vc %in% names(d)) {
+        return(shiny::div(class = "alert alert-info",
+          " Sélectionnez la variable de cas."))
+      }
+      n_reel <- nrow(d)
+      p_obs <- mean(as.numeric(d[[vc]]), na.rm = TRUE)
+      res <- pwr_transversale(p_attendu = max(0.01, p_obs),
+                              precision = 0.03, deff = 1.0)
+      precision_reelle <- if (n_reel > 0)
+        round(1.96 * sqrt(p_obs * (1 - p_obs) / n_reel) * 100, 2) else NA
+      couleur <- if (n_reel >= res$n_ajuste) "success" else "warning"
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::strong(paste0("Échantillon : ", n_reel, " / ",
+          res$n_ajuste, " requis")),
+        shiny::br(),
+        shiny::small(paste0("Précision RÉELLE obtenue : ±",
+          precision_reelle, "% (prévalence ", round(p_obs * 100, 1), "%)")),
+        shiny::br(),
+        shiny::small(paste0("Requis : ±3% avec DEFF=1 — ",
+          if (n_reel >= res$n_ajuste) "objectif ATTEINT ✓"
+          else paste0("manque ", res$n_ajuste - n_reel, " sujets"))))
+    })
+
 
     # ── Facteurs associés : Poisson univarié sur les variables catégorielles ─
     output$poisson_resultats <- shiny::renderUI({
