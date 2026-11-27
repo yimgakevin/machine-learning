@@ -85,6 +85,38 @@ mod_rapports_ui <- function(id) {
           shiny::uiOutput(ns("apercu"))
         )
       )
+    ),
+
+    # ━━━━━━━━ Comparaison de périodes + inter-années + historique ━━━━━━━━
+    shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("balance-scale"),
+            " Comparaison de périodes (standard WER OMS)"),
+          status = "info", solidHeader = TRUE, width = 12,
+          shiny::uiOutput(ns("resume_directionnel")),
+          shiny::br(),
+          shiny::uiOutput(ns("comparaison_kpis"))
+        )
+      )
+    ),
+    shiny::fluidRow(
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("chart-line"),
+            " Comparaison inter-années (3 dernières années)"),
+          status = "primary", solidHeader = TRUE, width = 12,
+          plotly::plotlyOutput(ns("plot_inter_annees"), height = "380px")
+        )
+      ),
+      shiny::column(6,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("history"),
+            " Historique des rapports générés"),
+          status = "secondary", solidHeader = FALSE, width = 12,
+          DT::DTOutput(ns("historique_rapports"))
+        )
+      )
     )
   )
 }
@@ -131,6 +163,168 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     })
 
     # ── Mappage Dynamique ───────────────────────────────────────────────────
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # RANG MONDIAL : Comparaison de périodes + inter-années + historique
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    # Comparaison période courante vs précédente (standard WER OMS)
+    comparaison_data <- shiny::reactive({
+      d <- df()
+      if (nrow(d) == 0) return(NULL)
+      date_fin_r <- max(d$date, na.rm = TRUE)
+      duree <- as.numeric(date_fin_r - date_debut)
+      date_debut_prec <- date_debut - duree - 1
+      date_fin_prec <- date_debut - 1
+
+      cur <- d |> dplyr::filter(date >= date_debut, date <= date_fin_r)
+      prec <- d |>
+        dplyr::filter(date >= date_debut_prec, date <= date_fin_prec)
+
+      calc <- function(dd) {
+        if (nrow(dd) == 0) return(list(cas = 0, deces = 0, hop = 0, tpr = NA))
+        list(
+          cas = sum(dd$cas_confirmes, na.rm = TRUE),
+          deces = sum(dd$deces, na.rm = TRUE),
+          hop = sum(dd$cas_hospitalises, na.rm = TRUE),
+          tpr = if (sum(dd$cas_testes, na.rm = TRUE) > 0)
+            round(sum(dd$cas_confirmes, na.rm = TRUE) /
+                    sum(dd$cas_testes, na.rm = TRUE) * 100, 1) else NA
+        )
+      }
+      cur_s <- calc(cur)
+      prec_s <- calc(prec)
+      pct_change <- function(cur_v, prec_v) {
+        if (is.null(prec_v) || prec_v == 0 || is.na(prec_v)) return(NA_real_)
+        round((cur_v - prec_v) / prec_v * 100, 1)
+      }
+      list(
+        periode_cur = paste(format(date_debut, "%d/%m/%Y"), "-",
+                            format(date_fin_r, "%d/%m/%Y")),
+        periode_prec = paste(format(date_debut_prec, "%d/%m/%Y"), "-",
+                             format(date_fin_prec, "%d/%m/%Y")),
+        cur = cur_s, prec = prec_s,
+        cas_change = pct_change(cur_s$cas, prec_s$cas),
+        deces_change = pct_change(cur_s$deces, prec_s$deces),
+        hop_change = pct_change(cur_s$hop, prec_s$hop)
+      )
+    })
+
+    # Historique des rapports générés
+    rapports_historique <- shiny::reactiveVal(
+      tibble::tibble(
+        Horodatage = character(), Titre = character(),
+        Format = character(), Période = character(), Fichier = character()
+      )
+    )
+
+    # Comparaison inter-années (3 dernières années)
+    inter_annees_data <- shiny::reactive({
+      d <- df()
+      if (nrow(d) == 0) return(NULL)
+      annee_courante <- max(lubridate::year(d$date), na.rm = TRUE)
+      annees <- (annee_courante - 2):annee_courante
+      d |>
+        dplyr::filter(lubridate::year(date) %in% annees) |>
+        dplyr::mutate(
+          annee = lubridate::year(date),
+          semaine = lubridate::week(date)
+        ) |>
+        dplyr::group_by(annee, semaine) |>
+        dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE),
+                         .groups = "drop")
+    })
+
+    output$plot_inter_annees <- plotly::renderPlotly({
+      ia <- inter_annees_data()
+      shiny::req(ia, nrow(ia) > 0)
+      annees <- sort(unique(ia$annee))
+      couleurs <- c("#1f77b4", "#ff7f0e", "#d62728")
+      p <- plotly::plot_ly()
+      for (i in seq_along(annees)) {
+        ia_s <- ia |> dplyr::filter(annee == annees[i])
+        p <- p |>
+          plotly::add_lines(data = ia_s, x = ~semaine, y = ~cas,
+                            name = as.character(annees[i]),
+                            line = list(color = couleurs[i], width = 2))
+      }
+      p |> plotly::layout(
+        title = "Comparaison inter-années (3 dernières années)",
+        xaxis = list(title = "Semaine"), yaxis = list(title = "Cas confirmés"),
+        hovermode = "x unified",
+        legend = list(orientation = "h", y = -0.2))
+    })
+
+    # Comparaison des périodes (KPI avec flèches)
+    output$comparaison_kpis <- shiny::renderUI({
+      cd <- comparaison_data()
+      shiny::req(cd)
+
+      arrow_fn <- function(change) {
+        if (is.na(change)) return(shiny::icon("minus", class = "text-muted"))
+        if (change > 0) shiny::icon("arrow-up", class = "text-danger")
+        else if (change < 0) shiny::icon("arrow-down", class = "text-success")
+        else shiny::icon("equals", class = "text-muted")
+      }
+
+      kpi_comp <- function(label, cur_v, prec_v, change) {
+        shiny::column(3,
+          shiny::div(class = "text-center",
+            shiny::h5(shiny::strong(label)),
+            shiny::h3(shiny::strong(scales::comma(cur_v))),
+            arrow_fn(change), " ",
+            shiny::span(class = if (is.na(change) || change == 0) "text-muted"
+                        else if (change > 0) "text-danger" else "text-success",
+              paste0(if (!is.na(change) && change > 0) "+" else "",
+                     if (!is.na(change)) change else "—", "%")),
+            shiny::small(class = "text-muted",
+              paste0("vs ", scales::comma(prec_v)))))
+      }
+
+      shiny::fluidRow(
+        kpi_comp("Cas confirmés", cd$cur$cas, cd$prec$cas, cd$cas_change),
+        kpi_comp("Décès", cd$cur$deces, cd$prec$deces, cd$deces_change),
+        kpi_comp("Hospitalisations", cd$cur$hop, cd$prec$hop, cd$hop_change),
+        kpi_comp("TPR (%)", cd$cur$tpr, cd$prec$tpr, NA_real_)
+      )
+    })
+
+    # Historique des rapports
+    output$historique_rapports <- DT::renderDT({
+      DT::datatable(rapports_historique(),
+                    rownames = FALSE, options = list(pageLength = 5))
+    })
+
+    # Résumé exécutif directionnel
+    output$resume_directionnel <- shiny::renderUI({
+      cd <- comparaison_data()
+      shiny::req(cd)
+      cas_ch <- cd$cas_change
+      deces_ch <- cd$deces_change
+
+      dir_cas <- if (!is.na(cas_ch) && cas_ch > 10) "en HAUSSE SIGNIFICATIVE"
+                 else if (!is.na(cas_ch) && cas_ch > 0) "en légère hausse"
+                 else if (!is.na(cas_ch) && cas_ch < -10) "en BAISSE SIGNIFICATIVE"
+                 else if (!is.na(cas_ch) && cas_ch < 0) "en légère baisse"
+                 else "STABLE"
+      icone_cas <- if (!is.na(cas_ch) && cas_ch > 0) shiny::icon("arrow-trend-up", class = "text-danger")
+                  else if (!is.na(cas_ch) && cas_ch < 0) shiny::icon("arrow-trend-down", class = "text-success")
+                  else shiny::icon("equals", class = "text-muted")
+
+      shiny::div(class = if (!is.na(cas_ch) && cas_ch > 10) "alert alert-danger"
+                 else if (!is.na(cas_ch) && cas_ch < -10) "alert alert-success"
+                 else "alert alert-warning",
+        shiny::h4(shiny::icon("file-alt"), " Résumé exécutif directionnel"),
+        shiny::p(
+          icone_cas, " Les cas confirmés sont ", shiny::strong(dir_cas),
+          shiny::strong(" (", scales::comma(cd$cur$cas), " cas"),
+          " vs ", scales::comma(cd$prec$cas), " période précédente, ",
+          if (!is.na(cas_ch) && cas_ch > 0) paste0("+", cas_ch)
+          else if (!is.na(cas_ch)) paste0(cas_ch), "%)."),
+        shiny::p(paste0("Comparé à : ", cd$periode_prec)),
+        shiny::small(class = "text-muted",
+          " Standard WER — Weekly Epidemiological Record OMS"))
+    })
+
     output$mapping_ui <- shiny::renderUI({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
@@ -320,6 +514,14 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
           } else {
             .generer_html(file, df(), alertes(), kpis(), input, date_debut, date_fin)
           }
+          rapports_historique(rbind(rapports_historique(), tibble::tibble(
+            Horodatage = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+            Titre = input$titre %||% "Rapport",
+            Format = input$format,
+            Période = paste(format(date_debut, "%d/%m/%Y"), "-",
+                            format(date_fin, "%d/%m/%Y")),
+            Fichier = basename(file)
+          )))
           output$statut <- shiny::renderUI(
             shiny::div(class = "text-success",
               shiny::icon("check-circle"), " Rapport généré avec succès.")
