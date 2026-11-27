@@ -10,6 +10,17 @@
     # Chaque menuItem utilise .list = Filter(Negate(is.null), ...) : un dot
     # NULL ou manquant (virgule finale, condition FALSE) fait planter
     # bs4Dash::menuItem avec « argument manquant » en session Shiny réelle.
+    # Helper : encapsule chaque module UI dans tryCatch — si un module
+    # échoue, les autres continuent de fonctionner (dégradation gracieuse)
+    .safe_mod_ui <- function(tab_name, ui_expr) {
+      tryCatch(ui_expr, error = function(e) {
+        logger::log_error("[UI] module {tab_name} : {e$message}")
+        shiny::div(class = "alert alert-danger",
+          shiny::icon("triangle-exclamation"),
+          paste("Module", tab_name, ": erreur de chargement —", e$message))
+      })
+    }
+
     .render_main_app <- function(user, perms, mods, ns) {
       bs4Dash::dashboardPage(
         title = "Malaria AI Decision System",
@@ -280,142 +291,142 @@
 
             # ── Import ─────────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "import", mod_import_ui(ns("import"))
+              tabName = "import", .safe_mod_ui("import", mod_import_ui(ns("import")))
             ),
 
             # ── Dashboard ──────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "dashboard", mod_dashboard_ui(ns("dashboard"))
+              tabName = "dashboard", .safe_mod_ui("dashboard", mod_dashboard_ui(ns("dashboard")))
             ),
 
             # ── Console R (nouveau) ────────────────────────────────────────
             bs4Dash::tabItem(
               tabName = "manipulation_r",
-              mod_manipulation_r_ui(ns("manipulation_r"))
+              .safe_mod_ui("manipulation_r", mod_manipulation_r_ui(ns("manipulation_r")))
             ),
 
             # ── Analyses ───────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "tendances", mod_tendances_ui(ns("tendances"))
+              tabName = "tendances", .safe_mod_ui("tendances", mod_tendances_ui(ns("tendances")))
             ),
             bs4Dash::tabItem(
-              tabName = "stats", mod_stats_descriptives_ui(ns("stats"))
+              tabName = "stats", .safe_mod_ui("stats", mod_stats_descriptives_ui(ns("stats")))
             ),
             bs4Dash::tabItem(
               tabName = "regression",
-              mod_regression_expert_ui(ns("regression"))
+              .safe_mod_ui("regression", mod_regression_expert_ui(ns("regression")))
             ),
             bs4Dash::tabItem(
-              tabName = "tests", mod_tests_statistiques_ui(ns("tests"))
+              tabName = "tests", .safe_mod_ui("tests", mod_tests_statistiques_ui(ns("tests")))
             ),
 
             # ── Cartographie ───────────────────────────────────────────────
             bs4Dash::tabItem(
               tabName = "carte_interactive",
-              mod_carte_interactive_ui(ns("carte_interactive"))
+              .safe_mod_ui("carte_interactive", mod_carte_interactive_ui(ns("carte_interactive")))
             ),
             bs4Dash::tabItem(
               tabName = "carte_statique",
-              mod_carte_statique_ui(ns("carte_statique"))
+              .safe_mod_ui("carte_statique", mod_carte_statique_ui(ns("carte_statique")))
             ),
             bs4Dash::tabItem(
-              tabName = "hotspots", mod_hotspots_ui(ns("hotspots"))
+              tabName = "hotspots", .safe_mod_ui("hotspots", mod_hotspots_ui(ns("hotspots")))
             ),
             bs4Dash::tabItem(
-              tabName = "carto_inla", mod_carto_inla_ui(ns("carto_inla"))
+              tabName = "carto_inla", .safe_mod_ui("carto_inla", mod_carto_inla_ui(ns("carto_inla")))
             ),
             bs4Dash::tabItem(
               tabName = "multivariee",
-              mod_multivariee_ui(ns("multivariee"))
+              .safe_mod_ui("multivariee", mod_multivariee_ui(ns("multivariee")))
             ),
             bs4Dash::tabItem(
               tabName = "map_decisionnel",
-              mod_map_decisionnel_ui(ns("map_decisionnel"))
+              .safe_mod_ui("map_decisionnel", mod_map_decisionnel_ui(ns("map_decisionnel")))
             ),
 
             # ── IA & Prédictions ───────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "agent_ia", mod_agent_ia_ui(ns("agent_ia"))
+              tabName = "agent_ia", .safe_mod_ui("agent_ia", mod_agent_ia_ui(ns("agent_ia")))
             ),
             bs4Dash::tabItem(
-              tabName = "predictions", mod_predictions_ui(ns("predictions"))
+              tabName = "predictions", .safe_mod_ui("predictions", mod_predictions_ui(ns("predictions")))
             ),
             bs4Dash::tabItem(
               tabName = "ml_predictions",
-              mod_ml_predictions_ui(ns("ml_predictions"))
+              .safe_mod_ui("ml_predictions", mod_ml_predictions_ui(ns("ml_predictions")))
             ),
             bs4Dash::tabItem(
-              tabName = "risque", mod_risque_ui(ns("risque"))
+              tabName = "risque", .safe_mod_ui("risque", mod_risque_ui(ns("risque")))
             ),
             bs4Dash::tabItem(
-              tabName = "anomalies", mod_anomalies_ui(ns("anomalies"))
+              tabName = "anomalies", .safe_mod_ui("anomalies", mod_anomalies_ui(ns("anomalies")))
             ),
 
             # ── Avancé ─────────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "survie", mod_survie_ui(ns("survie"))
+              tabName = "survie", .safe_mod_ui("survie", mod_survie_ui(ns("survie")))
             ),
             bs4Dash::tabItem(
-              tabName = "cox", mod_cox_ui(ns("cox"))
+              tabName = "cox", .safe_mod_ui("cox", mod_cox_ui(ns("cox")))
             ),
             bs4Dash::tabItem(
-              tabName = "climat", mod_climat_ui(ns("climat"))
+              tabName = "climat", .safe_mod_ui("climat", mod_climat_ui(ns("climat")))
             ),
             bs4Dash::tabItem(
-              tabName = "simulation", mod_simulation_ui(ns("simulation"))
+              tabName = "simulation", .safe_mod_ui("simulation", mod_simulation_ui(ns("simulation")))
             ),
 
             # ── Épidémiologie ──────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "epidemio", mod_epidemio_ui(ns("epidemio"))
+              tabName = "epidemio", .safe_mod_ui("epidemio", mod_epidemio_ui(ns("epidemio")))
             ),
             bs4Dash::tabItem(
-              tabName = "forecast", mod_forecast_ui(ns("forecast"))
+              tabName = "forecast", .safe_mod_ui("forecast", mod_forecast_ui(ns("forecast")))
             ),
             bs4Dash::tabItem(
               tabName = "ts_forecast",
-              mod_ts_forecast_ui(ns("ts_forecast"))
+              .safe_mod_ui("ts_forecast", mod_ts_forecast_ui(ns("ts_forecast")))
             ),
             bs4Dash::tabItem(
               tabName = "indicateurs_oms",
-              mod_indicateurs_oms_ui(ns("indicateurs_oms"))
+              .safe_mod_ui("indicateurs_oms", mod_indicateurs_oms_ui(ns("indicateurs_oms")))
             ),
 
             # ── Études ─────────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "tes", mod_tes_ui(ns("tes"))
+              tabName = "tes", .safe_mod_ui("tes", mod_tes_ui(ns("tes")))
             ),
             bs4Dash::tabItem(
               tabName = "tes_kpis",
-              mod_tes_kpis_avances_ui(ns("tes_kpis"))
+              .safe_mod_ui("tes_kpis", mod_tes_kpis_avances_ui(ns("tes_kpis")))
             ),
             bs4Dash::tabItem(
-              tabName = "cas_temoin", mod_cas_temoin_ui(ns("cas_temoin"))
+              tabName = "cas_temoin", .safe_mod_ui("cas_temoin", mod_cas_temoin_ui(ns("cas_temoin")))
             ),
             bs4Dash::tabItem(
               tabName = "longitudinales",
-              mod_longitudinales_ui(ns("longitudinales"))
+              .safe_mod_ui("longitudinales", mod_longitudinales_ui(ns("longitudinales")))
             ),
             bs4Dash::tabItem(
               tabName = "transversales",
-              mod_transversales_ui(ns("transversales"))
+              .safe_mod_ui("transversales", mod_transversales_ui(ns("transversales")))
             ),
 
             # ── Alertes & Notifications ────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "alertes", mod_alertes_ui(ns("alertes"))
+              tabName = "alertes", .safe_mod_ui("alertes", mod_alertes_ui(ns("alertes")))
             ),
             bs4Dash::tabItem(
               tabName = "notifications",
-              mod_notifications_ui(ns("notifications"))
+              .safe_mod_ui("notifications", mod_notifications_ui(ns("notifications")))
             ),
 
             # ── Données ────────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "qualite", mod_qualite_ui(ns("qualite"))
+              tabName = "qualite", .safe_mod_ui("qualite", mod_qualite_ui(ns("qualite")))
             ),
             bs4Dash::tabItem(
-              tabName = "audit", mod_audit_ui(ns("audit"))
+              tabName = "audit", .safe_mod_ui("audit", mod_audit_ui(ns("audit")))
             ),
             bs4Dash::tabItem(
               tabName = "dhis2_export",
@@ -424,18 +435,18 @@
 
             # ── Rapports ──────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "rapports", mod_rapports_ui(ns("rapports"))
+              tabName = "rapports", .safe_mod_ui("rapports", mod_rapports_ui(ns("rapports")))
             ),
 
             # ── Accessibilité ─────────────────────────────────────────────
             bs4Dash::tabItem(
               tabName = "accessibilite",
-              mod_accessibilite_ui(ns("accessibilite"))
+              .safe_mod_ui("accessibilite", mod_accessibilite_ui(ns("accessibilite")))
             ),
 
             # ── Admin ─────────────────────────────────────────────────────
             bs4Dash::tabItem(
-              tabName = "admin", mod_admin_ui(ns("admin"))
+              tabName = "admin", .safe_mod_ui("admin", mod_admin_ui(ns("admin")))
             )
           )
         )

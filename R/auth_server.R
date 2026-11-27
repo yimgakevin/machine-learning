@@ -60,7 +60,20 @@
       })
       logger::log_info("Reconnexion automatique: {u$username} (jeton valide)")
       journaliser_securite(con, u$username, "reconnexion_automatique", "jeton souvenir")
-      shinyjs::hide("login_page")
+              shinyjs::hide("login_page")
+        # Délivrance du dashboard via shinyjs::html (custom message toujours
+        # fiable) au lieu de renderUI dont les valeurs >500 Ko ne sont pas
+        # appliquées par le client (constat trace websocket + DOM vide).
+        shinyjs::delay(500, {
+          tryCatch({
+            ui_html <- .render_main_app(
+              rv_global$user, rv_global$user$permissions,
+              rv_global$user$permissions$modules, ns)
+            shinyjs::html("main_app_ui", as.character(ui_html))
+          }, error = function(e) {
+            logger::log_error("[UI] inject dashboard : {e$message}")
+          })
+        })
     }, ignoreInit = TRUE)
 
     # ── i18n DOM : traduction en direct dès le changement de langue ─────────
@@ -74,7 +87,20 @@
 
     # ── Bascule Connexion ↔ Inscription ────────────────────────────────────
     shiny::observeEvent(input$link_register, {
-      shinyjs::hide("login_page")
+              shinyjs::hide("login_page")
+        # Délivrance du dashboard via shinyjs::html (custom message toujours
+        # fiable) au lieu de renderUI dont les valeurs >500 Ko ne sont pas
+        # appliquées par le client (constat trace websocket + DOM vide).
+        shinyjs::delay(500, {
+          tryCatch({
+            ui_html <- .render_main_app(
+              rv_global$user, rv_global$user$permissions,
+              rv_global$user$permissions$modules, ns)
+            shinyjs::html("main_app_ui", as.character(ui_html))
+          }, error = function(e) {
+            logger::log_error("[UI] inject dashboard : {e$message}")
+          })
+        })
       shinyjs::show("register_page")
     })
     shiny::observeEvent(input$btn_back_login, {
@@ -235,7 +261,20 @@
 
         # shinyjs namespacera automatiquement l'id dans un module server :
         # passer ns("login_page") produirait "auth-auth-login_page".
-        shinyjs::hide("login_page")
+                shinyjs::hide("login_page")
+        # Délivrance du dashboard via shinyjs::html (custom message toujours
+        # fiable) au lieu de renderUI dont les valeurs >500 Ko ne sont pas
+        # appliquées par le client (constat trace websocket + DOM vide).
+        shinyjs::delay(500, {
+          tryCatch({
+            ui_html <- .render_main_app(
+              rv_global$user, rv_global$user$permissions,
+              rv_global$user$permissions$modules, ns)
+            shinyjs::html("main_app_ui", as.character(ui_html))
+          }, error = function(e) {
+            logger::log_error("[UI] inject dashboard : {e$message}")
+          })
+        })
 
         # Traduire la sidebar côté client une fois qu'elle est rendue
         # (plusieurs tentatives : le rendu du main_app_ui est asynchrone)
@@ -395,6 +434,17 @@
       perms <- user$permissions
       mods  <- perms$modules
 
-      .render_main_app(user, perms, mods, ns)
+      tryCatch(
+        .render_main_app(user, perms, mods, ns),
+        error = function(e) {
+          logger::log_error("[UI] .render_main_app ERREUR : {conditionMessage(e)}")
+          logger::log_error(paste0("[UI] traceback : ",
+            paste(utils::capture.output(traceback(1)), collapse = "
+")))
+          shiny::div(class = "alert alert-danger",
+            shiny::icon("bug"),
+            paste("Erreur du dashboard :", conditionMessage(e)))
+        }
+      )
     })
     outputOptions(output, "main_app_ui", suspendWhenHidden = FALSE)
