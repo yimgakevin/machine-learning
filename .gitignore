@@ -72,3 +72,4 @@ __MACOSX/
 *~
 .posit/assistant
 _dbcheck.R
+_*.py
