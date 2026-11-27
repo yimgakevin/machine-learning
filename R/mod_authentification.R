@@ -541,14 +541,13 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
         # Quand le client signale que l'UI est liée (input$ui_rendered,
         # envoyé par le JS après le rendu du main_app_ui), invalider les
         # données pour que tous les pickers reçoivent leurs choix.
-        # Un SEUL bump par session : le client envoie ui_rendered 5 fois
-        # (1.5s→18s) ; chaque bump ré-invalide df() et fait re-rendre ~200
-        # outputs — la tempête saturait le websocket et le fermait.
+        # Chaque ui_rendered (le client envoie 2 signaux : 1.5 s et 8 s
+        # après chaque rendu du squelette) déclenche une re-délivrance :
+        # sans cela, les outputs dont les dépendances n'ont pas changé
+        # restent VIDES dans le DOM reconstruit (constat navigateur).
+        # Le client est borné à 2 envois — pas de tempête.
         shiny::observeEvent(input$ui_rendered, {
-          if (!isTRUE(ui_rendered_seen())) {
-            ui_rendered_seen(TRUE)
-            trigger_refresh(trigger_refresh() + 1L)
-          }
+          trigger_refresh(trigger_refresh() + 1L)
         }, ignoreInit = TRUE)
 
         # Les serveurs de modules démarrent avec l'application, mais leur UI
@@ -1104,7 +1103,6 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
 
     # ── Données réactives partagées ──────────────────────────────────────────
     trigger_refresh <- shiny::reactiveVal(0L)
-    ui_rendered_seen <- shiny::reactiveVal(FALSE)
     date_debut_r <- shiny::reactive(rv_global$date_debut) |>
       shiny::debounce(400L)
     date_fin_r <- shiny::reactive(rv_global$date_fin) |>

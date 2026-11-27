@@ -437,6 +437,29 @@ app_ui <- function(request) {
         // watchdog de session de shiny.js (fermeture silencieuse sinon).
         Shiny.addCustomMessageHandler('malaria-keepalive', function(msg) { });
 
+        // ── Navigation déterministe ──────────────────────────────────────
+        // Le binding bs4Dash de la sidebar ne délivre pas input$sidebar_menu
+        // et l'activation des panes est capricieuse. On gère nous-mêmes :
+        // clic → bascule immédiate du pane + envoi de l'onglet au serveur
+        // (visited_tabs → calcul à la demande instantané).
+        $(document).on('click', '.main-sidebar li a[data-value]', function() {
+          var tv = $(this).attr('data-value');
+          if (!tv) return;
+          window.__lastTabClicked = tv;
+          var panes = document.querySelectorAll(
+            '.content-wrapper .tab-pane[id^=shiny-tab-]');
+          panes.forEach(function(pp) { pp.classList.remove('active', 'show'); });
+          var t = document.getElementById('shiny-tab-' + tv);
+          if (t) {
+            t.classList.add('active', 'show');
+            $(window).trigger('resize');
+          }
+          if (window.Shiny && Shiny.setInputValue) {
+            Shiny.setInputValue('auth-active_tab_js', tv,
+                                { priority: 'event' });
+          }
+        });
+
         // ── Recovery automatique de session ──────────────────────────────
         // Les tempêtes de messages du démarrage (rendu UI complet, rendus
         // plotly initiaux) peuvent couper le websocket. shiny.js affiche

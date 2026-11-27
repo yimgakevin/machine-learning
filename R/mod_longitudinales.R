@@ -68,10 +68,10 @@ mod_longitudinales_ui <- function(id) {
 
     # ── KPIs ──────────────────────────────────────────────────────────────
     shiny::fluidRow(
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_n_sujets"),   width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_n_visites"),  width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_n_events"),   width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_retention"),  width = 3)
+      shiny::uiOutput(ns("kpi_n_sujets")),
+      shiny::uiOutput(ns("kpi_n_visites")),
+      shiny::uiOutput(ns("kpi_n_events")),
+      shiny::uiOutput(ns("kpi_retention")),
     ),
 
     # ── Onglets ───────────────────────────────────────────────────────────
@@ -132,6 +132,19 @@ mod_longitudinales_ui <- function(id) {
                   title = "Tableau des taux d'incidence",
                   status = "secondary", solidHeader = FALSE, width = 12,
                   DT::DTOutput(ns("table_incidence"))
+                )
+              )
+            ),
+            shiny::fluidRow(
+              shiny::column(12,
+                bs4Dash::bs4Card(
+                  title = shiny::tagList(shiny::icon("ratio"),
+                    " IRR — ratio de taux d'incidence entre groupes (person-temps)"),
+                  status = "info", solidHeader = TRUE, width = 12,
+                  shiny::p(class = "text-muted small",
+                    "IRR = taux d'incidence du groupe 1 / groupe 0. IC 95 % exact, ",
+                    "test du score de Poisson. IRR > 1 : le groupe 1 a plus d'épisodes."),
+                  shiny::uiOutput(ns("irr_resultats"))
                 )
               )
             )
@@ -415,13 +428,14 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── Chargement ────────────────────────────────────────────────────────
     shiny::observeEvent(input$btn_charger, {
-      if (input$source_data == "sim") {
+      if ((input$source_data %||% "sim") == "sim") {
         rv$data <- simulate_longitudinale(
-          n_sujets  = input$n_sujets,
-          n_visites = input$n_visites
+          n_sujets  = input$n_sujets %||% 200L,
+          n_visites = input$n_visites %||% 6L
         )
         shinyWidgets::sendSweetAlert(session, title = "Chargé",
-          text = paste0(input$n_sujets, " sujets × ", input$n_visites,
+          text = paste0((input$n_sujets %||% 200L), " sujets × ",
+                        (input$n_visites %||% 6L),
                         " visites = ", nrow(rv$data), " lignes."),
           type = "success")
       } else {
@@ -461,32 +475,32 @@ mod_longitudinales_server <- function(id, df = NULL) {
     })
 
     # ── KPIs ─────────────────────────────────────────────────────────────
-    output$kpi_n_sujets <- bs4Dash::renderbs4ValueBox({
+    output$kpi_n_sujets <- shiny::renderUI({
       d <- rv$data
       n <- if (!is.null(d) && "sujet_id" %in% names(d))
         dplyr::n_distinct(d$sujet_id) else if (!is.null(d)) nrow(d) else 0
-      bs4Dash::bs4ValueBox(n, "Sujets", icon = shiny::icon("users"),
+      kpi_box(n, "Sujets", icon = shiny::icon("users"),
                            color = "success", width = 12)
     })
-    output$kpi_n_visites <- bs4Dash::renderbs4ValueBox({
+    output$kpi_n_visites <- shiny::renderUI({
       d <- rv$data
       n <- if (!is.null(d) && "visite_num" %in% names(d))
         max(d$visite_num, na.rm = TRUE) else 0
-      bs4Dash::bs4ValueBox(n, "Visites (max)", icon = shiny::icon("calendar-check"),
+      kpi_box(n, "Visites (max)", icon = shiny::icon("calendar-check"),
                            color = "info", width = 12)
     })
-    output$kpi_n_events <- bs4Dash::renderbs4ValueBox({
+    output$kpi_n_events <- shiny::renderUI({
       d <- rv$data; v <- input$var_event
       n <- if (!is.null(d) && !is.null(v) && v %in% names(d))
         sum(d[[v]] == 1, na.rm = TRUE) else 0
-      bs4Dash::bs4ValueBox(n, "\u00c9v\u00e9nements", icon = shiny::icon("virus"),
+      kpi_box(n, "\u00c9v\u00e9nements", icon = shiny::icon("virus"),
                            color = "danger", width = 12)
     })
-    output$kpi_retention <- bs4Dash::renderbs4ValueBox({
+    output$kpi_retention <- shiny::renderUI({
       d <- rv$data; v <- input$var_present
       pct <- if (!is.null(d) && !is.null(v) && v %in% names(d))
         round(100 * mean(d[[v]] == 1, na.rm = TRUE), 1) else 0
-      bs4Dash::bs4ValueBox(paste0(pct, "%"), "Présence aux visites",
+      kpi_box(paste0(pct, "%"), "Présence aux visites",
                            icon = shiny::icon("user-check"),
                            color = if (pct >= 90) "success" else "warning",
                            width = 12)
@@ -497,8 +511,10 @@ mod_longitudinales_server <- function(id, df = NULL) {
       d  <- shiny::req(rv$data)
       ve <- shiny::req(input$var_event)
       vt <- shiny::req(input$var_temps)
-      vg <- input$var_groupe_inc
-      un <- input$unite_temps
+      # Inputs fantômes : unite_temps/var_groupe_inc peuvent ne pas être
+      # délivrés → grepl(NULL) ou nchar(NULL) tuerait l'observer en silence.
+      vg <- input$var_groupe_inc %||% ""
+      un <- input$unite_temps %||% "mois"
 
       # Facteur de conversion selon unité
       fact <- if (grepl("ann", un)) 365 else 30
@@ -551,6 +567,49 @@ mod_longitudinales_server <- function(id, df = NULL) {
           rownames = FALSE,
           options = list(pageLength = 15, scrollX = TRUE))
       })
+
+    # ── IRR entre groupes (person-temps, IC exact, test de Poisson) ──────
+    output$irr_resultats <- shiny::renderUI({
+      d <- rv$data
+      if (is.null(d) || nrow(d) == 0 ||
+          !"episode" %in% names(d) || !"groupe" %in% names(d)) {
+        return(shiny::div(class = "alert alert-warning",
+          " Données longitudinales requises (colonnes episode + groupe)."))
+      }
+      par_groupe <- d |>
+        dplyr::group_by(groupe) |>
+        dplyr::summarise(
+          episodes = sum(episode, na.rm = TRUE),
+          pt = sum(jours_suivi, na.rm = TRUE) / 365,  # années-personnes
+          .groups = "drop"
+        )
+      if (nrow(par_groupe) < 2) {
+        return(shiny::div(class = "alert alert-warning",
+          " Deux groupes nécessaires pour l'IRR."))
+      }
+      groupes <- par_groupe$groupe
+      g1 <- par_groupe |> dplyr::filter(groupe == groupes[1])
+      g0 <- par_groupe |> dplyr::filter(groupe == groupes[2])
+      res <- irr_poisson(g1$episodes[1], g1$pt[1], g0$episodes[1], g0$pt[1])
+      couleur <- if (!is.na(res$p_value) && res$p_value < 0.05)
+        "danger" else "success"
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::strong(paste0("IRR (", groupes[1], " vs ", groupes[2], ") : ",
+          if (!is.na(res$IRR)) paste0(round(res$IRR, 2), "×") else "N/D")),
+        shiny::br(),
+        shiny::tags$small(paste0(
+          "IC 95 % : [", if (!is.na(res$lower)) round(res$lower, 2) else "N/D",
+          " – ", if (!is.na(res$upper)) round(res$upper, 2) else "N/D",
+          "] — p = ",
+          if (!is.na(res$p_value)) {
+            if (res$p_value < 0.001) "< 0.001" else round(res$p_value, 4)
+          } else "N/D")),
+        shiny::br(),
+        shiny::tags$small(paste0(
+          "Événements : ", g1$episodes[1], " (", round(g1$pt[1], 1), " années-personnes) vs ",
+          g0$episodes[1], " (", round(g0$pt[1], 1), " années-personnes)")))
+    })
+
     })
 
     # ── Rétention (Tab 2) ──────────────────────────────────────────────────

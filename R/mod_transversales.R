@@ -62,10 +62,10 @@ mod_transversales_ui <- function(id) {
 
     # ── KPIs ──────────────────────────────────────────────────────────────
     shiny::fluidRow(
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_n"),          width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_prevalence"), width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_ic_low"),     width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_ic_high"),    width = 3)
+      shiny::uiOutput(ns("kpi_n")),
+      shiny::uiOutput(ns("kpi_prevalence")),
+      shiny::uiOutput(ns("kpi_ic_low")),
+      shiny::uiOutput(ns("kpi_ic_high")),
     ),
 
     # ── Onglets ───────────────────────────────────────────────────────────
@@ -128,6 +128,26 @@ mod_transversales_ui <- function(id) {
                   title = "Prévalence avec IC 95%",
                   status = "primary", solidHeader = TRUE, width = 12,
                   plotly::plotlyOutput(ns("plot_prevalence"), height = "380px")
+                )
+              )
+            ),
+            shiny::fluidRow(
+              shiny::column(6,
+                bs4Dash::bs4Card(
+                  title = shiny::tagList(shiny::icon("layer-group"),
+                    " Effet de grappe (DEFF) — qualité de l'échantillonnage"),
+                  status = "warning", solidHeader = TRUE, width = 12,
+                  shinyWidgets::pickerInput(ns("var_grappe"),
+                    "Identifiant de grappe / district", choices = NULL),
+                  shiny::uiOutput(ns("deff_resultat"))
+                )
+              ),
+              shiny::column(6,
+                bs4Dash::bs4Card(
+                  title = shiny::tagList(shiny::icon("search"),
+                    " Facteurs associés — régression Poisson univariée"),
+                  status = "danger", solidHeader = TRUE, width = 12,
+                  shiny::uiOutput(ns("poisson_resultats"))
                 )
               )
             )
@@ -409,7 +429,7 @@ mod_transversales_server <- function(id, df = NULL) {
 
     # ── Chargement ────────────────────────────────────────────────────────
     shiny::observeEvent(input$btn_charger, {
-      if (input$source_data == "sim") {
+      if ((input$source_data %||% "sim") == "sim") {
         rv$data <- simulate_transversale(n = input$n_sujets)
         shinyWidgets::sendSweetAlert(session, title = "Chargé",
           text = paste0(input$n_sujets, " participants simulés."), type = "success")
@@ -452,30 +472,30 @@ mod_transversales_server <- function(id, df = NULL) {
            lo = ic["lower"]*100, hi = ic["upper"]*100)
     })
 
-    output$kpi_n <- bs4Dash::renderbs4ValueBox({
+    output$kpi_n <- shiny::renderUI({
       d <- rv$data
       n <- if (!is.null(d)) nrow(d) else 0
-      bs4Dash::bs4ValueBox(n, "Participants", icon = shiny::icon("users"),
+      kpi_box(n, "Participants", icon = shiny::icon("users"),
                            color = "primary", width = 12)
     })
-    output$kpi_prevalence <- bs4Dash::renderbs4ValueBox({
+    output$kpi_prevalence <- shiny::renderUI({
       p <- prev_globale()
       val <- if (!is.null(p)) paste0(round(p$prev, 1), "%") else "—"
-      bs4Dash::bs4ValueBox(val, "Pr\u00e9valence globale TDR+",
+      kpi_box(val, "Pr\u00e9valence globale TDR+",
                            icon = shiny::icon("percent"),
                            color = if (!is.null(p) && p$prev > 25) "danger" else "warning",
                            width = 12)
     })
-    output$kpi_ic_low <- bs4Dash::renderbs4ValueBox({
+    output$kpi_ic_low <- shiny::renderUI({
       p <- prev_globale()
       val <- if (!is.null(p)) paste0(round(p$lo, 1), "%") else "—"
-      bs4Dash::bs4ValueBox(val, "IC 95% borne inf.",
+      kpi_box(val, "IC 95% borne inf.",
                            icon = shiny::icon("arrow-down"), color = "info", width = 12)
     })
-    output$kpi_ic_high <- bs4Dash::renderbs4ValueBox({
+    output$kpi_ic_high <- shiny::renderUI({
       p <- prev_globale()
       val <- if (!is.null(p)) paste0(round(p$hi, 1), "%") else "—"
-      bs4Dash::bs4ValueBox(val, "IC 95% borne sup.",
+      kpi_box(val, "IC 95% borne sup.",
                            icon = shiny::icon("arrow-up"), color = "info", width = 12)
     })
 
@@ -525,6 +545,89 @@ mod_transversales_server <- function(id, df = NULL) {
             margin = list(l = 150)
           )
       })
+
+    # ── DEFF : effet de grappe (qualité d'échantillonnage OMS) ───────────
+    output$deff_resultat <- shiny::renderUI({
+      d <- rv$data
+      if (is.null(d) || nrow(d) == 0) {
+        return(shiny::div(class = "alert alert-warning",
+          " Chargez d'abord des données."))
+      }
+      vg <- input$var_grappe
+      if (is.null(vg) || !vg %in% names(d)) {
+        return(shiny::div(class = "alert alert-info",
+          " Sélectionnez une variable de grappe (ex. district)."))
+      }
+      vc <- input$var_cas
+      mesure <- if (!is.null(vc) && vc %in% names(d)) d[[vc]] else rep(1, nrow(d))
+      res <- deff_grappes(mesure, d[[vg]])
+      couleur <- if (!is.na(res$DEFF) && res$DEFF > 2) "danger"
+                 else if (!is.na(res$DEFF) && res$DEFF > 1.5) "warning"
+                 else "success"
+      interpole <- if (!is.na(res$DEFF) && res$DEFF > 1.5)
+        paste0(" IC élargi : l'échantillonnage par grappes réduit la précision — ",
+               "augmentez le nombre de grappes.") else ""
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::strong(paste0("DEFF = ",
+          if (!is.na(res$DEFF)) round(res$DEFF, 2) else "N/D")),
+        shiny::br(),
+        shiny::tags$small(paste0("ICC = ",
+          if (!is.na(res$icc)) round(res$icc, 3) else "N/D",
+          " — taille moyenne des grappes : ",
+          if (!is.na(res$m_moyen)) round(res$m_moyen, 1) else "N/D")),
+        shiny::br(),
+        shiny::tags$small(interpole))
+    })
+
+    # ── Facteurs associés : Poisson univarié sur les variables catégorielles ─
+    output$poisson_resultats <- shiny::renderUI({
+      d <- rv$data
+      vc <- input$var_cas
+      if (is.null(d) || nrow(d) == 0 || is.null(vc) || !vc %in% names(d)) {
+        return(shiny::div(class = "alert alert-warning",
+          " Chargez des données et sélectionnez la variable de cas."))
+      }
+      colonnes <- names(d)[sapply(d, function(x) {
+        is.character(x) || is.factor(x) || is.logical(x)
+      })]
+      colonnes <- setdiff(colonnes, c(vc, "id", "sujet_id"))
+      if (length(colonnes) == 0) {
+        return(shiny::div(class = "alert alert-info",
+          " Aucune variable catégorielle explicative disponible."))
+      }
+      d$.cas <- suppressWarnings(as.integer(d[[vc]]))
+      if (all(is.na(d$.cas))) return(NULL)
+      lignes <- list()
+      for (v in head(colonnes, 8)) {
+        dd <- d |> dplyr::select(.cas, expo = dplyr::all_of(v)) |>
+          tidyr::drop_na(expo)
+        if (length(unique(dd$expo)) < 2) next
+        fit <- tryCatch(
+          stats::glm(.cas ~ expo, family = stats::poisson(), data = dd),
+          error = function(e) NULL)
+        if (is.null(fit)) next
+        s <- summary(fit)$coefficients
+        if (nrow(s) < 2) next
+        rp <- exp(s[2, 1])
+        pv <- s[2, 4]
+        p_txt <- if (pv < 0.001) " (p < 0.001)" else paste0(" (p = ", round(pv, 3), ")")
+        badge <- if (pv < 0.05) shiny::span(class = "badge badge-danger ml-1", "ASSOCIÉ") else ""
+        lignes[[length(lignes) + 1]] <- shiny::tags$li(
+          shiny::strong(paste0(v, " : ")),
+          paste0("RP = ", round(rp, 2), p_txt),
+          badge)
+      }
+      if (length(lignes) == 0) {
+        return(shiny::div(class = "alert alert-info",
+          " Aucun modèle convergeable."))
+      }
+      shiny::tagList(
+        shiny::tags$ul(lignes),
+        shiny::div(class = "text-muted small",
+          shiny::icon("info-circle"),
+          " RP = ratio de prévalence (régression Poisson univariée)."))
+    })
+
     })
 
     # ── Facteurs de risque (Tab 2) ────────────────────────────────────────

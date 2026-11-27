@@ -67,10 +67,10 @@ mod_cas_temoin_ui <- function(id) {
 
     # ── KPIs ──────────────────────────────────────────────────────────────
     shiny::fluidRow(
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_n_cas"),     width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_n_temoins"), width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_ratio"),     width = 3),
-      bs4Dash::bs4ValueBoxOutput(ns("kpi_exposes"),   width = 3)
+      shiny::uiOutput(ns("kpi_n_cas")),
+      shiny::uiOutput(ns("kpi_n_temoins")),
+      shiny::uiOutput(ns("kpi_ratio")),
+      shiny::uiOutput(ns("kpi_exposes"))
     ),
 
     # ── Onglets d'analyse ─────────────────────────────────────────────────
@@ -440,18 +440,35 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
 
     # ── Chargement des données ───────────────────────────────────────────
     shiny::observeEvent(input$btn_charger, {
-      if (input$source_data == "sim") {
-        rv$data <- simulate_cas_temoin(
-          n_cas     = input$n_cas,
-          n_temoins = input$n_temoins
+      logger::log_info("[CT-DIAG] btn_charger cliqué")
+      # Inputs fantômes : source_data/n_cas/n_temoins peuvent ne pas être
+      # délivrés (binding capricieux) → défauts UI obligatoires.
+      if ((input$source_data %||% "sim") == "sim") {
+        logger::log_info("[CT-DIAG] branche sim — simulate lancé")
+        sim_res <- tryCatch(
+          simulate_cas_temoin(
+            n_cas     = input$n_cas %||% 150L,
+            n_temoins = input$n_temoins %||% 300L
+          ),
+          error = function(e) {
+            logger::log_error("[CT-DIAG] simulate ERREUR : {conditionMessage(e)}")
+            NULL
+          }
         )
+        logger::log_info(paste0("[CT-DIAG] simulate terminé — ",
+                                if (is.null(sim_res)) "NULL" else paste0(nrow(sim_res), " lignes")))
+        rv$data <- sim_res
+        logger::log_info(paste0("[CT-DIAG] rv$data setté — ",
+                                if (is.null(rv$data)) "NULL" else paste0(nrow(rv$data), " lignes")))
         shinyWidgets::sendSweetAlert(
           session,
           title = "Données simulées chargées",
-          text  = paste0(input$n_cas + input$n_temoins, " sujets générés."),
+          text  = paste0((input$n_cas %||% 150L) + (input$n_temoins %||% 300L),
+                         " sujets générés."),
           type  = "success"
         )
       } else {
+        logger::log_info("[CT-DIAG] branche données réelles")
         d <- if (!is.null(df)) tryCatch(df(), error = function(e) NULL) else NULL
         if (is.null(d) || nrow(d) == 0) {
           shinyWidgets::sendSweetAlert(
@@ -482,37 +499,39 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     })
 
     # ── KPIs ─────────────────────────────────────────────────────────────
-    output$kpi_n_cas <- bs4Dash::renderbs4ValueBox({
+    output$kpi_n_cas <- shiny::renderUI({
       d <- shiny::req(rv$data)
       n <- sum(d$statut == "cas", na.rm = TRUE)
-      bs4Dash::bs4ValueBox(n, "Cas", icon = shiny::icon("user-injured"),
-                           color = "danger", width = 12)
+      shiny::div(class = "alert alert-danger",
+        shiny::icon("user-injured"), " ",
+        shiny::strong(scales::comma(n)), " cas")
     })
-    output$kpi_n_temoins <- bs4Dash::renderbs4ValueBox({
+    output$kpi_n_temoins <- shiny::renderUI({
       d <- shiny::req(rv$data)
       n <- sum(d$statut == "temoin", na.rm = TRUE)
-      bs4Dash::bs4ValueBox(n, "Témoins", icon = shiny::icon("user-shield"),
-                           color = "success", width = 12)
+      shiny::div(class = "alert alert-success",
+        shiny::icon("user-shield"), " ",
+        shiny::strong(scales::comma(n)), " témoins")
     })
-    output$kpi_ratio <- bs4Dash::renderbs4ValueBox({
+    output$kpi_ratio <- shiny::renderUI({
       d <- shiny::req(rv$data)
       nc <- sum(d$statut == "cas", na.rm = TRUE)
       nt <- sum(d$statut == "temoin", na.rm = TRUE)
       r  <- if (nc > 0) round(nt / nc, 1) else "—"
-      bs4Dash::bs4ValueBox(paste0("1 : ", r), "Ratio T\u00e9moins/Cas",
-                           icon = shiny::icon("scale-balanced"),
-                           color = "info", width = 12)
+      shiny::div(class = "alert alert-info",
+        shiny::icon("scale-balanced"), " ",
+        shiny::strong(paste0("1 : ", r)), " ratio témoins/cas")
     })
-    output$kpi_exposes <- bs4Dash::renderbs4ValueBox({
+    output$kpi_exposes <- shiny::renderUI({
       d <- shiny::req(rv$data)
       v <- input$var_exposition
       if (is.null(v) || !v %in% names(d))
-        return(bs4Dash::bs4ValueBox("—", "Expos\u00e9s", icon = shiny::icon("biohazard"),
-                                    color = "warning", width = 12))
+        return(shiny::div(class = "alert alert-warning",
+                          shiny::icon("biohazard"), " Exposés : N/D"))
       n <- sum(d[[v]] == "Oui", na.rm = TRUE)
-      bs4Dash::bs4ValueBox(n, paste0("Expos\u00e9s (", v, ")"),
-                           icon = shiny::icon("biohazard"),
-                           color = "warning", width = 12)
+      shiny::div(class = "alert alert-info",
+        shiny::icon("biohazard"), " ",
+        shiny::strong(scales::comma(n)), " exposés (", v, ")")
     })
 
     # ── Tableau descriptif (Tab 1) ────────────────────────────────────────

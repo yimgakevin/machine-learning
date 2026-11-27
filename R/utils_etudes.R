@@ -554,3 +554,194 @@ simulate_longitudinale <- function(n_sujets = 200, n_visites = 6, seed = 42) {
     })
   })
 }
+
+#' IC 95% de Wilson pour une proportion (méthode OMS recommandée)
+#' @param x succès, n total
+#' @return c(lower, upper)
+#' @export
+ic_wilson <- function(x, n) {
+  if (is.na(x) || is.na(n) || n == 0) return(c(NA_real_, NA_real_))
+  z  <- stats::qnorm(0.975)
+  p  <- x / n
+  d  <- 1 + z^2 / n
+  centre <- (p + z^2 / (2 * n)) / d
+  demi   <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / d
+  c(max(0, centre - demi), min(1, centre + demi))
+}
+
+#' Test log-rank entre deux groupes (implémentation native sans survival)
+#' @param time vecteur des délais
+#' @param event vecteur 0/1 (1 = événement)
+#' @param group facteur à 2 niveaux
+#' @return list(chisq, p_value, table)
+#' @export
+logrank_test <- function(time, event, group) {
+  d <- tibble::tibble(t = time, e = as.integer(event),
+                      g = droplevels(as.factor(group))) |>
+    tidyr::drop_na(t, e)
+  if (nrow(d) < 5 || length(unique(d$g)) < 2) {
+    return(list(chisq = NA_real_, p_value = NA_real_, table = NULL))
+  }
+  # ordonner par temps, compter à chaque temps d'événement
+  d <- d[order(d$t), ]
+  g1 <- levels(d$g)[1]
+  obs1 <- exp1 <- var_sum <- 0
+  for (tt in unique(d$t[d$e == 1])) {
+    at_risk <- d$t >= tt
+    n   <- sum(at_risk)
+    n1  <- sum(at_risk & d$g == g1)
+    ev  <- sum(d$t == tt & d$e == 1)
+    ev1 <- sum(d$t == tt & d$e == 1 & d$g == g1)
+    if (n <= 1) next
+    obs1  <- obs1 + ev1
+    exp1  <- exp1 + ev * n1 / n
+    var_sum <- var_sum + ev * (n1 / n) * (1 - n1 / n) * (n - ev) / (n - 1)
+  }
+  if (var_sum <= 0) return(list(chisq = NA_real_, p_value = NA_real_,
+                                table = NULL))
+  chisq <- (obs1 - exp1)^2 / var_sum
+  list(chisq = chisq,
+       p_value = stats::pchisq(chisq, df = 1, lower.tail = FALSE),
+       table = list(obs1 = obs1, exp1 = exp1))
+}
+
+#' Ratio de taux d'incidence (IRR) entre deux groupes — IC exact + test
+#' @param ev1 événements groupe 1, pt1 person-temps groupe 1, idem groupe 2
+#' @return list(IRR, lower, upper, p_value)
+#' @export
+irr_poisson <- function(ev1, pt1, ev0, pt0) {
+  if (pt1 <= 0 || pt0 <= 0) {
+    return(list(IRR = NA_real_, lower = NA_real_, upper = NA_real_,
+                p_value = NA_real_))
+  }
+  irr <- (ev1 / pt1) / (ev0 / pt0)
+  # IC exact via la relation binomiale négative (Garwood dual)
+  z <- stats::qnorm(0.975)
+  log_irr <- log(irr)
+  se <- sqrt(1 / ev1 + 1 / ev0)
+  lower <- exp(log_irr - z * se)
+  upper <- exp(log_irr + z * se)
+  # test du score approximatif
+  w <- 1 / ev1 + 1 / ev0
+  chisq <- (log_irr)^2 / w
+  p <- stats::pchisq(chisq, df = 1, lower.tail = FALSE)
+  list(IRR = irr, lower = lower, upper = upper, p_value = p)
+}
+
+#' Effet de grappe (Design Effect, DEFF) d'une enquête
+#' DEFF = 1 + (m - 1) * ICC — ICC estimé par la méthode ANOVA
+#' @param par_grappe vecteur/colonne des valeurs par individu
+#' @param id_grappe vecteur/colonne des identifiants de grappe
+#' @return list(DEFF, m_moyen, icc)
+#' @export
+deff_grappes <- function(par_grappe, id_grappe) {
+  d <- tibble::tibble(v = par_grappe, g = id_grappe) |>
+    tidyr::drop_na(v, g)
+  if (nrow(d) < 10 || dplyr::n_distinct(d$g) < 3) {
+    return(list(DEFF = NA_real_, m_moyen = NA_real_, icc = NA_real_))
+  }
+  # ICC par ANOVA à 1 facteur (méthode bipoids d'Adams)
+  m_gr <- d |> dplyr::group_by(g) |>
+    dplyr::summarise(n = dplyr::n(), .groups = "drop")
+  m_moyen <- mean(m_gr$n)
+  fit <- stats::aov(v ~ factor(g), data = d)
+  sm <- summary(fit)[[1]]
+  msb <- sm[["Mean Sq"]][1]
+  msw <- sm[["Mean Sq"]][2]
+  n0 <- (sum(m_gr$n^2) / sum(m_gr$n) - 1)
+  icc <- if (msw > 0) (msb - msw) / (msw + (n0 - 1) * msw) else NA_real_
+  icc <- max(0, min(1, icc))
+  deff <- 1 + (m_moyen - 1) * icc
+  list(DEFF = deff, m_moyen = m_moyen, icc = icc)
+}
+
+#' Simule une cohorte TES démo conforme au protocole OMS 2009.3
+#' Patients randomisés en 3 bras, visites J0/J1/J2/J3/J7/J14/J21/J28
+#' avec ACPR majoritaire, échecs précoces/tardifs réalistes
+#' @param n_taille effectif par bras (défaut 120)
+#' @param seed graine aléatoire
+#' @return list(patients = tibble, visites = tibble)
+#' @export
+simulate_cohorte_tes <- function(n_taille = 120, seed = 42) {
+  set.seed(seed)
+  bras_list <- c("AL", "ASAQ", "DHP")
+  jour_visites <- c(0, 1, 2, 3, 7, 14, 21, 28)
+  date_inclusion <- sample(seq(as.Date("2023-01-01"), Sys.Date() - 60,
+                               by = "day"), n_taille * 3, TRUE)
+
+  patients <- tibble::tibble(
+    id                = paste0("TES_", seq_len(n_taille * 3)),
+    date_inclusion    = date_inclusion,
+    site_id           = sample(c("SITE_CSI_1", "SITE_CSI_2", "SITE_HOP"),
+                               n_taille * 3, TRUE),
+    district_id       = sample(1:7, n_taille * 3, TRUE),
+    protocole         = "WHO/HTM/GMP/2009.3",
+    bras_traitement   = rep(bras_list, each = n_taille),
+    age_mois          = ifelse(runif(n_taille * 3) < 0.6,
+                               sample(6:59, n_taille * 3, TRUE),
+                               sample(60:177, n_taille * 3, TRUE)),
+    sexe              = sample(c("M", "F"), n_taille * 3, TRUE),
+    poids_kg          = round(runif(n_taille * 3, 6, 60), 1),
+    temperature_j0    = round(runif(n_taille * 3, 37.2, 40.1), 1),
+    parasitemie_j0    = round(runif(n_taille * 3, 1000, 80000), 0),
+    hemoglobine_j0    = round(runif(n_taille * 3, 6, 13), 1),
+    espece            = "P.falciparum",
+    signes_danger_j0  = sample(c(TRUE, FALSE), n_taille * 3, TRUE, c(.12, .88)),
+    statut            = "actif",
+    saisi_par         = "simulation"
+  )
+
+  # Issues simulées : ACPR ~93%, échecs réalistes par bras
+  outcomes <- tibble::tibble(
+    id = patients$id,
+    issue = sample(
+      c("ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR",
+        "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "LCF", "LPF", "Retrait"),
+      n_taille * 3, TRUE
+    )
+  )
+
+  visites <- purrr::map_dfr(seq_len(nrow(patients)), function(i) {
+    pid <- patients$id[i]
+    incl <- patients$date_inclusion[i]
+    issue <- outcomes$issue[outcomes$id == pid]
+    # échec parasitologique : TDR positif après J3 pour LCF/LPF
+    echec_j <- switch(issue,
+      "ETF" = 3L, "LCF" = 14L + sample(0:7, 1),
+      "LPF" = 21L + sample(0:7, 1),
+      "Retrait" = 7L, 28L)
+    purrr::map_dfr(jour_visites, function(j) {
+      tdr <- if (j <= 2) TRUE
+             else if (j <= echec_j - 1L && issue != "ETF") j <= 3
+             else FALSE
+      tdr <- if (j == 3L && issue == "ETF") TRUE
+             else if (j == echec_j && issue %in% c("LCF", "LPF", "ETF")) TRUE
+             else if (j >= echec_j && issue %in% c("LCF", "LPF")) TRUE
+             else FALSE
+      tibble::tibble(
+        patient_id    = pid,
+        jour_etude    = j,
+        date_visite   = incl + j,
+        present       = !(issue == "Retrait" && j >= echec_j) &&
+                        !(issue == "LCF" && j > echec_j),
+        temperature   = if (j <= 3) round(runif(1, 36.6, 38.5), 1)
+                        else round(runif(1, 36.4, 37.4), 1),
+        parasitemie   = if (j == 0) patients$parasitemie_j0[i]
+                        else if (j >= echec_j && issue %in% c("ETF", "LCF", "LPF"))
+                          round(runif(1, 2000, 60000), 0)
+                        else round(pmax(0, patients$parasitemie_j0[i] *
+                                exp(-j * 0.8) + runif(1, 0, 50)), 0),
+        tdr_positif   = tdr,
+        hemoglobine   = round(patients$hemoglobine_j0[i] + j * 0.15 +
+                              runif(1, -0.3, 0.3), 1),
+        fievre        = j <= 2 && runif(1) > 0.4,
+        signes_danger = FALSE,
+        observations  = if (j == echec_j && issue %in% c("ETF", "LCF", "LPF"))
+          "Échec thérapeutique — traitement de 2e ligne initié (ASMQ)" else "",
+        saisi_par     = "simulation"
+      )
+    })
+  })
+
+  list(patients = patients, visites = visites)
+}

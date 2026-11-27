@@ -433,3 +433,40 @@ promises_sans_risque <- function(f) {
     })
   }
 }
+
+
+#' Cartouche KPI universelle — signature identique à bs4ValueBox
+#'
+#' Remplace bs4ValueBox dont les valeurs ne sont pas délivrées au client
+#' après un re-rendu (constat navigateur : sortie vide malgré un calcul
+#' correct côté serveur). Passer les MÊMES arguments ne change rien d'autre.
+#'
+#' @param value Valeur affichée (nombre ou chaîne)
+#' @param subtitle Libellé du KPI
+#' @param icon Objet shiny::icon(...)
+#' @param color Couleur bs4 : primary, danger, warning, success, info
+#' @param width Ignoré (layout géré par les colonnes)
+#' @return Tag HTML autonome
+#' @export
+kpi_box <- function(value, subtitle,
+                    icon = shiny::icon("chart-line"),
+                    color = "primary", width = NULL) {
+  col <- switch(color %||% "primary",
+    danger = "danger", warning = "warning", success = "success",
+    info = "info", "primary")
+  val_txt <- if (is.null(value) || length(value) == 0 || all(is.na(value))) {
+    "N/D"
+  } else {
+    paste(value, collapse = ", ")
+  }
+  shiny::div(
+    class = paste0("alert alert-", col, " d-flex align-items-center"),
+    style = "padding: .6rem .8rem; margin-bottom: .5rem;",
+    icon,
+    shiny::div(
+      shiny::span(class = "h5 mb-0 d-block", shiny::strong(val_txt)),
+      shiny::tags$small(class = "text-muted", subtitle)
+    )
+  )
+}
+

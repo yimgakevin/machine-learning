@@ -30,10 +30,10 @@ mod_tes_kpis_avances_ui <- function(id) {
 
         # KPIs de couverture et d'équilibre
         shiny::fluidRow(
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_total_inclus"),        width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_balance_arms"),        width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_couverture_geo"),      width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_ratio_sexe"),          width = 3)
+          shiny::uiOutput(ns("kpi_total_inclus")),
+          shiny::uiOutput(ns("kpi_balance_arms")),
+          shiny::uiOutput(ns("kpi_couverture_geo")),
+          shiny::uiOutput(ns("kpi_ratio_sexe")),
         ),
 
         # Tableau d'équilibre des bras
@@ -95,10 +95,10 @@ mod_tes_kpis_avances_ui <- function(id) {
 
         # KPIs d'incidence
         shiny::fluidRow(
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_person_time"),         width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_incidence_density"),   width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_rrr"),                 width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_median_first_episode"), width = 3)
+          shiny::uiOutput(ns("kpi_person_time")),
+          shiny::uiOutput(ns("kpi_incidence_density")),
+          shiny::uiOutput(ns("kpi_rrr")),
+          shiny::uiOutput(ns("kpi_median_first_episode")),
         ),
 
         # Densité d'incidence par bras
@@ -139,7 +139,13 @@ mod_tes_kpis_avances_ui <- function(id) {
               ),
               status = "info", solidHeader = TRUE, width = 12,
               collapsible = TRUE,
-              plotly::plotlyOutput(ns("plot_km_curve"), height = "400px")
+              shinyWidgets::pickerInput(ns("km_strate"),
+                "Strate (variable de comparaison)",
+                choices = c("Sexe" = "sexe", "Groupe d'âge" = "age_groupe",
+                            "District" = "district_nom"),
+                selected = "sexe"),
+              plotly::plotlyOutput(ns("plot_km_curve"), height = "400px"),
+              shiny::uiOutput(ns("logrank_resultat"))
             )
           )
         )
@@ -153,10 +159,10 @@ mod_tes_kpis_avances_ui <- function(id) {
 
         # KPIs d'observance
         shiny::fluidRow(
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_tct"),                 width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_indice_surveillance"), width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_ae_total"),            width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_sae_total"),           width = 3)
+          shiny::uiOutput(ns("kpi_tct")),
+          shiny::uiOutput(ns("kpi_indice_surveillance")),
+          shiny::uiOutput(ns("kpi_ae_total")),
+          shiny::uiOutput(ns("kpi_sae_total")),
         ),
 
         # Taux de complétude du traitement
@@ -214,10 +220,10 @@ mod_tes_kpis_avances_ui <- function(id) {
 
         # KPIs d'attrition
         shiny::fluidRow(
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_retention_rate"),      width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_churn_rate"),          width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_censure_diff"),        width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_ltfu"),                width = 3)
+          shiny::uiOutput(ns("kpi_retention_rate")),
+          shiny::uiOutput(ns("kpi_churn_rate")),
+          shiny::uiOutput(ns("kpi_censure_diff")),
+          shiny::uiOutput(ns("kpi_ltfu")),
         ),
 
         # Vitesse d'attrition par mois
@@ -272,10 +278,10 @@ mod_tes_kpis_avances_ui <- function(id) {
 
         # KPIs biologiques
         shiny::fluidRow(
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_parasitemia_baseline"), width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_hb_baseline"),          width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_hb_gain"),              width = 3),
-          bs4Dash::bs4ValueBoxOutput(ns("kpi_parasitemia_clearance"), width = 3)
+          shiny::uiOutput(ns("kpi_parasitemia_baseline")),
+          shiny::uiOutput(ns("kpi_hb_baseline")),
+          shiny::uiOutput(ns("kpi_hb_gain")),
+          shiny::uiOutput(ns("kpi_parasitemia_clearance")),
         ),
 
         # Évolution de la parasitémie
@@ -343,10 +349,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # ─────────────────────────────────────────────────────────────────────────
 
     # KPI 1: Total inclus
-    output$kpi_total_inclus <- bs4Dash::renderbs4ValueBox({
+    output$kpi_total_inclus <- shiny::renderUI({
       data <- reactive_data()
       n_inclus <- nrow(data)
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = n_inclus,
         subtitle = "Patients inclus",
         icon = shiny::icon("users"),
@@ -356,7 +362,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI 2: Équilibre des bras
-    output$kpi_balance_arms <- bs4Dash::renderbs4ValueBox({
+    output$kpi_balance_arms <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0) {
         ratio_text <- "N/A"
@@ -376,7 +382,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         }
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = ratio_text,
         subtitle = "Ratio d'allocation",
         icon = shiny::icon("balance-scale"),
@@ -386,10 +392,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI 3: Couverture géographique
-    output$kpi_couverture_geo <- bs4Dash::renderbs4ValueBox({
+    output$kpi_couverture_geo <- shiny::renderUI({
       data <- reactive_data()
       n_sites <- if (nrow(data) > 0) n_distinct(data$site) else 0
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = n_sites,
         subtitle = "Sites/Aire de santé",
         icon = shiny::icon("globe"),
@@ -399,7 +405,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI 4: Ratio sexe
-    output$kpi_ratio_sexe <- bs4Dash::renderbs4ValueBox({
+    output$kpi_ratio_sexe <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) > 0) {
         sex_table <- table(data$sexe)
@@ -412,7 +418,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         ratio_text <- "N/A"
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = ratio_text,
         subtitle = "Ratio M:F",
         icon = shiny::icon("mars-double"),
@@ -518,7 +524,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # ─────────────────────────────────────────────────────────────────────────
 
     # KPI: Person-time total
-    output$kpi_person_time <- bs4Dash::renderbs4ValueBox({
+    output$kpi_person_time <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("mois_suivi" %in% names(data))) {
         person_months <- 0
@@ -526,7 +532,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         person_months <- sum(data$mois_suivi, na.rm = TRUE)
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = round(person_months, 0),
         subtitle = "Personne-mois de suivi",
         icon = shiny::icon("hourglass-half"),
@@ -536,7 +542,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Densité d'incidence
-    output$kpi_incidence_density <- bs4Dash::renderbs4ValueBox({
+    output$kpi_incidence_density <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("mois_suivi" %in% names(data))) {
         incidence_txt <- "N/A"
@@ -547,7 +553,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         incidence_txt <- paste0(incidence, " cas/100 PM")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = incidence_txt,
         subtitle = "Incidence densité totale",
         icon = shiny::icon("calculator"),
@@ -557,7 +563,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: RRR (vs Placebo)
-    output$kpi_rrr <- bs4Dash::renderbs4ValueBox({
+    output$kpi_rrr <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("bras_traitement" %in% names(data))) {
         rrr_txt <- "N/A"
@@ -567,7 +573,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         rrr_txt <- "À calculer"
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = rrr_txt,
         subtitle = "RRR moyen (vs Placebo)",
         icon = shiny::icon("percent"),
@@ -577,7 +583,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Délai médian 1er épisode
-    output$kpi_median_first_episode <- bs4Dash::renderbs4ValueBox({
+    output$kpi_median_first_episode <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("delai_premier_episode" %in% names(data))) {
         median_txt <- "N/A"
@@ -586,7 +592,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         median_txt <- paste0(round(med_days, 0), " jours")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = median_txt,
         subtitle = "Délai médian (1er accès)",
         icon = shiny::icon("heartbeat"),
@@ -633,26 +639,120 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       rrr_df
     }, striped = TRUE, hover = TRUE)
 
-    # Plot Kaplan-Meier
-    output$plot_km_curve <- plotly::renderPlotly({
+    # ── KM réel : délai avant récidive par sujet + log-rank ───────────────
+    km_data <- shiny::reactive({
       data <- reactive_data()
-      if (nrow(data) == 0) return(NULL)
-
-      # Placeholder KM curve
-      plotly::plot_ly() |>
-        plotly::add_trace(
-          x = c(0, 30, 60, 90, 120, 150, 180, 365),
-          y = c(1.0, 0.95, 0.85, 0.75, 0.65, 0.55, 0.50, 0.45),
-          name = "AL",
-          type = "scatter",
-          mode = "lines+markers"
+      if (nrow(data) == 0 || !"subject_id" %in% names(data)) return(NULL)
+      data <- data |>
+        dplyr::arrange(date) |>
+        dplyr::group_by(subject_id) |>
+        dplyr::mutate(
+          rang = dplyr::row_number(),
+          temps = as.numeric(date - dplyr::first(date))
         ) |>
+        dplyr::ungroup()
+      d2 <- data |>
+        dplyr::group_by(subject_id) |>
+        dplyr::filter(dplyr::row_number() == 1) |>
+        dplyr::ungroup() |>
+        dplyr::select(subject_id, temps_inclusion = temps,
+                      date_inclusion = date, dplyr::all_of(c(
+                        input$km_strate %||% "sexe")))
+      # événement = récidive (2e cas), censure = dernière observation
+      ev <- data |>
+        dplyr::filter(rang == 2) |>
+        dplyr::select(subject_id, temps_recidive = temps)
+      d3 <- d2 |>
+        dplyr::left_join(ev, by = "subject_id")
+      max_t <- suppressWarnings(max(d3$temps_inclusion + d3$temps_recidive,
+                                    na.rm = TRUE))
+      if (!is.finite(max_t)) max_t <- max(d3$temps_inclusion, na.rm = TRUE)
+      d3 <- d3 |>
+        dplyr::mutate(
+          time  = if (!is.na(temps_recidive)) temps_recidive
+                  else (max_t - temps_inclusion),
+          event = as.integer(!is.na(temps_recidive)),
+          strate = factor(d[[input$km_strate %||% "sexe"]])
+        ) |>
+        dplyr::filter(!is.na(time), time >= 0)
+      if (nrow(d3) < 10) return(NULL)
+      d3
+    })
+
+    # Courbe de Kaplan-Meier par strate (estimateur produits-limites natif)
+    km_estimate <- function(d) {
+      d <- d[order(d$time), ]
+      surv <- 1
+      n_at_risk <- nrow(d)
+      rows <- list()
+      for (tt in sort(unique(d$time[d$event == 1]))) {
+        d_at <- d$time >= tt
+        n_at <- sum(d_at)
+        if (n_at == 0) next
+        d_tt <- d$time == tt
+        deaths <- sum(d_tt & d$event == 1)
+        surv <- surv * (1 - deaths / n_at)
+        rows[[length(rows) + 1]] <- data.frame(time = tt, surv = surv,
+                                               n_risk = n_at, deaths = deaths)
+      }
+      do.call(rbind, rows)
+    }
+
+    output$plot_km_curve <- plotly::renderPlotly({
+      d <- km_data()
+      if (is.null(d) || nrow(d) < 10) return(NULL)
+
+      strates <- sort(unique(as.character(d$strate)))
+      couleurs <- grDevices::colorRampPalette(
+        c("#c0392b", "#e67e22", "#2ecc71", "#3498db", "#9b59b6"))(length(strates))
+
+      p <- plotly::plot_ly()
+      for (i in seq_along(strates)) {
+        ds <- d[as.character(d$strate) == strates[i], , drop = FALSE]
+        km <- km_estimate(ds)
+        if (is.null(km) || nrow(km) == 0) next
+        # préfixe (t=0, surv=1)
+        km <- rbind(data.frame(time = 0, surv = 1, n_risk = NA,
+                               deaths = NA), km)
+        p <- p |>
+          plotly::add_lines(
+            data = km, x = ~time, y = ~surv,
+            line = list(shape = "hv", color = couleurs[i], width = 2),
+            name = strates[i],
+            hovertemplate = paste0(strates[i], "<br>Jour %{x}<br>",
+                                   "Sans récidive : %{y:.1%}<extra></extra>")
+          )
+      }
+      p |>
         plotly::layout(
-          title = "Courbe de Kaplan-Meier (exemple)",
-          xaxis = list(title = "Jours"),
-          yaxis = list(title = "Proportion sans accès palustre"),
-          hovermode = "x unified"
+          xaxis = list(title = "Jours depuis le premier accès"),
+          yaxis = list(title = "Proportion sans récidive",
+                       range = c(0, 1.02)),
+          hovermode = "x unified",
+          legend = list(orientation = "h", y = -0.2)
         )
+    })
+
+    output$logrank_resultat <- shiny::renderUI({
+      d <- km_data()
+      if (is.null(d) || nrow(d) < 10) return(NULL)
+      lr <- logrank_test(d$time, d$event, d$strate)
+      if (is.na(lr$p_value)) {
+        return(shiny::div(class = "alert alert-warning",
+          " Log-rank non calculable (données insuffisantes)."))
+      }
+      couleur <- if (lr$p_value < 0.05) "danger" else "success"
+      msg <- if (lr$p_value < 0.05)
+        "DIFFÉRENCE SIGNIFICATIVE entre les strates (p < 0.05)"
+      else "Pas de différence significative entre les strates (p ≥ 0.05)"
+      shiny::div(class = paste0("alert alert-", couleur),
+        shiny::icon("flask"), " ",
+        shiny::strong("Test log-rank : "), msg,
+        shiny::br(),
+        shiny::tags$small(paste0("χ² = ", round(lr$chisq, 2),
+                            " — ddl = 1 — p = ",
+                            if (lr$p_value < 0.001) "< 0.001"
+                            else round(lr$p_value, 4))))
     })
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -660,7 +760,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # ─────────────────────────────────────────────────────────────────────────
 
     # KPI: TCT (Taux de Complétude du Traitement)
-    output$kpi_tct <- bs4Dash::renderbs4ValueBox({
+    output$kpi_tct <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("doses_administrees" %in% names(data))) {
         tct_txt <- "N/A"
@@ -671,7 +771,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         tct_txt <- paste0(tct, "%")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = tct_txt,
         subtitle = "Complétude du traitement",
         icon = shiny::icon("pills"),
@@ -681,7 +781,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Indice de surveillance
-    output$kpi_indice_surveillance <- bs4Dash::renderbs4ValueBox({
+    output$kpi_indice_surveillance <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("visites_effectuees" %in% names(data))) {
         indice_txt <- "N/A"
@@ -694,7 +794,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         indice_txt <- paste0(indice, "%")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = indice_txt,
         subtitle = "Densité de surveillance",
         icon = shiny::icon("calendar-check"),
@@ -704,7 +804,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: AE total
-    output$kpi_ae_total <- bs4Dash::renderbs4ValueBox({
+    output$kpi_ae_total <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("nombre_ae" %in% names(data))) {
         ae_n <- 0
@@ -712,7 +812,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         ae_n <- sum(data$nombre_ae, na.rm = TRUE)
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = ae_n,
         subtitle = "Événements indésirables",
         icon = shiny::icon("exclamation-circle"),
@@ -722,7 +822,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: SAE total
-    output$kpi_sae_total <- bs4Dash::renderbs4ValueBox({
+    output$kpi_sae_total <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("nombre_sae" %in% names(data))) {
         sae_n <- 0
@@ -730,7 +830,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         sae_n <- sum(data$nombre_sae, na.rm = TRUE)
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = sae_n,
         subtitle = "Événements sérieux",
         icon = shiny::icon("exclamation-triangle"),
@@ -815,7 +915,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # ─────────────────────────────────────────────────────────────────────────
 
     # KPI: Rétention
-    output$kpi_retention_rate <- bs4Dash::renderbs4ValueBox({
+    output$kpi_retention_rate <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("statut_final" %in% names(data))) {
         retention_txt <- "N/A"
@@ -825,7 +925,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         retention_txt <- paste0(retention_pct, "%")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = retention_txt,
         subtitle = "Taux de rétention",
         icon = shiny::icon("users"),
@@ -835,7 +935,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Churn rate
-    output$kpi_churn_rate <- bs4Dash::renderbs4ValueBox({
+    output$kpi_churn_rate <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0) {
         churn_txt <- "N/A"
@@ -846,7 +946,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         churn_txt <- paste0(churn_pct, "%")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = churn_txt,
         subtitle = "Taux d'attrition total",
         icon = shiny::icon("door-open"),
@@ -856,7 +956,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Censure différentielle
-    output$kpi_censure_diff <- bs4Dash::renderbs4ValueBox({
+    output$kpi_censure_diff <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0) {
         censure_txt <- "Équilibré"
@@ -877,7 +977,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         }
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = censure_txt,
         subtitle = "Biais de censure",
         icon = shiny::icon("warning"),
@@ -887,7 +987,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: LTFU
-    output$kpi_ltfu <- bs4Dash::renderbs4ValueBox({
+    output$kpi_ltfu <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0) {
         ltfu_n <- 0
@@ -895,7 +995,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         ltfu_n <- sum(data$statut_final == "LTFU", na.rm = TRUE)
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = ltfu_n,
         subtitle = "Perdus de vue",
         icon = shiny::icon("question-circle"),
@@ -985,7 +1085,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # ─────────────────────────────────────────────────────────────────────────
 
     # KPI: Parasitémie baseline
-    output$kpi_parasitemia_baseline <- bs4Dash::renderbs4ValueBox({
+    output$kpi_parasitemia_baseline <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("parasitemie_j0" %in% names(data))) {
         para_txt <- "N/A"
@@ -994,7 +1094,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         para_txt <- paste0(round(para_mean, 0), " p/µL")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = para_txt,
         subtitle = "Parasitémie moyenne J0",
         icon = shiny::icon("microbe"),
@@ -1004,7 +1104,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Hb baseline
-    output$kpi_hb_baseline <- bs4Dash::renderbs4ValueBox({
+    output$kpi_hb_baseline <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("hemoglobine_j0" %in% names(data))) {
         hb_txt <- "N/A"
@@ -1013,7 +1113,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         hb_txt <- paste0(round(hb_mean, 1), " g/dL")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = hb_txt,
         subtitle = "Hémoglobine moyenne J0",
         icon = shiny::icon("heart"),
@@ -1023,7 +1123,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Gain d'Hb
-    output$kpi_hb_gain <- bs4Dash::renderbs4ValueBox({
+    output$kpi_hb_gain <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0 || !("hemoglobine_j0" %in% names(data)) ||
           !("hemoglobine_m12" %in% names(data))) {
@@ -1033,7 +1133,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         gain_txt <- paste0(round(gain, 1), " g/dL")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = gain_txt,
         subtitle = "Gain d'Hb (M12 - J0)",
         icon = shiny::icon("arrow-up"),
@@ -1043,7 +1143,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     })
 
     # KPI: Parasitemia clearance
-    output$kpi_parasitemia_clearance <- bs4Dash::renderbs4ValueBox({
+    output$kpi_parasitemia_clearance <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0) {
         clear_txt <- "N/A"
@@ -1052,7 +1152,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         clear_txt <- paste0(clear_pct, "%")
       }
 
-      bs4Dash::bs4ValueBox(
+      kpi_box(
         value = clear_txt,
         subtitle = "Parasitémie résolutive J3",
         icon = shiny::icon("check-circle"),
