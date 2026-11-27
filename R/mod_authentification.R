@@ -664,6 +664,7 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
 
       .render_main_app(user, perms, mods, ns)
     })
+    outputOptions(output, "main_app_ui", suspendWhenHidden = FALSE)
 
     # ── Construction de l'UI principale (extraite pour lisibilité) ──────────
     # Chaque menuItem utilise .list = Filter(Negate(is.null), ...) : un dot
