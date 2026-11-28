@@ -243,7 +243,10 @@ app_ui <- function(request) {
       # Inline (et non via www/) : le dossier www n'est pas servi par tous les
       # modes de lancement (runApp sur objet shinyApp). includeCSS embarque le
       # contenu au moment de la construction de l'UI.
-      shiny::includeCSS("www/modern_theme.css"),
+      # Design system Tailwind 4 (frontend/shiny.css → npm run build:shiny) :
+      # tokens de marque + utilities scannées depuis les sources R + reskin
+      # AdminLTE. Remplace modern_theme.css.
+      shiny::includeCSS("www/tailwind_shiny.css"),
 
       # Moteur i18n : traduction DOM complète FR<->EN (chargé avant le
       # binding Shiny pour enregistrer le handler custom à temps)
