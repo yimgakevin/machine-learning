@@ -114,7 +114,7 @@ mod_tes_ui <- function(id) {
       shiny::uiOutput(ns("kpi_acpr")),
       shiny::uiOutput(ns("kpi_echecs")),
       shiny::uiOutput(ns("kpi_efficacite")),
-      shiny::uiOutput(ns("kpi_j3_pos")),
+      shiny::uiOutput(ns("kpi_j3_pos"))
     ),
 
     # ── Onglets principaux ───────────────────────────────────────────────────
@@ -446,7 +446,7 @@ mod_tes_ui <- function(id) {
             )
           )
         )
-      ),
+      )
     )
   )
 }

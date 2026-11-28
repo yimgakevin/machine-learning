@@ -229,6 +229,13 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d_res
     })
 
+    # Le dashboard est livré dans une UI injectée après login : sans cette
+    # option (placée APRÈS la création de l'output, sinon l'output n'existe
+    # pas encore et outputOptions lève une erreur fatale), le renderUI reste
+    # suspendu (pane caché à l'injection) et le pane « Dashboard » reste
+    # définitivement vide (même classe de bug que main_app_ui).
+    shiny::outputOptions(output, "contenu", suspendWhenHidden = FALSE)
+
     # ── Filtres globaux partagés ────────────────────────────────────────────
     filtres <- dashboard_filters_server("filtres", df = df, rv_global = rv_global)
     data_f <- filtres$data

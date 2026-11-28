@@ -15,6 +15,7 @@
     .safe_mod_ui <- function(tab_name, ui_expr) {
       tryCatch(ui_expr, error = function(e) {
         logger::log_error("[UI] module {tab_name} : {e$message}")
+        logger::log_error("[UI] module {tab_name} — appel fautif : {paste(deparse(e$call), collapse = ' | ')}")
         shiny::div(class = "alert alert-danger",
           shiny::icon("triangle-exclamation"),
           paste("Module", tab_name, ": erreur de chargement —", e$message))

@@ -65,7 +65,7 @@ mod_transversales_ui <- function(id) {
       shiny::uiOutput(ns("kpi_n")),
       shiny::uiOutput(ns("kpi_prevalence")),
       shiny::uiOutput(ns("kpi_ic_low")),
-      shiny::uiOutput(ns("kpi_ic_high")),
+      shiny::uiOutput(ns("kpi_ic_high"))
     ),
 
     # ── Onglets ───────────────────────────────────────────────────────────

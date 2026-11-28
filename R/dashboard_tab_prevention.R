@@ -96,7 +96,7 @@ dash_prevention_server <- function(id, data) {
             if (n_mii > 0) round(100 * mii_toujours / n_mii, 1) else "—", "%"),
           "Utilisation systématique des MII", "shield-virus", "success",
           complement = paste0(mii_toujours, " / ", dash_fmt(n_mii), " répondants"),
-          definition = "« Toujours » / répondants à la question d'utilisation. ",
+          definition = "« Toujours » / répondants à la question d'utilisation. "
         )),
         shiny::column(3, dash_kpi_card(
           if (is.na(mii_utilisateurs) || n_mii == 0) "—" else paste0(

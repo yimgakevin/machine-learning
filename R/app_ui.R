@@ -418,6 +418,8 @@ app_ui <- function(request) {
           if (window.Shiny && Shiny.shinyapp && Shiny.shinyapp.$socket &&
               Shiny.setInputValue) {
             Shiny.setInputValue('keepalive_ts', Date.now(), { priority: 'event' });
+            // Filet de sécurité : heal global périodique des outputs vidés
+            try { healOutputs(document); } catch (e) { /* silencieux */ }
             // Onglet actif : le binding bs4Dash de la sidebar ne délivre pas
             // input$sidebar_menu de façon fiable — on le déduit du DOM et
             // on l'envoie par le canal qui fonctionne (setInputValue).
@@ -458,6 +460,52 @@ app_ui <- function(request) {
             Shiny.setInputValue('auth-active_tab_js', tv,
                                 { priority: 'event' });
           }
+          healOutputs(t);
+          [1500, 4000].forEach(function(d) {
+            setTimeout(function() { healOutputs(t); }, d);
+          });
+        });
+
+        // ── Heal des outputs vidés ───────────────────────────────────────
+        // Classe de bug observée : après la re-délivrance déclenchée par
+        // ui_rendered (trigger_refresh → re-calcul massif des outputs), la
+        // valeur peut rester dans $values sans être réappliquée au DOM —
+        // tous les panes restent alors vides. Pire : quand un conteneur
+        // (main_app_ui, dashboard-contenu) reçoit sa valeur, il écrase ses
+        // descendants sans qu'aucun shiny:value ne parte pour eux. Le heal
+        // parcourt donc le SOUS-ARBE de tout élément livré.
+        function healOutputs(root) {
+          if (!window.Shiny || !Shiny.shinyapp || !Shiny.shinyapp.$values ||
+              typeof Shiny.renderContent !== 'function') return;
+          var base = root || document;
+          var els = base.querySelectorAll ?
+            base.querySelectorAll('.shiny-html-output') : [];
+          els.forEach(function(o) {
+            if (!o.id || o.innerHTML.trim().length > 0) return;
+            var v = Shiny.shinyapp.$values[o.id];
+            if (v && v.html && v.html.length > 0) {
+              try { Shiny.renderContent(o, v); } catch (e) { /* silencieux */ }
+            }
+          });
+        }
+
+        // Heal ciblé après chaque livraison de valeur : l'élément lui-même
+        // (s'il est resté vide) ET tout son sous-arbre écrasé par la
+        // nouvelle valeur du conteneur.
+        $(document).on('shiny:value', function(ev) {
+          if (!ev || !ev.name) return;
+          setTimeout(function() {
+            var o = document.getElementById(ev.name);
+            if (!o) return;
+            if (o.classList && o.classList.contains('shiny-html-output') &&
+                o.innerHTML.trim().length === 0) {
+              var v = Shiny.shinyapp.$values[ev.name];
+              if (v && v.html && v.html.length > 0) {
+                try { Shiny.renderContent(o, v); } catch (e) { /* silencieux */ }
+              }
+            }
+            healOutputs(o);
+          }, 400);
         });
 
         // ── Recovery automatique de session ──────────────────────────────

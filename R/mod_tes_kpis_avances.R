@@ -33,7 +33,7 @@ mod_tes_kpis_avances_ui <- function(id) {
           shiny::uiOutput(ns("kpi_total_inclus")),
           shiny::uiOutput(ns("kpi_balance_arms")),
           shiny::uiOutput(ns("kpi_couverture_geo")),
-          shiny::uiOutput(ns("kpi_ratio_sexe")),
+          shiny::uiOutput(ns("kpi_ratio_sexe"))
         ),
 
         # Tableau d'équilibre des bras
@@ -98,7 +98,7 @@ mod_tes_kpis_avances_ui <- function(id) {
           shiny::uiOutput(ns("kpi_person_time")),
           shiny::uiOutput(ns("kpi_incidence_density")),
           shiny::uiOutput(ns("kpi_rrr")),
-          shiny::uiOutput(ns("kpi_median_first_episode")),
+          shiny::uiOutput(ns("kpi_median_first_episode"))
         ),
 
         # Densité d'incidence par bras
@@ -162,7 +162,7 @@ mod_tes_kpis_avances_ui <- function(id) {
           shiny::uiOutput(ns("kpi_tct")),
           shiny::uiOutput(ns("kpi_indice_surveillance")),
           shiny::uiOutput(ns("kpi_ae_total")),
-          shiny::uiOutput(ns("kpi_sae_total")),
+          shiny::uiOutput(ns("kpi_sae_total"))
         ),
 
         # Taux de complétude du traitement
@@ -223,7 +223,7 @@ mod_tes_kpis_avances_ui <- function(id) {
           shiny::uiOutput(ns("kpi_retention_rate")),
           shiny::uiOutput(ns("kpi_churn_rate")),
           shiny::uiOutput(ns("kpi_censure_diff")),
-          shiny::uiOutput(ns("kpi_ltfu")),
+          shiny::uiOutput(ns("kpi_ltfu"))
         ),
 
         # Vitesse d'attrition par mois
@@ -281,7 +281,7 @@ mod_tes_kpis_avances_ui <- function(id) {
           shiny::uiOutput(ns("kpi_parasitemia_baseline")),
           shiny::uiOutput(ns("kpi_hb_baseline")),
           shiny::uiOutput(ns("kpi_hb_gain")),
-          shiny::uiOutput(ns("kpi_parasitemia_clearance")),
+          shiny::uiOutput(ns("kpi_parasitemia_clearance"))
         ),
 
         # Évolution de la parasitémie

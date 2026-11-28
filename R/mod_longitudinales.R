@@ -71,7 +71,7 @@ mod_longitudinales_ui <- function(id) {
       shiny::uiOutput(ns("kpi_n_sujets")),
       shiny::uiOutput(ns("kpi_n_visites")),
       shiny::uiOutput(ns("kpi_n_events")),
-      shiny::uiOutput(ns("kpi_retention")),
+      shiny::uiOutput(ns("kpi_retention"))
     ),
 
     # ── Onglets ───────────────────────────────────────────────────────────
@@ -138,7 +138,7 @@ mod_longitudinales_ui <- function(id) {
             shiny::fluidRow(
               shiny::column(12,
                 bs4Dash::bs4Card(
-                  title = shiny::tagList(shiny::icon("ratio"),
+                  title = shiny::tagList(shiny::icon("balance-scale"),
                     " IRR — ratio de taux d'incidence entre groupes (person-temps)"),
                   status = "info", solidHeader = TRUE, width = 12,
                   shiny::p(class = "text-muted small",

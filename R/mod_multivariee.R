@@ -599,7 +599,7 @@ mod_multivariee_server <- function(id, df) {
               title = "MDS non-métrique (isoMDS)", status = "info",
               solidHeader = TRUE, width = 12,
               if (!is.null(r$iso)) plotly::plotlyOutput(ns("mds_iso_plot"), height = "420px")
-              else shiny::p("isoMDS non disponible"))),
+              else shiny::p("isoMDS non disponible")))
           ),
           shiny::fluidRow(shiny::column(12,
             bs4Dash::bs4Card(title = "Diagramme de Shepard (qualité de la MDS)",
