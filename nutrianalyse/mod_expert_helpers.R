@@ -22,14 +22,9 @@ expert_to_binary <- function(x) {
 }
 
 # ── 2. IC Wilson vectorisé ──────────────────────────────────────────────────
+# Délègue au socle unique `wilson_bounds()` défini dans utils.R.
 expert_wilson <- function(k, n, level = 0.95) {
-  k <- as.numeric(k); n <- as.numeric(n)
-  p <- ifelse(n > 0, k / n, NA_real_)
-  z <- stats::qnorm(1 - (1 - level) / 2)
-  denom <- 1 + z^2 / n
-  centre <- (p + z^2 / (2 * n)) / denom
-  marge <- z * sqrt((p * (1 - p) + z^2 / (4 * n)) / n) / denom
-  cbind(lower = pmax(0, centre - marge), upper = pmin(1, centre + marge))
+  wilson_bounds(k, n, conf = level)
 }
 
 # ── 3. Plan de sondage ──────────────────────────────────────────────────────

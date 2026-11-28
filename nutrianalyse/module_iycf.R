@@ -637,17 +637,9 @@ iycf_estimate <- function(pos, valid, design_info) {
     }
   }
   p <- k_all / n_all
-  ci <- if (exists("wilson_ci", mode = "function")) {
-    wilson_ci(k_all, n_all)
-  } else {
-    z <- stats::qnorm(0.975)
-    denom <- 1 + z^2 / n_all
-    centre <- (p + z^2 / (2 * n_all)) / denom
-    marge <- z * sqrt((p * (1 - p) + z^2 / (4 * n_all)) / n_all) / denom
-    c(max(0, centre - marge) * 100, min(1, centre + marge) * 100)
-  }
-  list(pct = round(p * 100, 2), ci_lower = round(ci[1], 1),
-       ci_upper = round(ci[2], 1), se = round(sqrt(p * (1 - p) / n_all) * 100, 2),
+  ci <- wilson_ci(k_all, n_all)
+  list(pct = round(p * 100, 2), ci_lower = round(unname(ci[1]), 1),
+       ci_upper = round(unname(ci[2]), 1), se = round(sqrt(p * (1 - p) / n_all) * 100, 2),
        deff = NA_real_, n = as.integer(n_all), n_pos = as.integer(k_all),
        n_weighted = as.numeric(n_all), method = "Proportion simple",
        ci_method = "Wilson", note = "")

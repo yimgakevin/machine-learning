@@ -223,10 +223,21 @@ Fonctions couvertes :
   MUAC ∈ [80, 220] mm ;
 - **œdèmes bilatéraux** pris en compte dans la classification GAM/SAM.
 
-Les tables LMS sont intégrées et interpolées sur les plages usuelles. Pour un
-usage de publication ou de certification, les résultats doivent être
-**contre-vérifiés avec WHO Anthro** ou le package R `anthro` ; cette
-recommandation est explicite dans la section [Limites](#limites).
+Les tables LMS sont les tables **officielles OMS 2006**, échantillonnées à
+0,5 cm pour le poids-pour-taille et au mois entier pour la taille-pour-âge et
+le poids-pour-âge. Elles sont régénérées depuis le package R `anthro` de l'OMS
+par `Rscript tools/generate_who_lms.R`, puis interpolées sur les plages usuelles.
+Le standard appliqué suit la convention OMS : **poids-pour-longueur** avant
+24 mois, **poids-pour-taille debout** à partir de 24 mois ; l'option
+`ajust_couche` convertit une taille mesurée couchée après 24 mois (−0,7 cm).
+
+Un test de non-régression (`test-zscore_anthro.R`) compare les z-scores du
+moteur à `anthro` sur les âges charnières (0, 6, 12, 23, 24, 36, 59 mois), les
+deux sexes, les bords de table (45–110 cm et 65–120 cm) et des valeurs à
+±2 écarts-types. L'écart maximal observé est inférieur à 0,01 z-score, soit
+l'arrondi de `anthro`. Pour une publication ou une certification, une
+contre-vérification experte avec WHO Anthro reste recommandée
+(cf. [Limites](#limites)).
 
 ### 4.2 Prévalences, intervalles de confiance et plan d'enquête
 
@@ -381,7 +392,7 @@ nutrianalyse/
 ├── mod_*.R                    # modules Shiny namespacés (UI + serveur)
 ├── module_*.R                 # moteurs métier et helpers experts
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 68 tests unitaires et d'intégration
+├── tests/testthat/            # 74 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── renv.lock                  # environnement R verrouillé (R 4.5.2)
 ├── DESCRIPTION                # métadonnées du projet
@@ -711,9 +722,10 @@ Depuis `nutrianalyse/` :
 
 ```bash
 Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
+Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (68 tests)
+Rscript tools/run_tests.R             # suite testthat (74 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
@@ -724,7 +736,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **68 tests, 0 échec** ;
+- `testthat` : **74 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
@@ -734,7 +746,7 @@ clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
 
 ### 9.2 Suite `testthat`
 
-Les 68 tests couvrent notamment :
+Les 74 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
@@ -757,6 +769,7 @@ Les 68 tests couvrent notamment :
 | `test-survie.R` | Kaplan-Meier, Cox, log-rank |
 | `test-utils.R` | Utilitaires et détection de colonnes |
 | `test-zscore_oms.R` | Formule LMS, ajustement SD23, interpolation et flags OMS |
+| `test-zscore_anthro.R` | Non-régression des z-scores contre le package OMS `anthro` |
 
 ### 9.3 Intégration continue
 
@@ -892,8 +905,11 @@ Le dictionnaire de variables (`NutriAnalyse_Dictionnaire_Variables.qmd` /
 
 - **Données de démonstration synthétiques** : aucun résultat réel ne doit être
   inféré des CSV fournis.
-- **Tables LMS intégrées et interpolées** : pour une publication ou une
-  certification, contre-vérifier avec WHO Anthro / `anthro`.
+- **Tables LMS OMS échantillonnées et interpolées** : les tables sont issues
+  d'`anthro` et validées par un test de non-régression (écart < 0,01 z-score),
+  mais l'interpolation à 0,5 cm ou au mois peut s'écarter marginalement des
+  tables journalières ; pour une publication ou une certification, une
+  contre-vérification experte avec WHO Anthro reste recommandée.
 - **Packages optionnels** : certaines analyses (spatial, NLP, connecteurs)
   dépendent de packages ou de services externes ; l'interface signale les
   indisponibilités.
@@ -920,12 +936,11 @@ Le dictionnaire de variables (`NutriAnalyse_Dictionnaire_Variables.qmd` /
 ### 12.3 Pistes d'évolution
 
 - étendre la couverture de tests aux modules experts, avancés et connecteurs ;
-- ajouter des tests de non-régression sur les sorties statistiques ;
+- ajouter des tests de non-régression sur les sorties statistiques (RR/OR,
+  prévalences design-based, indicateurs composites) ;
 - renforcer le déploiement reproductible (image conteneur, documentation
   d'exploitation) ;
 - compléter l'internationalisation au-delà de FR/EN si nécessaire ;
-- automatiser la comparaison des z-scores avec WHO Anthro sur des jeux de
-  référence ;
 - ajouter des contrôles de qualité de code statique (lintr) à la CI.
 
 ---

@@ -1,4 +1,5 @@
 library(dplyr)
+source("../../utils.R", chdir = TRUE)
 source("../../module_secu_alimentaire.R", chdir = TRUE)
 
 test_that("classify_fcs_precalc classifie correctement", {

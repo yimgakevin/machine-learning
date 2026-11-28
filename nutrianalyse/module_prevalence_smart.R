@@ -242,24 +242,19 @@ calc_prevalence_manual <- function(d, col_indicator, col_cluster = NULL,
   se_srs  <- sqrt(p * (1 - p) / n)
   se_deff <- se_srs * sqrt(deff)
 
-  # IC 95% Wilson ajusté par DEFF
-  z <- 1.96
+  # IC 95% Wilson ajusté par DEFF (socle unique dans utils.R)
   n_eff <- n / deff  # taille effective
-
-  # Wilson CI avec n effectif
-  denom <- 1 + z^2 / n_eff
-  centre <- (p + z^2 / (2 * n_eff)) / denom
-  marge  <- z * sqrt(p * (1 - p) / n_eff + z^2 / (4 * n_eff^2)) / denom
-  ci_low  <- max(0, centre - marge)
-  ci_high <- min(1, centre + marge)
+  bornes <- wilson_bounds(k, n, n_eff = n_eff)
+  ci_low  <- bornes[1, "lower"]
+  ci_high <- bornes[1, "upper"]
 
   list(
     label        = label,
     indicator    = col_indicator,
     prevalence   = round(p * 100, 2),
     se           = round(se_deff * 100, 2),
-    ci_low       = round(ci_low * 100, 2),
-    ci_high      = round(ci_high * 100, 2),
+    ci_low       = round(unname(ci_low) * 100, 2),
+    ci_high      = round(unname(ci_high) * 100, 2),
     deff         = round(deff, 2),
     n_unweighted = n,
     n_cases      = k,

@@ -1,0 +1,135 @@
+library(dplyr)
+library(tibble)
+source("../../module_zscore_oms.R", chdir = TRUE)
+
+# Test de non-régression contre le package officiel de l'OMS.
+# `anthro` arrondit les z-scores à deux décimales : la tolérance 0,01 absorbe
+# cet arrondi tout en détectant une dérive des tables LMS.
+skip_if_not_installed("anthro")
+
+construire_cas <- function() {
+  cas <- list()
+
+  for (sexe in c("M", "F")) {
+    hfa <- if (sexe == "M") HFA_BOYS else HFA_GIRLS
+    wfa <- if (sexe == "M") WFA_BOYS else WFA_GIRLS
+    wfl <- if (sexe == "M") WFL_BOYS else WFL_GIRLS
+    wfh <- if (sexe == "M") WFH_BOYS else WFH_GIRLS
+
+    # HAZ / WAZ : mois charnières et valeurs à ±2 écarts-types.
+    for (a in c(0, 6, 12, 23, 24, 36, 59)) {
+      hrow <- hfa[hfa$age == a, ]
+      wrow <- wfa[wfa$age == a, ]
+      for (k in c(-2, 0, 2)) {
+        taille <- hrow$M * (1 + k * hrow$L * hrow$S)^(1 / hrow$L)
+        poids  <- wrow$M * (1 + k * wrow$L * wrow$S)^(1 / wrow$L)
+        cas[[length(cas) + 1]] <- data.frame(
+          sexe = sexe, age = a, poids = poids, taille = taille,
+          mesure = if (a < 24) "l" else "h"
+        )
+      }
+    }
+
+    # WHZ : bords de table et zone de recouvrement 65–110 cm.
+    for (h in c(45, 45.5, 60, 75, 86.5, 87, 87.5, 90, 109.5, 110)) {
+      row <- wfl[abs(wfl$length - h) < 1e-9, ]
+      if (nrow(row) == 0) next
+      for (k in c(-2, 0, 2)) {
+        poids <- row$M * (1 + k * row$L * row$S)^(1 / row$L)
+        cas[[length(cas) + 1]] <- data.frame(
+          sexe = sexe, age = 12, poids = poids, taille = h, mesure = "l"
+        )
+      }
+    }
+
+    for (h in c(65, 65.5, 75, 87, 90, 110, 119.5, 120)) {
+      row <- wfh[abs(wfh$height - h) < 1e-9, ]
+      if (nrow(row) == 0) next
+      for (k in c(-2, 0, 2)) {
+        poids <- row$M * (1 + k * row$L * row$S)^(1 / row$L)
+        cas[[length(cas) + 1]] <- data.frame(
+          sexe = sexe, age = 24, poids = poids, taille = h, mesure = "h"
+        )
+      }
+    }
+  }
+
+  bind_rows(cas)
+}
+
+comparer_anthro <- function(d, tolerance = 0.01) {
+  res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe")
+  ref <- anthro::anthro_zscores(
+    sex = ifelse(d$sexe == "M", "1", "2"),
+    age = d$age,
+    is_age_in_month = TRUE,
+    weight = d$poids,
+    lenhei = d$taille,
+    measure = d$mesure
+  )
+
+  expect_equal(res$HAZ_calc, ref$zlen, tolerance = tolerance)
+  expect_equal(res$WAZ_calc, ref$zwei, tolerance = tolerance)
+  expect_equal(res$WHZ_calc, ref$zwfl, tolerance = tolerance)
+}
+
+test_that("les z-scores reproduisent anthro sur les plages critiques", {
+  comparer_anthro(construire_cas())
+})
+
+test_that("l'ajustement couché/debout reproduit la convention OMS", {
+  # À 24 mois, une taille mesurée couchée est convertie en taille debout
+  # (−0,7 cm) avant d'appliquer le standard weight-for-height.
+  d <- data.frame(
+    poids  = c(12, 12),
+    taille = c(90, 90),
+    age    = c(24, 24),
+    sexe   = c("M", "F")
+  )
+
+  res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe",
+                            ajust_couche = TRUE)
+  ref <- anthro::anthro_zscores(
+    sex = c("1", "2"),
+    age = c(24, 24),
+    is_age_in_month = TRUE,
+    weight = c(12, 12),
+    lenhei = c(90, 90),
+    measure = c("l", "l")
+  )
+
+  expect_equal(res$WHZ_calc, ref$zwfl, tolerance = 0.01)
+})
+
+test_that("l'âge manquant sélectionne le standard au seuil de 87 cm", {
+  d <- data.frame(
+    poids  = c(10, 12),
+    taille = c(80, 90),
+    age    = c(NA_real_, NA_real_),
+    sexe   = c("M", "M")
+  )
+
+  res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe")
+  ref <- anthro::anthro_zscores(
+    sex = c("1", "1"),
+    age = c(NA_real_, NA_real_),
+    weight = c(10, 12),
+    lenhei = c(80, 90),
+    measure = c(NA_character_, NA_character_)
+  )
+
+  expect_equal(res$WHZ_calc, ref$zwfl, tolerance = 0.01)
+})
+
+test_that("les mesures hors table restent NA", {
+  d <- data.frame(
+    poids  = c(3, 20),
+    taille = c(44.9, 120.1),
+    age    = c(12, 24),
+    sexe   = c("M", "M")
+  )
+
+  res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe")
+  expect_true(is.na(res$WHZ_calc[1]))
+  expect_true(is.na(res$WHZ_calc[2]))
+})

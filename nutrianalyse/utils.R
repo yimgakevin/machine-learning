@@ -1977,19 +1977,56 @@ stats_complete <- function(x) {
   )
 }
 
+# ── IC DE WILSON (SOCLE UNIQUE) ─────────────────────────────────────────────
+# Tous les modules calculent leurs intervalles de confiance de proportion ici.
+# `n_eff` permet d'ajuster l'intervalle sur un effectif design (n / DEFF).
+# Retour : matrice `lower` / `upper` en proportion (0-1), NA si non calculable.
+wilson_bounds <- function(k, n, conf = 0.95, n_eff = n) {
+  k     <- as.numeric(k)
+  n     <- as.numeric(n)
+  n_eff <- as.numeric(n_eff)
+  z     <- stats::qnorm(1 - (1 - conf) / 2)
+  p     <- k / n
+
+  denom  <- 1 + z^2 / n_eff
+  centre <- (p + z^2 / (2 * n_eff)) / denom
+  marge  <- z * sqrt((p * (1 - p) + z^2 / (4 * n_eff)) / n_eff) / denom
+
+  lower <- pmax(0, centre - marge)
+  upper <- pmin(1, centre + marge)
+
+  bad <- is.na(k) | is.na(n) | is.na(n_eff) | n <= 0 | n_eff <= 0
+  lower[bad] <- NA_real_
+  upper[bad] <- NA_real_
+  cbind(lower = lower, upper = upper)
+}
+
+# Variante historique : bornes en pourcentage, utilisée par les modules
+# qui affichent directement des pourcentages.
+wilson_ci <- function(k, n, conf = 0.95, n_eff = n) {
+  bornes <- wilson_bounds(k, n, conf = conf, n_eff = n_eff)
+  if (nrow(bornes) == 1L) {
+    c(lower = unname(bornes[1, "lower"]) * 100,
+      upper = unname(bornes[1, "upper"]) * 100)
+  } else {
+    bornes * 100
+  }
+}
+
 calc_prev_wilson <- function(data, var, label=NULL) {
   x  <- sum(data[[var]], na.rm=TRUE)
   n  <- sum(!is.na(data[[var]]))
   if (n == 0) return(NULL)
-  ic <- binom::binom.confint(x, n, methods="wilson")
+  ic <- wilson_ci(x, n)
+  pct <- round(100 * x / n, 1)
   tibble::tibble(
     Indicateur      = if(is.null(label)) var else label,
     N               = n,
     Cas             = x,
-    `Prév. (%)`     = round(100*ic$mean, 1),
-    `IC95 bas (%)`  = round(100*ic$lower, 1),
-    `IC95 haut (%)` = round(100*ic$upper, 1),
-    Sévérité        = alerte_label(round(100*ic$mean,1))
+    `Prév. (%)`     = pct,
+    `IC95 bas (%)`  = round(ic["lower"], 1),
+    `IC95 haut (%)` = round(ic["upper"], 1),
+    Sévérité        = alerte_label(pct)
   )
 }
 

@@ -1,5 +1,6 @@
 library(dplyr)
 library(tibble)
+source("../../utils.R", chdir = TRUE)
 source("../../module_secu_alimentaire.R", chdir = TRUE)
 
 test_that("calc_fcs applique les poids PAM, le plafond à 7 et les seuils", {

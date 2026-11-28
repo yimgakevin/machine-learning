@@ -105,13 +105,8 @@ calc_wg_prevalence <- function(d, col_voir = NULL, col_entendre = NULL,
 
 # ── Helper IC binomial ───────────────────────────────────────────────────────
 binom_ci_wg <- function(x, n, level = 0.95) {
-  if (n == 0) return(c(NA, NA))
-  p <- x / n; z <- qnorm(1 - (1 - level) / 2)
-  denom <- 1 + z^2 / n
-  center <- (p + z^2 / (2 * n)) / denom
-  margin <- z * sqrt((p * (1 - p) + z^2 / (4 * n)) / n) / denom
-  c(lower = round(max(0, center - margin) * 100, 1),
-    upper = round(min(1, center + margin) * 100, 1))
+  ci <- wilson_ci(x, n, conf = level)
+  c(lower = round(ci[1], 1), upper = round(ci[2], 1))
 }
 
 # ── Radar des 6 domaines ────────────────────────────────────────────────────

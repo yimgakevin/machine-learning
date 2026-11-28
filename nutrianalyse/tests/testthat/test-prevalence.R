@@ -1,5 +1,6 @@
 library(dplyr)
 library(tibble)
+source("../../utils.R", chdir = TRUE)
 source("../../module_prevalence_smart.R", chdir = TRUE)
 
 test_that("calc_prevalence_survey retrouve une prévalence non pondérée", {

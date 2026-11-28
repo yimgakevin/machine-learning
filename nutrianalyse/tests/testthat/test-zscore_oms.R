@@ -51,12 +51,16 @@ test_that("calcul_zscores_oms intègre LMS, flags et classification", {
   )
   res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe")
 
-  expect_equal(res$WHZ_calc[1], 0.6001064, tolerance = 1e-6)
+  # Références recalculées avec les tables LMS officielles (anthro 1.1.0).
+  expect_equal(res$WHZ_calc[1], -0.8984997, tolerance = 1e-6)
+  expect_equal(res$HAZ_calc[1], 0.9388748, tolerance = 1e-6)
+  expect_equal(res$WAZ_calc[1], -0.1121784, tolerance = 1e-6)
   expect_false(res$flag_WHZ[1])
   expect_equal(res$class_GAM[1], "Normal")
 
   expect_true(res$flag_WHZ[2])
   expect_equal(res$class_GAM[2], "MAS (Malnutrition Aiguë Sévère)")
-  expect_true(res$flag_WAZ[2])
+  expect_false(res$flag_WAZ[2])
   expect_equal(res$class_retard[2], "Retard modéré")
+  expect_equal(res$class_insuf[2], "Insuffisance sévère")
 })

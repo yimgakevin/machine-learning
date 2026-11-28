@@ -33,9 +33,9 @@ calc_prevalence_ic <- function(successes, total, method = "clopper-pearson") {
     ic <- binom::binom.confint(successes, total, method = "exact")
     list(lower = ic$lower[1] * 100, upper = ic$upper[1] * 100)
   } else if (method == "wilson") {
-    # Wilson score CI
-    ic <- binom::binom.confint(successes, total, method = "wilson")
-    list(lower = ic$lower[1] * 100, upper = ic$upper[1] * 100)
+    # Socle unique défini dans utils.R
+    ic <- wilson_ci(successes, total)
+    list(lower = ic[1], upper = ic[2])
   } else {
     # Normal approximation
     p <- successes / total

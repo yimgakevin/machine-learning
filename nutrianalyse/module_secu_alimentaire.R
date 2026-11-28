@@ -1139,18 +1139,7 @@ plot_fies_distribution <- function(fies_res) {
 # 12. INFÉRENCE — IC de Wilson · test χ² · comparaison inter-rounds
 # ══════════════════════════════════════════════════════════════════════════════
 
-#' Intervalle de confiance de Wilson (proportions, bornes en %)
-wilson_ci <- function(k, n, conf = 0.95) {
-  if (is.na(k) || is.na(n) || n <= 0) return(c(NA_real_, NA_real_))
-  z <- qnorm(1 - (1 - conf) / 2)
-  p <- k / n
-  denom <- 1 + z^2 / n
-  centre <- (p + z^2 / (2 * n)) / denom
-  marge <- z * sqrt((p * (1 - p) + z^2 / (4 * n)) / n) / denom
-  c(max(0, centre - marge) * 100, min(1, centre + marge) * 100)
-}
-
-#' Libellé "a–b" des bornes Wilson (en %)
+#' Libellé "a–b" des bornes Wilson (en %) — `wilson_ci()` vit dans utils.R
 sa_ci_col <- function(k, n) {
   ci <- wilson_ci(k, n)
   if (anyNA(ci)) return("\u2014")
