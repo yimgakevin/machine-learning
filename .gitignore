@@ -49,6 +49,13 @@ uploads/
 # (Dockerfile et docker-compose.yml sont versionnés — volumes non)
 .docker/
 
+# ── Node / frontend ───────────────────────────────────────────────────────────
+# Dépendances restaurables via `npm install` dans frontend/ — jamais versionnées
+node_modules/
+frontend/node_modules/
+# Sorties de build Vite (le CSS Tailwind compilé www/tailwind_shiny.css EST
+# versionné : l'app Shiny fonctionne sans toolchain Node)
+
 # ── Environnement & secrets ───────────────────────────────────────────────────
 .env
 .env.*
