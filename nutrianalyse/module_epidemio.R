@@ -41,9 +41,9 @@ analyse_2x2 <- function(exposed, outcome, conf_level = 0.95) {
   rar     <- r_exp - r_nexp           # Risque Attribuable (différence)
   nnt     <- if (rar != 0) round(1 / abs(rar), 1) else Inf  # NNT
 
-  # IC Wilson pour chaque prévalence
-  ic_exp  <- binom.confint(a, a + b,  methods = "wilson")
-  ic_nexp <- binom.confint(c, c + d, methods = "wilson")
+  # IC Wilson pour chaque prévalence (socle unique utils.R)
+  ic_exp  <- wilson_bounds(a, a + b)
+  ic_nexp <- wilson_bounds(c, c + d)
 
   # Test Chi² et Fisher
   chi2  <- chisq.test(tbl, correct = FALSE)
@@ -52,8 +52,8 @@ analyse_2x2 <- function(exposed, outcome, conf_level = 0.95) {
   list(
     tbl      = tbl,
     a=a, b=b, c=c, d=d, n=n,
-    r_exp    = r_exp,   ic_exp_lo  = ic_exp$lower,  ic_exp_hi  = ic_exp$upper,
-    r_nexp   = r_nexp,  ic_nexp_lo = ic_nexp$lower, ic_nexp_hi = ic_nexp$upper,
+    r_exp    = r_exp,   ic_exp_lo  = ic_exp[1, "lower"],  ic_exp_hi  = ic_exp[1, "upper"],
+    r_nexp   = r_nexp,  ic_nexp_lo = ic_nexp[1, "lower"], ic_nexp_hi = ic_nexp[1, "upper"],
     rr = rr_val, rr_lo = rr_lo, rr_hi = rr_hi,
     or = or_val, or_lo = or_lo, or_hi = or_hi,
     rar = rar,   nnt = nnt,

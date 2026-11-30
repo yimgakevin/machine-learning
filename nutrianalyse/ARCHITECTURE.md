@@ -42,7 +42,7 @@ Un socle partagé, `mod_expert_helpers.R`, fournit les briques communes :
 
 | Brique | Fonctions |
 |---|---|
-| IC & design | `expert_wilson()`, `expert_design()`, `expert_prev()`, `expert_prev_by()`, `expert_rate()`, `expert_rate_by()` |
+| IC & design | `expert_wilson()` (délègue à `wilson_bounds()`), `expert_design()`, `expert_prev()`, `expert_prev_by()`, `expert_rate()`, `expert_rate_by()` |
 | Qualité | `expert_quality()`, `expert_num_summary()`, `expert_uni_table()` |
 | Inférence | `expert_strat_test()`, `expert_effect_sizes()`, `expert_multi_tests()`, `expert_adjust_p()` |
 | Clustering | `expert_ari()`, `expert_bootstrap_stability()` |

@@ -683,8 +683,8 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
       group_modify(~{
         x <- sum(.x[[ind]], na.rm=TRUE); nn <- sum(!is.na(.x[[ind]]))
         if(nn==0) return(NULL)
-        ic <- binom::binom.confint(x, nn, methods="wilson")
-        tibble(prev=round(ic$mean*100,1), lo=round(ic$lower*100,1), hi=round(ic$upper*100,1), n=nn)
+        ic <- wilson_ci(x, nn)
+        tibble(prev=round(x/nn*100,1), lo=round(ic["lower"],1), hi=round(ic["upper"],1), n=nn)
       }) |> ungroup() |> filter(!is.na(Zone))
     lbl <- LABELS_FR_PRO[ind]; if(is.na(lbl)) lbl <- ind
     p <- ggplot(res, aes(x=prev, y=fct_reorder(Zone,prev))) +

@@ -1113,9 +1113,9 @@ calc_muac_summary <- function(muac_mm, group_var = NULL) {
       Pct_MAG    = round(N_MAG / N * 100, 1),
       Pct_Risque = round(N_Risque / N * 100, 1),
       Pct_Normal = round(N_Normal / N * 100, 1),
-      # IC 95% Wilson pour MAG
-      MAG_CI_lo  = round(binom::binom.wilson(N_MAG, N)$lower * 100, 1),
-      MAG_CI_hi  = round(binom::binom.wilson(N_MAG, N)$upper * 100, 1),
+      # IC 95% Wilson pour MAG (socle unique utils.R)
+      MAG_CI_lo  = round(wilson_ci(N_MAG, N)[["lower"]], 1),
+      MAG_CI_hi  = round(wilson_ci(N_MAG, N)[["upper"]], 1),
       .groups = "drop"
     )
 }

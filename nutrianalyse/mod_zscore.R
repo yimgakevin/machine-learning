@@ -1504,9 +1504,10 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         pct_mag  <- round(n_mag / n_tot * 100, 1)
         pct_mas  <- round(n_mas / n_tot * 100, 1)
         pct_mam  <- round(n_mam / n_tot * 100, 1)
-        ci_res   <- tryCatch(binom::binom.wilson(n_mag, n_tot), error = function(e) NULL)
-        ci_lo    <- if (!is.null(ci_res)) round(ci_res$lower * 100, 1) else "?"
-        ci_hi    <- if (!is.null(ci_res)) round(ci_res$upper * 100, 1) else "?"
+        ci_res   <- tryCatch(wilson_ci(n_mag, n_tot),
+                            error = nutri_fallback("mod_zscore.R:muac_summary", NULL))
+        ci_lo    <- if (!is.null(ci_res)) round(ci_res["lower"], 1) else "?"
+        ci_hi    <- if (!is.null(ci_res)) round(ci_res["upper"], 1) else "?"
 
         sev_col  <- if (pct_mag >= 15) "#C0392B" else if (pct_mag >= 10) "#E67E22" else if (pct_mag >= 5) "#F1C40F" else "#27AE60"
         sev_lbl  <- if (pct_mag >= 15) "Critique" else if (pct_mag >= 10) "Sérieux" else if (pct_mag >= 5) "Alerte" else "Acceptable"

@@ -356,9 +356,9 @@ calc_forest_data <- function(d, col_geo, col_outcome, label_outcome = "Pr\u00e9v
     ) |>
     mutate(
       prev = round(cas / n * 100, 2),
-      # Wilson IC 95%
-      ic_lo = round(binom::binom.confint(cas, n, method = "wilson")$lower * 100, 2),
-      ic_hi = round(binom::binom.confint(cas, n, method = "wilson")$upper * 100, 2),
+      # Wilson IC 95% (socle unique utils.R)
+      ic_lo = round(wilson_bounds(cas, n)[, "lower"] * 100, 2),
+      ic_hi = round(wilson_bounds(cas, n)[, "upper"] * 100, 2),
       # Seuils OMS
       oms_class = case_when(
         prev >= 15 ~ "Critique (\u2265 15%)",

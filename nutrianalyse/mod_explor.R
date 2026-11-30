@@ -155,9 +155,9 @@ explor_categorical_stats <- function(x) {
       `% cumulé` = round(cumsum(N) / sum(N) * 100, 1)
     )
 
-  ic <- binom::binom.confint(cnt$N, sum(cnt$N), methods = "wilson")
-  cnt$`IC 95% inf` <- round(ic$lower * 100, 1)
-  cnt$`IC 95% sup` <- round(ic$upper * 100, 1)
+  ic <- wilson_bounds(cnt$N, sum(cnt$N)) * 100
+  cnt$`IC 95% inf` <- round(ic[, "lower"], 1)
+  cnt$`IC 95% sup` <- round(ic[, "upper"], 1)
   cnt
 }
 

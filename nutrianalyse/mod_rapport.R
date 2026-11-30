@@ -242,9 +242,11 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
         inds <- intersect(c("GAM", "SAM", "MAM", "Stunting", "Underweight"), names(d))
         req(length(inds) > 0)
         prev_df <- purrr::map_dfr(inds, function(v) {
-          ic <- binom::binom.confint(sum(d[[v]], na.rm = TRUE), sum(!is.na(d[[v]])), methods = "wilson")
-          tibble(Indicateur = v, Prevalence = round(ic$mean * 100, 1),
-                 IC_lo = round(ic$lower * 100, 1), IC_hi = round(ic$upper * 100, 1))
+          k  <- sum(d[[v]], na.rm = TRUE)
+          n  <- sum(!is.na(d[[v]]))
+          ic <- wilson_ci(k, n)
+          tibble(Indicateur = v, Prevalence = round(k / n * 100, 1),
+                 IC_lo = round(ic["lower"], 1), IC_hi = round(ic["upper"], 1))
         })
         p <- ggplot(prev_df, aes(x = fct_reorder(Indicateur, Prevalence), y = Prevalence,
                                   fill = Prevalence,
@@ -394,14 +396,15 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
           if (length(inds) > 0) {
             sheets[["Indicateurs OMS"]] <- tryCatch(
               purrr::map_dfr(inds, function(v) {
-                ic <- binom::binom.confint(sum(d[[v]], na.rm = TRUE),
-                                            sum(!is.na(d[[v]])), methods = "wilson")
+                k  <- sum(d[[v]], na.rm = TRUE)
+                n  <- sum(!is.na(d[[v]]))
+                ic <- wilson_ci(k, n)
                 tibble(Indicateur = v,
-                       Prevalence_pct = round(ic$mean * 100, 1),
-                       IC95_lo = round(ic$lower * 100, 1),
-                       IC95_hi = round(ic$upper * 100, 1),
-                       N = sum(!is.na(d[[v]])),
-                       Cas = sum(d[[v]], na.rm = TRUE))
+                       Prevalence_pct = round(k / n * 100, 1),
+                       IC95_lo = round(ic["lower"], 1),
+                       IC95_hi = round(ic["upper"], 1),
+                       N = n,
+                       Cas = k)
               }), error = function(e) tibble(Message = e$message))
           }
         }

@@ -1,4 +1,5 @@
 library(officer)
+source("../../utils.R", chdir = TRUE)
 source("../../module_rapport.R", chdir = TRUE)
 
 test_that("interpreter_prevalence retourne du texte", {

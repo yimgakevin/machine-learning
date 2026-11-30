@@ -248,14 +248,14 @@ generate_word_report <- function(d, map_cols_res,
     prev_rows <- map_dfr(inds, function(v) {
       x  <- sum(d[[v]], na.rm=TRUE)
       n  <- sum(!is.na(d[[v]]))
-      ic <- binom.confint(x, n, methods="wilson")
-      p  <- round(ic$mean * 100, 1)
+      ic <- wilson_ci(x, n)
+      p  <- round(x / n * 100, 1)
       tibble(
         Indicateur   = labels_oms[v],
         N            = n, Cas = x,
         `Prév. (%)` = p,
-        `IC95 bas`  = round(ic$lower * 100, 1),
-        `IC95 haut` = round(ic$upper * 100, 1),
+        `IC95 bas`  = round(ic["lower"], 1),
+        `IC95 haut` = round(ic["upper"], 1),
         Sévérité    = if(v=="GAM") {
           if(p<5)"Acceptable" else if(p<10)"Alerte" else if(p<15)"Sérieux" else "Critique"
         } else "—"

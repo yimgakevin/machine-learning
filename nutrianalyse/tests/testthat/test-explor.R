@@ -7,6 +7,7 @@ suppressPackageStartupMessages({
   library(dplyr)
   library(tibble)
 })
+source("../../utils.R", chdir = TRUE)
 source("../../mod_explor.R", chdir = TRUE)
 
 test_that("explor_numeric_stats calcule les statistiques usuelles", {

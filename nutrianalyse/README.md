@@ -248,6 +248,10 @@ $$
 \frac{\hat p + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}}
 $$
 
+  Le calcul est centralisé dans `wilson_bounds()` / `wilson_ci()` (`utils.R`) ;
+  les modules UI, les moteurs et la cartographie y délèguent, y compris lorsque
+  l'effectif est ajusté par le DEFF (`n_eff = n / DEFF`).
+
 - **Estimation design-based** via le package `survey` (`svydesign`,
   `svymean`, `svyciprop`) lorsque les variables de grappe, strate et poids sont
   disponibles ;

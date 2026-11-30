@@ -667,10 +667,10 @@ server_carto_v2 <- function(input, output, session, df_f, map_cols) {
         x  <- sum(.x[[ind]], na.rm = TRUE)
         n  <- sum(!is.na(.x[[ind]]))
         if(n == 0) return(NULL)
-        ic <- binom.confint(x, n, methods = "wilson")
-        tibble(prev = round(ic$mean*100,1),
-               lo   = round(ic$lower*100,1),
-               hi   = round(ic$upper*100,1),
+        ic <- wilson_ci(x, n)
+        tibble(prev = round(x/n*100,1),
+               lo   = round(ic["lower"],1),
+               hi   = round(ic["upper"],1),
                n    = n)
       }) |>
       ungroup() |>
