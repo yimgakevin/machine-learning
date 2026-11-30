@@ -784,9 +784,10 @@ WFA_GIRLS <- tibble::tribble(
 # Formule officielle OMS:
 #   Si L ≠ 0 : Z = [(y/M)^L - 1] / (L × S)
 #   Si L = 0 : Z = ln(y/M) / S
-# Restriction: |Z| > 3 → ajustement SD23
+# Ajustement SD23 pour |Z| > 3 : indicateurs pondéraux (WAZ, WHZ, BMI).
+# HAZ et les indicateurs de longueur gardent la formule LMS brute (WHO Anthro).
 
-calc_zscore_lms <- function(y, L, M, S) {
+calc_zscore_lms <- function(y, L, M, S, sd23 = TRUE) {
   z <- rep(NA_real_, length(y))
   valid <- !is.na(y) & !is.na(L) & !is.na(M) & !is.na(S) & y > 0 & M > 0
 
@@ -799,7 +800,11 @@ calc_zscore_lms <- function(y, L, M, S) {
   idx0 <- valid & abs(L) <= 1e-10
   z[idx0] <- log(y[idx0] / M[idx0]) / S[idx0]
 
-  # Ajustement OMS pour |Z| > 3 (SD23 method)
+  # Ajustement OMS pour |Z| > 3 (SD23 method), uniquement pour les indicateurs
+  # pondéraux (WAZ, WHZ, BMI). HAZ et les indicateurs de longueur utilisent la
+  # formule LMS brute, conformément à WHO Anthro.
+  if (!isTRUE(sd23)) return(z)
+
   # Protégé contre NaN/Inf quand L, M ou S sont NA ou nuls
   adj_ok <- valid & abs(L) > 1e-10
   sd3pos <- sd3neg <- sd23pos <- sd23neg <- rep(NA_real_, length(y))
@@ -941,7 +946,7 @@ calcul_zscores_oms <- function(d,
     M <- ifelse(is_boy, lms_b$M, ifelse(is_girl, lms_g$M, NA_real_))
     S <- ifelse(is_boy, lms_b$S, ifelse(is_girl, lms_g$S, NA_real_))
 
-    haz <- calc_zscore_lms(taille, L, M, S)
+    haz <- calc_zscore_lms(taille, L, M, S, sd23 = FALSE)
   }
   result$HAZ_calc <- haz
 

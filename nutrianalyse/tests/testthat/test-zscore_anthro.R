@@ -58,6 +58,56 @@ construire_cas <- function() {
   bind_rows(cas)
 }
 
+construire_cas_extremes <- function() {
+  cas <- list()
+
+  for (sexe in c("M", "F")) {
+    hfa <- if (sexe == "M") HFA_BOYS else HFA_GIRLS
+    wfa <- if (sexe == "M") WFA_BOYS else WFA_GIRLS
+    wfl <- if (sexe == "M") WFL_BOYS else WFL_GIRLS
+    wfh <- if (sexe == "M") WFH_BOYS else WFH_GIRLS
+
+    # Valeurs à ±3,5 et ±4 écarts-types : la zone où s'applique l'ajustement
+    # SD23 de l'OMS pour les indicateurs pondéraux.
+    for (a in c(0, 6, 12, 23, 24, 36, 59)) {
+      hrow <- hfa[hfa$age == a, ]
+      wrow <- wfa[wfa$age == a, ]
+      for (k in c(-4, -3.5, 3.5, 4)) {
+        taille <- hrow$M * (1 + k * hrow$L * hrow$S)^(1 / hrow$L)
+        poids  <- wrow$M * (1 + k * wrow$L * wrow$S)^(1 / wrow$L)
+        cas[[length(cas) + 1]] <- data.frame(
+          sexe = sexe, age = a, poids = poids, taille = taille,
+          mesure = if (a < 24) "l" else "h"
+        )
+      }
+    }
+
+    for (h in c(45, 60, 87, 110)) {
+      row <- wfl[abs(wfl$length - h) < 1e-9, ]
+      if (nrow(row) == 0) next
+      for (k in c(-4, -3.5, 3.5, 4)) {
+        poids <- row$M * (1 + k * row$L * row$S)^(1 / row$L)
+        cas[[length(cas) + 1]] <- data.frame(
+          sexe = sexe, age = 12, poids = poids, taille = h, mesure = "l"
+        )
+      }
+    }
+
+    for (h in c(65, 90, 120)) {
+      row <- wfh[abs(wfh$height - h) < 1e-9, ]
+      if (nrow(row) == 0) next
+      for (k in c(-4, -3.5, 3.5, 4)) {
+        poids <- row$M * (1 + k * row$L * row$S)^(1 / row$L)
+        cas[[length(cas) + 1]] <- data.frame(
+          sexe = sexe, age = 24, poids = poids, taille = h, mesure = "h"
+        )
+      }
+    }
+  }
+
+  bind_rows(cas)
+}
+
 comparer_anthro <- function(d, tolerance = 0.01) {
   res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe")
   ref <- anthro::anthro_zscores(
@@ -76,6 +126,49 @@ comparer_anthro <- function(d, tolerance = 0.01) {
 
 test_that("les z-scores reproduisent anthro sur les plages critiques", {
   comparer_anthro(construire_cas())
+})
+
+test_that("l'ajustement SD23 reproduit anthro au-delà de 3 écarts-types", {
+  d <- construire_cas_extremes()
+  res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe")
+  ref <- anthro::anthro_zscores(
+    sex = ifelse(d$sexe == "M", "1", "2"),
+    age = d$age,
+    is_age_in_month = TRUE,
+    weight = d$poids,
+    lenhei = d$taille,
+    measure = d$mesure
+  )
+
+  # Le jeu de cas doit réellement franchir le seuil de l'ajustement SD23.
+  expect_true(any(abs(ref$zwei) > 3, na.rm = TRUE))
+  expect_true(any(abs(ref$zwfl) > 3, na.rm = TRUE))
+
+  expect_equal(res$HAZ_calc, ref$zlen, tolerance = 0.01)
+  expect_equal(res$WAZ_calc, ref$zwei, tolerance = 0.01)
+  expect_equal(res$WHZ_calc, ref$zwfl, tolerance = 0.01)
+})
+
+test_that("des valeurs brutes fixes reproduisent anthro pour les deux sexes", {
+  d <- data.frame(
+    sexe   = c("M", "M", "M", "F", "F", "F", "F", "F", "F"),
+    age    = c(12, 12, 12, 23, 23, 23, 36, 36, 36),
+    poids  = c(9.6, 7.0, 13.5, 9.0, 6.0, 14.0, 14.0, 9.0, 20.0),
+    taille = c(75.7, 75.7, 75.7, 82.0, 82.0, 82.0, 95.0, 95.0, 95.0),
+    mesure = c("l", "l", "l", "l", "l", "l", "h", "h", "h")
+  )
+
+  comparer_anthro(d)
+
+  ref <- anthro::anthro_zscores(
+    sex = ifelse(d$sexe == "M", "1", "2"),
+    age = d$age,
+    is_age_in_month = TRUE,
+    weight = d$poids,
+    lenhei = d$taille,
+    measure = d$mesure
+  )
+  expect_true(any(abs(c(ref$zlen, ref$zwei, ref$zwfl)) > 3, na.rm = TRUE))
 })
 
 test_that("l'ajustement couché/debout reproduit la convention OMS", {
