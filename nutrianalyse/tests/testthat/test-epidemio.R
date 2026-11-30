@@ -15,6 +15,19 @@ test_that("analyse_2x2 calcule RR, OR, PAF correctement", {
   expect_true(res$rr_lo < res$rr && res$rr < res$rr_hi)
 })
 
+test_that("analyse_2x2 reproduit un tableau à résultat analytique connu", {
+  # Exposés : 20 cas / 100 ; non exposés : 10 cas / 100.
+  # RR = (20/100) / (10/100) = 2 ; OR = (20 × 90) / (80 × 10) = 2,25.
+  exposed <- c(rep(1, 100), rep(0, 100))
+  outcome <- c(rep(1, 20), rep(0, 80), rep(1, 10), rep(0, 90))
+  res <- analyse_2x2(exposed, outcome)
+
+  expect_equal(res$rr, 2, tolerance = 1e-8)
+  expect_equal(res$or, 2.25, tolerance = 1e-8)
+  expect_equal(res$r_exp, 0.20, tolerance = 1e-8)
+  expect_equal(res$r_nexp, 0.10, tolerance = 1e-8)
+})
+
 test_that("analyse_2x2 retourne NULL si tableau < 2x2", {
   res <- analyse_2x2(c(1, 1, 1), c(1, 1, 1))
   expect_null(res)
