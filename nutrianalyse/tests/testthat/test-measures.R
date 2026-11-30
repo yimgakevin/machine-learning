@@ -1,4 +1,5 @@
 source("../../config_oms.R", chdir = TRUE)
+source("../../utils.R", chdir = TRUE)
 source("../../measures.R", chdir = TRUE)
 
 make_test_data <- function() {

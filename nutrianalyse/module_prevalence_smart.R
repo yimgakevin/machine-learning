@@ -46,6 +46,7 @@ create_survey_design <- function(d, col_cluster = NULL, col_strata = NULL,
       svydesign(ids = cluster_f, weights = ~ weights_v, data = d_clean)
     }
   }, error = function(e) {
+    nutri_log_error("module_prevalence_smart.R:create_survey_design", e)
     warning(paste("Erreur design:", e$message, "— fallback SRS"))
     svydesign(ids = ~ 1, weights = ~ weights_v, data = d_clean)
   })
@@ -87,6 +88,7 @@ calc_prevalence_survey <- function(design, col_indicator, label = "Indicateur") 
       confint(svyciprop(as.formula(paste0("~ I(", col_indicator, " == 1)")),
                         design_sub, method = "logit")),
       error = function(e) {
+        nutri_log_error("module_prevalence_smart.R:calc_prevalence_survey", e)
         # Fallback : Wald CI
         c(max(0, prev_est - 1.96 * prev_se),
           min(1, prev_est + 1.96 * prev_se))
@@ -100,14 +102,14 @@ calc_prevalence_survey <- function(design, col_indicator, label = "Indicateur") 
       deff_val <- deff(svymean(as.formula(paste0("~ ", col_indicator)),
                                 design_sub, na.rm = TRUE, deff = TRUE))
       as.numeric(deff_val)[1]
-    }, error = function(e) NA)
+    }, error = nutri_fallback("module_prevalence_smart.R:calc_prevalence_survey", NA))
 
     # N pondéré et non pondéré
     n_unweighted <- sum(idx_valid)
     n_cases      <- sum(y[idx_valid] == 1)
     n_weighted   <- tryCatch(
       as.numeric(svytotal(~ 1, design_sub)),
-      error = function(e) n_unweighted
+      error = nutri_fallback("module_prevalence_smart.R:calc_prevalence_survey", n_unweighted)
     )
 
     list(
@@ -123,6 +125,7 @@ calc_prevalence_survey <- function(design, col_indicator, label = "Indicateur") 
       n_weighted   = round(n_weighted, 0)
     )
   }, error = function(e) {
+    nutri_log_error("module_prevalence_smart.R:calc_prevalence_survey", e)
     list(label = label, indicator = col_indicator, error = e$message)
   })
 }
@@ -159,8 +162,11 @@ calc_prevalence_by_group <- function(design, col_indicator, col_group,
       ci <- tryCatch(
         confint(svyciprop(as.formula(paste0("~ I(", col_indicator, " == 1)")),
                           design_sub, method = "logit")),
-        error = function(e) c(max(0, prev_est - 1.96 * prev_se),
-                               min(1, prev_est + 1.96 * prev_se))
+        error = function(e) {
+          nutri_log_error("module_prevalence_smart.R:calc_prevalence_by_group", e)
+          c(max(0, prev_est - 1.96 * prev_se),
+            min(1, prev_est + 1.96 * prev_se))
+        }
       )
       ci_low  <- if (is.matrix(ci)) ci[1, 1] else ci[1]
       ci_high <- if (is.matrix(ci)) ci[1, 2] else ci[2]
@@ -168,7 +174,7 @@ calc_prevalence_by_group <- function(design, col_indicator, col_group,
       deff <- tryCatch({
         as.numeric(deff(svymean(as.formula(paste0("~ ", col_indicator)),
                                  design_sub, na.rm = TRUE, deff = TRUE)))[1]
-      }, error = function(e) NA)
+      }, error = nutri_fallback("module_prevalence_smart.R:calc_prevalence_by_group", NA))
 
       n_cases <- sum(design_sub$variables[[col_indicator]] == 1, na.rm = TRUE)
 
@@ -183,7 +189,7 @@ calc_prevalence_by_group <- function(design, col_indicator, col_group,
         `IC haut`   = round(ci_high * 100, 2),
         DEFF        = round(deff, 2)
       )
-    }, error = function(e) NULL)
+    }, error = nutri_fallback("module_prevalence_smart.R:calc_prevalence_by_group", NULL))
   })
 }
 
@@ -218,7 +224,7 @@ calc_deff_manual <- function(y, clusters) {
     # DEFF = 1 + (m_bar - 1) * ICC
     deff <- 1 + (m_bar - 1) * icc
     max(1, deff)
-  }, error = function(e) 1.0)
+  }, error = nutri_fallback("module_prevalence_smart.R:calc_deff_manual", 1.0))
 }
 
 # Prévalence non pondérée avec IC Wilson et DEFF approximatif
@@ -602,7 +608,7 @@ calc_means_survey <- function(design, cols, group_col = NULL) {
 
       m   <- svymean(as.formula(paste0("~", col_name)), sub, na.rm = TRUE, deff = TRUE)
       ci  <- confint(m, level = 0.95)
-      dv  <- tryCatch(as.numeric(deff(m))[1], error = function(e) NA_real_)
+      dv  <- tryCatch(as.numeric(deff(m))[1], error = nutri_fallback("module_prevalence_smart.R:calc_means_survey", NA_real_))
       n   <- nrow(sub$variables)
 
       tibble(
@@ -615,7 +621,7 @@ calc_means_survey <- function(design, cols, group_col = NULL) {
         DEFF       = round(dv, 2),
         n_eff      = round(n / max(dv, 1), 0)
       )
-    }, error = function(e) NULL)
+    }, error = nutri_fallback("module_prevalence_smart.R:calc_means_survey", NULL))
   }
 
   if (is.null(group_col) || !group_col %in% names(design$variables)) {
@@ -665,13 +671,13 @@ calc_design_comparison <- function(d, col_inds, col_cluster = NULL,
       designs_list[["Stratifié + Grappes"]] <- tryCatch(
         svydesign(ids = ids_f, strata = as.formula(paste0("~", col_strata)),
                   data = d, nest = TRUE),
-        error = function(e) NULL
+        error = nutri_fallback("module_prevalence_smart.R:calc_design_comparison", NULL)
       )
     }
     # Design 2 : Grappes seules (sans strate)
     designs_list[["Grappes seules"]] <- tryCatch(
       svydesign(ids = ids_f, data = d, nest = TRUE),
-      error = function(e) NULL
+      error = nutri_fallback("module_prevalence_smart.R:calc_design_comparison", NULL)
     )
   }
   # Design 3 : SRS naïf (aucun ajustement)
@@ -689,7 +695,7 @@ calc_design_comparison <- function(d, col_inds, col_cluster = NULL,
 
         m  <- svymean(as.formula(paste0("~", col)), sub, na.rm = TRUE, deff = TRUE)
         ci <- confint(m, level = 0.95)
-        dv <- tryCatch(as.numeric(deff(m))[1], error = function(e) NA_real_)
+        dv <- tryCatch(as.numeric(deff(m))[1], error = nutri_fallback("module_prevalence_smart.R:calc_design_comparison", NA_real_))
         p  <- as.numeric(coef(m))
         se <- as.numeric(SE(m))
         n  <- nrow(sub$variables)
@@ -706,7 +712,7 @@ calc_design_comparison <- function(d, col_inds, col_cluster = NULL,
           DEFF       = round(dv, 3),
           n_eff      = round(n / max(dv, 1), 0)
         )
-      }, error = function(e) NULL)
+      }, error = nutri_fallback("module_prevalence_smart.R:calc_design_comparison", NULL))
     }))
   }))
 }
@@ -828,7 +834,7 @@ calc_icc_table <- function(d, col_inds, col_cluster) {
       msw <- s["Residuals", "Mean Sq"]
       icc <- (msb - msw) / (msb + (m_bar - 1) * msw)
       max(-1 / (k - 1), icc)  # borner à -1/(k-1) minimum théorique
-    }, error = function(e) NA_real_)
+    }, error = nutri_fallback("module_prevalence_smart.R:calc_icc_table", NA_real_))
 
     deff_th <- if (!is.na(icc_val)) round(1 + (m_bar - 1) * icc_val, 3) else NA_real_
     icc_r   <- round(icc_val, 4)

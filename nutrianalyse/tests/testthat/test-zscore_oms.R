@@ -1,5 +1,6 @@
 library(dplyr)
 library(tibble)
+source("../../utils.R", chdir = TRUE)
 source("../../module_zscore_oms.R", chdir = TRUE)
 
 test_that("calc_zscore_lms applique la formule LMS de l'OMS", {

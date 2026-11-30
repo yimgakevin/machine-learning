@@ -1008,7 +1008,10 @@ calc_lcsi <- function(d, col_stress = NULL, col_crisis = NULL, col_emergency = N
     freq$Pct <- round(freq$N / sum(freq$N) * 100, 1)
 
     list(summary = freq, classification = classification, n_valid = sum(valid))
-  }, error = function(e) list(summary = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) {
+    nutri_log_error("module_secu_alimentaire.R:calc_lcsi", e)
+    list(summary = data.frame(), error = conditionMessage(e))
+  })
 }
 
 # ── FIES (Food Insecurity Experience Scale) ──────────────────────────────────
@@ -1054,7 +1057,10 @@ calc_fies <- function(d, col_fies) {
                    round(sd(score[valid]), 2), sum(valid))
       )
     )
-  }, error = function(e) list(summary = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) {
+    nutri_log_error("module_secu_alimentaire.R:calc_fies", e)
+    list(summary = data.frame(), error = conditionMessage(e))
+  })
 }
 
 # ── MDD-W (Minimum Dietary Diversity Women) ──────────────────────────────────
@@ -1092,7 +1098,10 @@ calc_mddw <- function(d, col_mddw) {
         stringsAsFactors = FALSE
       )
     )
-  }, error = function(e) list(pct = NA, error = conditionMessage(e)))
+  }, error = function(e) {
+    nutri_log_error("module_secu_alimentaire.R:calc_mddw", e)
+    list(pct = NA, error = conditionMessage(e))
+  })
 }
 
 # ── Plots LCSI ───────────────────────────────────────────────────────────────
@@ -1114,7 +1123,7 @@ plot_lcsi_stacked <- function(lcsi_res, group_var = NULL, d = NULL) {
       ggplot2::labs(title = "Classification LCSI — Stratégies de subsistance",
                     x = "", y = "%", fill = "Phase") +
       ggplot2::theme_minimal()
-  }, error = function(e) NULL)
+  }, error = nutri_fallback("module_secu_alimentaire.R:plot_lcsi_stacked", NULL))
 }
 
 # ── Plots FIES ───────────────────────────────────────────────────────────────
@@ -1132,7 +1141,7 @@ plot_fies_distribution <- function(fies_res) {
                     x = "Score FIES (0-8)", y = "Effectif") +
       ggplot2::theme_minimal() +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = nutri_fallback("module_secu_alimentaire.R:plot_fies_distribution", NULL))
 }
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1188,15 +1197,15 @@ calc_strat_test <- function(class_vec, group_vec) {
   if (any(exp < 5)) {
     p <- tryCatch(suppressWarnings(
       chisq.test(tab, simulate.p.value = TRUE, B = 2000)$p.value),
-      error = function(e) NA_real_)
+      error = nutri_fallback("module_secu_alimentaire.R:calc_strat_test", NA_real_))
     note <- "\u03c7\u00b2 par simulation de Monte-Carlo (effectifs attendus < 5)"
   } else {
     p <- tryCatch(suppressWarnings(chisq.test(tab)$p.value),
-                  error = function(e) NA_real_)
+                  error = nutri_fallback("module_secu_alimentaire.R:calc_strat_test", NA_real_))
     note <- "\u03c7\u00b2 d'ind\u00e9pendance"
   }
   chi2 <- tryCatch(suppressWarnings(as.numeric(chisq.test(tab, correct = FALSE)$statistic)),
-                   error = function(e) NA_real_)
+                   error = nutri_fallback("module_secu_alimentaire.R:calc_strat_test", NA_real_))
   V <- sqrt(chi2 / (sum(tab) * (min(dim(tab)) - 1)))
   list(p = p, V = V, n = sum(ok), note = note)
 }
@@ -1221,7 +1230,7 @@ calc_rounds_trend <- function(round_vec, class_vec, bad_level, label = "FCS pauv
     diff_pp <- round(b$pct - a$pct, 1)
     p_val <- tryCatch(
       prop.test(c(a$k, b$k), c(a$n, b$n), correct = FALSE)$p.value,
-      error = function(e) NA_real_)
+      error = nutri_fallback("module_secu_alimentaire.R:calc_rounds_trend", NA_real_))
   }
   list(table = summ, p = p_val, diff_pp = diff_pp,
        first = summ$round[1], last = summ$round[nrow(summ)],

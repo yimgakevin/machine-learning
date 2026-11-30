@@ -205,7 +205,11 @@ cochran_armitage_test <- function(d, var_ord, outcome) {
          interpretation = if(p_val < 0.05)
            paste0("Tendance linéaire significative (Z=",round(Z,3)," p=",round(p_val,4),")")
          else paste0("Pas de tendance linéaire significative (p=",round(p_val,4),")"))
-  }, error = function(e) list(Z=NA, p=NA, interpretation=paste("Erreur:", e$message)))
+  }, error = function(e) {
+    nutri_log_error("module_epidemio.R:cochran_armitage_test", e)
+    list(Z = NA, p = NA,
+         interpretation = paste("Erreur:", conditionMessage(e)))
+  })
 }
 
 # ── Analyse multi-expositions ─────────────────────────────────────────────────
@@ -232,7 +236,7 @@ multi_exposition <- function(d, expositions, outcome, conf_level = 0.95) {
                                    res$chi2_p < .10  ~ ".",
                                    TRUE ~ "NS")
       )
-    }, error = function(e) NULL)
+    }, error = nutri_fallback("module_epidemio.R:multi_exposition", NULL))
   })
 }
 

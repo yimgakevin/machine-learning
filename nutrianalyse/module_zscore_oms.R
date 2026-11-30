@@ -1266,9 +1266,9 @@ plot_muac_vs_whz <- function(muac_mm, whz, sex = NULL) {
     po <- (ct[1,1] + ct[2,2]) / sum(ct)
     pe <- ((ct[1,1]+ct[1,2])*(ct[1,1]+ct[2,1]) + (ct[2,1]+ct[2,2])*(ct[1,2]+ct[2,2])) / sum(ct)^2
     round((po - pe) / (1 - pe), 3)
-  }, error = function(e) NA_real_)
+  }, error = nutri_fallback("module_zscore_oms.R:plot_muac_vs_whz", NA_real_))
 
-  cor_val <- tryCatch(round(cor(df$muac, df$whz, use = "complete.obs"), 3), error = function(e) NA_real_)
+  cor_val <- tryCatch(round(cor(df$muac, df$whz, use = "complete.obs"), 3), error = nutri_fallback("module_zscore_oms.R:plot_muac_vs_whz", NA_real_))
 
   fig <- plot_ly(df, x = ~muac, y = ~whz, type = "scatter", mode = "markers",
                  marker = list(color = ~couleur, size = 5, opacity = 0.65),

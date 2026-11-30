@@ -57,7 +57,7 @@ measure_binary <- function(data, column, label = column, indicator = column) {
   ci_low <- NA_real_
   ci_high <- NA_real_
   if (n > 0 && requireNamespace("binom", quietly = TRUE)) {
-    ci <- tryCatch(binom::binom.wilson(cases, n), error = function(e) NULL)
+    ci <- tryCatch(binom::binom.wilson(cases, n), error = nutri_fallback("measures.R:measure_binary", NULL))
     if (!is.null(ci)) {
       ci_low <- round(ci$lower * 100, 1)
       ci_high <- round(ci$upper * 100, 1)

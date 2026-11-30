@@ -573,7 +573,7 @@ iycf_prepare_design <- function(d, info) {
       survey::svydesign(ids = ~.iycf_cluster, weights = ~.iycf_w,
                         data = dd, nest = TRUE)
     }
-  }, error = function(e) NULL)
+  }, error = nutri_fallback("module_iycf.R:iycf_prepare_design", NULL))
   if (is.null(des)) {
     empty$note <- "Échec de création du design de sondage ; IC de Wilson utilisés."
     return(empty)
@@ -601,22 +601,22 @@ iycf_estimate <- function(pos, valid, design_info) {
     des <- design_info$design
     des$variables$.iycf_pos <- as.integer(pos[rid])
     des$variables$.iycf_valid <- as.integer(valid[rid])
-    sub <- tryCatch(subset(des, .iycf_valid == 1), error = function(e) NULL)
+    sub <- tryCatch(subset(des, .iycf_valid == 1), error = nutri_fallback("module_iycf.R:iycf_estimate", NULL))
     if (!is.null(sub) && nrow(sub$variables) >= 2) {
       m <- tryCatch(survey::svymean(~.iycf_pos, sub, na.rm = TRUE),
-                    error = function(e) NULL)
+                    error = nutri_fallback("module_iycf.R:iycf_estimate", NULL))
       if (!is.null(m)) {
         p <- as.numeric(stats::coef(m))[1]
         se <- as.numeric(survey::SE(m))[1]
         ci <- tryCatch({
           z <- survey::svyciprop(~.iycf_pos, sub, method = "logit")
           as.numeric(stats::confint(z))
-        }, error = function(e) NULL)
+        }, error = nutri_fallback("module_iycf.R:iycf_estimate", NULL))
         if (is.null(ci) || length(ci) < 2 || any(!is.finite(ci))) {
           ci <- tryCatch({
             z <- survey::svyciprop(~.iycf_pos, sub, method = "beta")
             as.numeric(stats::confint(z))
-          }, error = function(e) NULL)
+          }, error = nutri_fallback("module_iycf.R:iycf_estimate", NULL))
         }
         if (is.null(ci) || length(ci) < 2 || any(!is.finite(ci))) {
           ci <- c(max(0, p - 1.96 * se), min(1, p + 1.96 * se))
@@ -730,6 +730,7 @@ calc_iycf_indicators <- function(d, col_age, col_ebf = NULL, col_cbf = NULL,
     res$age_profile <- calc_iycf_age_profile(res, d)
     res
   }, error = function(e) {
+    nutri_log_error("module_iycf.R:calc_iycf_indicators", e)
     list(results = list(), summary = data.frame(), n_indicators = 0,
          n_children = 0, mapping = data.frame(), error = conditionMessage(e))
   })
@@ -1072,18 +1073,18 @@ iycf_association_test <- function(res, key, group) {
     des$variables$.iycf_pos <- as.integer(r$pos[rid])
     des$variables$.iycf_grp <- factor(group[rid])
     des$variables$.iycf_valid <- as.integer(r$mask[rid] & !is.na(group[rid]))
-    sub <- tryCatch(subset(des, .iycf_valid == 1), error = function(e) NULL)
+    sub <- tryCatch(subset(des, .iycf_valid == 1), error = nutri_fallback("module_iycf.R:iycf_association_test", NULL))
     if (!is.null(sub) && length(unique(sub$variables$.iycf_grp)) >= 2) {
       test <- tryCatch(survey::svychisq(~.iycf_pos + .iycf_grp, sub,
                                         statistic = "adjWald"),
-                       error = function(e) NULL)
+                       error = nutri_fallback("module_iycf.R:iycf_association_test", NULL))
       if (!is.null(test)) {
         p <- as.numeric(test$p.value)[1]
         V <- tryCatch({
           tab <- table(sub$variables$.iycf_grp, sub$variables$.iycf_pos)
           chi <- suppressWarnings(as.numeric(stats::chisq.test(tab, correct = FALSE)$statistic))
           sqrt(chi / (sum(tab) * (min(dim(tab)) - 1)))
-        }, error = function(e) NA_real_)
+        }, error = nutri_fallback("module_iycf.R:iycf_association_test", NA_real_))
         return(list(p = p, V = V, n = sum(sub$variables$.iycf_valid),
                     note = "χ² ajusté au design (adjWald)", method = "Design-based"))
       }
@@ -1094,9 +1095,9 @@ iycf_association_test <- function(res, key, group) {
     return(list(p = t$p, V = t$V, n = t$n, note = t$note, method = "Non pondéré"))
   }
   tab <- table(group[ok], cls[ok])
-  p <- tryCatch(suppressWarnings(stats::chisq.test(tab)$p.value), error = function(e) NA_real_)
+  p <- tryCatch(suppressWarnings(stats::chisq.test(tab)$p.value), error = nutri_fallback("module_iycf.R:iycf_association_test", NA_real_))
   chi <- tryCatch(suppressWarnings(as.numeric(stats::chisq.test(tab, correct = FALSE)$statistic)),
-                  error = function(e) NA_real_)
+                  error = nutri_fallback("module_iycf.R:iycf_association_test", NA_real_))
   V <- if (is.finite(chi) && sum(tab) > 0 && min(dim(tab)) > 1)
     sqrt(chi / (sum(tab) * (min(dim(tab)) - 1))) else NA_real_
   list(p = p, V = V, n = sum(ok), note = "χ² d'indépendance", method = "Non pondéré")
@@ -1165,14 +1166,14 @@ calc_iycf_rounds <- function(iycf_res, key, round_var, d) {
     diff_pp <- round(b$pct - a$pct, 1)
     p_first <- tryCatch(stats::prop.test(c(a$k, b$k), c(a$n, b$n),
                                          correct = FALSE)$p.value,
-                        error = function(e) NA_real_)
+                        error = nutri_fallback("module_iycf.R:calc_iycf_rounds", NA_real_))
   }
   p_trend <- NA_real_
   trend_method <- "Non calculable"
   if (nrow(summ) >= 3) {
     p_trend <- tryCatch(stats::prop.trend.test(summ$k, summ$n,
                                                score = seq_len(nrow(summ)))$p.value,
-                        error = function(e) NA_real_)
+                        error = nutri_fallback("module_iycf.R:calc_iycf_rounds", NA_real_))
     trend_method <- "Cochran–Armitage (non pondéré)"
     if (isTRUE(iycf_res$design_info$enabled) && !is.null(iycf_res$design_info$design)) {
       rid <- iycf_res$design_info$row_id
@@ -1180,12 +1181,12 @@ calc_iycf_rounds <- function(iycf_res, key, round_var, d) {
       des$variables$.iycf_pos <- as.integer(r$pos[rid])
       des$variables$.iycf_round_num <- suppressWarnings(as.numeric(rd[rid]))
       des$variables$.iycf_valid <- as.integer(r$mask[rid] & is.finite(des$variables$.iycf_round_num))
-      sub <- tryCatch(subset(des, .iycf_valid == 1), error = function(e) NULL)
+      sub <- tryCatch(subset(des, .iycf_valid == 1), error = nutri_fallback("module_iycf.R:calc_iycf_rounds", NULL))
       if (!is.null(sub) && length(unique(sub$variables$.iycf_round_num)) >= 3) {
         fit <- tryCatch(survey::svyglm(.iycf_pos ~ .iycf_round_num,
                                        design = sub,
                                        family = stats::quasibinomial()),
-                        error = function(e) NULL)
+                        error = nutri_fallback("module_iycf.R:calc_iycf_rounds", NULL))
         if (!is.null(fit)) {
           co <- summary(fit)$coefficients
           if (nrow(co) >= 2 && is.finite(co[2, 4])) {
@@ -1626,7 +1627,7 @@ plot_iycf_dashboard <- function(iycf_res) {
                                    inherit.aes = FALSE)
     }
     p
-  }, error = function(e) NULL)
+  }, error = nutri_fallback("module_iycf.R:plot_iycf_dashboard", NULL))
 }
 
 plot_breastfeeding_cascade <- function(iycf_res) {
@@ -1660,7 +1661,7 @@ plot_breastfeeding_cascade <- function(iycf_res) {
                                    inherit.aes = FALSE)
     }
     p
-  }, error = function(e) NULL)
+  }, error = nutri_fallback("module_iycf.R:plot_breastfeeding_cascade", NULL))
 }
 
 plot_iycf_gauge <- function(verdict) {
@@ -1835,7 +1836,7 @@ plot_iycf_age <- function(iycf_res, key = NULL) {
       ggplot2::theme_minimal(base_size = 11) +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"),
                      panel.grid.minor = ggplot2::element_blank())
-  }, error = function(e) NULL)
+  }, error = nutri_fallback("module_iycf.R:plot_iycf_age", NULL))
 }
 
 plot_iycf_equity <- function(equity, key = NULL) {

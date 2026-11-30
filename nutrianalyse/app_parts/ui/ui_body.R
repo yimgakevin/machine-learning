@@ -171,6 +171,8 @@ ui_body <- function() {
       });
     ")),
 
+    uiOutput("nutri_error_banner"),
+
     tabItems(
 
       # ════════════════════════════════════════════

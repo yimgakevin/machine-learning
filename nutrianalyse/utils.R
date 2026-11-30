@@ -1977,6 +1977,72 @@ stats_complete <- function(x) {
   )
 }
 
+# ── JOURNAL DES ERREURS D'ANALYSE ───────────────────────────────────────────
+# Les tryCatch des moteurs ne doivent plus avaler silencieusement une erreur :
+# chaque échec est horodaté, conservé en mémoire et affiché dans l'interface.
+NUTRI_ERROR_LOG <- new.env(parent = emptyenv())
+NUTRI_ERROR_LOG$entries <- list()
+
+nutri_log_error <- function(context, error, level = "error") {
+  texte <- if (inherits(error, "condition")) {
+    conditionMessage(error)
+  } else {
+    as.character(error)[1]
+  }
+  if (is.na(texte) || !nzchar(texte)) texte <- "erreur inconnue"
+
+  entree <- list(
+    time    = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+    level   = as.character(level)[1],
+    context = as.character(context)[1],
+    message = texte
+  )
+
+  NUTRI_ERROR_LOG$entries <- c(list(entree), NUTRI_ERROR_LOG$entries)
+  if (length(NUTRI_ERROR_LOG$entries) > 100L) {
+    NUTRI_ERROR_LOG$entries <- NUTRI_ERROR_LOG$entries[seq_len(100L)]
+  }
+
+  fichier <- Sys.getenv("NUTRIANALYSE_LOG_FILE", "")
+  if (nzchar(fichier)) {
+    try(
+      cat(
+        sprintf("[%s] %s | %s | %s\n", entree$time, entree$level,
+                entree$context, entree$message),
+        file = fichier, append = TRUE
+      ),
+      silent = TRUE
+    )
+  }
+
+  message(sprintf("[NutriAnalyse][%s] %s : %s",
+                  entree$level, entree$context, entree$message))
+  invisible(entree)
+}
+
+# Générateur de handler pour tryCatch : renvoie `value` après journalisation.
+nutri_fallback <- function(context, value = NULL) {
+  force(context)
+  force(value)
+  function(e) {
+    nutri_log_error(context, e)
+    value
+  }
+}
+
+nutri_errors <- function(n = 20L) {
+  utils::head(NUTRI_ERROR_LOG$entries, n)
+}
+
+nutri_has_errors <- function() {
+  length(NUTRI_ERROR_LOG$entries) > 0L
+}
+
+nutri_clear_errors <- function() {
+  NUTRI_ERROR_LOG$entries <- list()
+  invisible(TRUE)
+}
+
 # ── IC DE WILSON (SOCLE UNIQUE) ─────────────────────────────────────────────
 # Tous les modules calculent leurs intervalles de confiance de proportion ici.
 # `n_eff` permet d'ajuster l'intervalle sur un effectif design (n / DEFF).

@@ -1,5 +1,6 @@
 library(dplyr)
 library(tibble)
+source("../../utils.R", chdir = TRUE)
 source("../../module_zscore_oms.R", chdir = TRUE)
 
 # Test de non-régression contre le package officiel de l'OMS.

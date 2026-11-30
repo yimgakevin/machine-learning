@@ -1,4 +1,5 @@
 library(dplyr)
+source("../../utils.R", chdir = TRUE)
 source("../../module_epidemio.R", chdir = TRUE)
 
 test_that("analyse_2x2 calcule RR, OR, PAF correctement", {

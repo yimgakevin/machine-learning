@@ -1,5 +1,33 @@
 # Extrait de app_v2_final.R — i18n, palette, authentification, réactifs de base, géo, chatbot, audit trail
 
+  # ── Bandeau global des erreurs d'analyse ───────────────────────────────────
+  # Les moteurs journalisent leurs erreurs interceptées via nutri_log_error() ;
+  # ce bandeau les rend visibles au lieu de laisser un résultat vide inexpliqué.
+  output$nutri_error_banner <- renderUI({
+    shiny::invalidateLater(3000)
+    errs <- nutri_errors(3)
+    if (length(errs) == 0) return(NULL)
+
+    tags$div(
+      class = "alert alert-warning nutri-error-banner",
+      style = "margin:10px 15px 0;",
+      tags$strong(icon("triangle-exclamation"),
+                  " Certaines analyses ont rencontré une erreur"),
+      tags$ul(
+        style = "margin:6px 0 0 18px;padding-left:0;",
+        lapply(errs, function(e) {
+          tags$li(sprintf("%s — %s : %s", e$time, e$context, e$message))
+        })
+      ),
+      actionButton("nutri_clear_error_log", "Masquer",
+                   class = "btn-sm btn-default", style = "margin-top:6px;")
+    )
+  })
+
+  observeEvent(input$nutri_clear_error_log, {
+    nutri_clear_errors()
+  }, ignoreInit = TRUE)
+
   # ── i18n — Langue active ─────────────────────────────────────────────────────
   # TRANSLATIONS et tr() sont déjà chargés globalement via source("i18n.R") en tête de fichier
   lang <- reactiveVal("fr")
