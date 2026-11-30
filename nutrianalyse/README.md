@@ -396,7 +396,7 @@ nutrianalyse/
 ├── mod_*.R                    # modules Shiny namespacés (UI + serveur)
 ├── module_*.R                 # moteurs métier et helpers experts
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 84 tests unitaires et d'intégration
+├── tests/testthat/            # 88 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── renv.lock                  # environnement R verrouillé (R 4.5.2)
 ├── DESCRIPTION                # métadonnées du projet
@@ -585,8 +585,9 @@ Sous Windows, si `Rscript` n'est pas dans le `PATH`, utiliser le chemin complet
 2. Vérifier que le répertoire de travail est bien `nutrianalyse/`.
 3. Cliquer sur **Run App** (ou `shiny::runApp(".")`).
 
-Le point d'entrée `app.R` source `app_v2_final.R` et renvoie l'objet
-`shiny.appobj` attendu par `runApp()`.
+Le point d'entrée `app.R` source `app_v2_final.R`, qui ne fait que définir
+`ui` et `server`, puis construit lui-même l'objet `shiny.appobj` attendu par
+`runApp()`. Aucun autre fichier ne doit appeler `shinyApp()`.
 
 ### 6.4 Configuration locale
 
@@ -683,11 +684,15 @@ code et de la version de l'environnement (`renv.lock`).
 Les erreurs interceptées par les moteurs ne sont plus silencieuses :
 `nutri_log_error()` les horodate et conserve les 100 dernières entrées de la
 session (contexte `fichier:fonction`, message), tandis que `nutri_fallback()`
-fournit la valeur de repli. L'interface affiche un **bandeau d'avertissement**
+fournit la valeur de repli. Le journal est stocké dans `session$userData` :
+chaque utilisateur Shiny possède le sien, et les scripts ou tests utilisent un
+journal global de repli. L'interface affiche un **bandeau d'avertissement**
 dès qu'une analyse a échoué, avec les trois dernières erreurs ; le bouton
-« Masquer » remet le journal à zéro. Définir
+« Masquer » remet le journal de la session à zéro. Définir
 `NUTRIANALYSE_LOG_FILE=/chemin/analyse.log` duplique ces entrées dans un fichier
-pour l'exploitation.
+pour l'exploitation. Les domaines les plus exposés (prédictif, réduction de
+dimension, cartographie, survie, prévalence, inférence experte) sont
+instrumentés au niveau de chaque `tryCatch`.
 
 ### 7.6 Checklist avant commit
 
@@ -742,7 +747,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (84 tests)
+Rscript tools/run_tests.R             # suite testthat (88 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
@@ -753,7 +758,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **84 tests, 0 échec** ;
+- `testthat` : **88 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
@@ -763,18 +768,18 @@ clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
 
 ### 9.2 Suite `testthat`
 
-Les 84 tests couvrent notamment :
+Les 88 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
 | `test-agreger_geo.R` | Agrégation géographique |
 | `test-app-structure.R` | Structure de l'application et contrats de modules |
-| `test-architecture.R` | Garde-fous : Wilson unique, tables LMS uniques, délégation UI → moteurs |
+| `test-architecture.R` | Garde-fous : Wilson unique, tables LMS uniques, point d'entrée unique, délégation UI → moteurs |
 | `test-auth_config.R` | Authentification et comptes |
 | `test-carto_functions.R` | Fonctions cartographiques |
 | `test-config_oms.R` | Seuils et classifications OMS |
 | `test-epidemio.R` | Mesures épidémiologiques |
-| `test-error_log.R` | Journalisation des erreurs et valeurs de repli |
+| `test-error_log.R` | Journalisation par session, valeurs de repli, isolation multi-utilisateurs |
 | `test-expert_helpers.R` | IC, design, qualité, effets, exports |
 | `test-explor.R` | Statistiques exploratoires |
 | `test-measures.R` | Indicateurs et mesures |
@@ -788,7 +793,7 @@ Les 84 tests couvrent notamment :
 | `test-survie.R` | Kaplan-Meier, Cox, log-rank |
 | `test-utils.R` | Utilitaires et détection de colonnes |
 | `test-zscore_oms.R` | Formule LMS, ajustement SD23, interpolation et flags OMS |
-| `test-zscore_anthro.R` | Non-régression des z-scores contre le package OMS `anthro` |
+| `test-zscore_anthro.R` | Non-régression des z-scores contre `anthro` : plages critiques, SD23, valeurs brutes |
 
 ### 9.3 Intégration continue
 

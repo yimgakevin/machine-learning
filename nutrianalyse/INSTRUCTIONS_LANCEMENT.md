@@ -93,6 +93,10 @@ Rscript tools/run_app.R
 2. Vérifier que le répertoire de travail est `nutrianalyse/` (`getwd()`).
 3. Cliquer sur **Run App**.
 
+`app.R` est l'unique point d'entrée : il source `app_v2_final.R` (qui définit
+`ui` et `server`) puis construit l'objet `shiny.appobj`. Ne pas lancer
+`app_v2_final.R` directement.
+
 ### Méthode console R
 
 ```r
@@ -119,7 +123,7 @@ Rscript tools/check_expert_modules.R
 Rscript tools/launch_test.R
 ```
 
-Résultats attendus : `CHECK_OK`, `CHECK_SERVER_OK`, 84 tests sans échec,
+Résultats attendus : `CHECK_OK`, `CHECK_SERVER_OK`, 88 tests sans échec,
 `CHECK_EXPERT_MODULES_OK` (10 modules), `HTTP_OK`.
 
 ---

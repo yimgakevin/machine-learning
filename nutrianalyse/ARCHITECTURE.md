@@ -88,14 +88,24 @@ est journalisée par `nutri_log_error()` (socle `utils.R`) :
 
 - entrée horodatée `time`, `level`, `context` (`fichier:fonction`), `message` ;
 - journal en mémoire borné à 100 entrées, accessible par `nutri_errors(n)` ;
+- stockage dans `session$userData$nutri_error_log` lorsqu'une session Shiny
+  existe, sinon dans `NUTRI_ERROR_LOG` (scripts, tests, batch) : deux
+  utilisateurs ne partagent jamais leur journal ;
 - handler prêt à l'emploi `nutri_fallback(context, value)` pour les replis
   constants ;
 - sortie fichier optionnelle via `NUTRIANALYSE_LOG_FILE`.
 
+Les domaines les plus exposés sont instrumentés à chaque `tryCatch` :
+prédictif (`mod_predictif.R`, `module_predictif.R`), réduction de dimension
+(`mod_rdim.R`), cartographie (`carto_server_pro.R`, `carto_server_outputs.R`),
+survie (`mod_survie.R`), prévalence (`mod_prevalence.R`) et inférence experte
+(`module_infer_expert.R`), soit 196 handlers.
+
 `server_core.R` expose `output$nutri_error_banner`, qui interroge le journal
 toutes les 3 secondes et affiche les trois dernières erreurs dans l'interface.
 Le bandeau est masquable (`nutri_clear_errors()`). Les tests `test-error_log.R`
-vérifient l'enregistrement, l'ordre, la borne et le repli.
+vérifient l'enregistrement, l'ordre, la borne, le repli et l'isolation entre
+deux sessions Shiny.
 
 ## Performances
 
@@ -148,6 +158,11 @@ server <- function(input, output, session) {
 }
 ```
 
+`app.R` est le seul point d'entrée exécutable : il source ce fichier puis
+construit `shiny::shinyApp(ui = ui, server = server)`. `app_v2_final.R` ne doit
+jamais appeler `shinyApp()` lui-même ; `test-architecture.R` verrouille cette
+règle.
+
 `local = TRUE` est essentiel : chaque fichier est évalué **dans** l'environnement
 de `server()`. Les réactifs racine (`df_f`, `map_cols`, `lang`, `mapped_data`,
 `audit_log_rv`, `filter_context`, `zs_data`…) sont ensuite passés explicitement
@@ -164,7 +179,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (84 tests)
+Rscript tools/run_tests.R      # suite testthat (88 tests)
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
 
@@ -174,7 +189,7 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 84 tests, 0 échec ;
+- testthat : 88 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue ces vérifications sur
