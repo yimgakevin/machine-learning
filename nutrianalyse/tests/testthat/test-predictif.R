@@ -1,5 +1,7 @@
 library(dplyr)
+library(tidyr)
 library(caret)
+source("../../utils.R", chdir = TRUE)
 source("../../module_predictif.R", chdir = TRUE)
 
 test_that("run_predictive_pipeline fonctionne avec glm", {
