@@ -16,8 +16,8 @@ parse, chargement complet, session serveur mock et démarrage HTTP réel.
 ## Arborescence
 
 ```
-app.R                      # point d'entrée (inchangé)
-app_v2_final.R             # orchestrateur : setup + ui + server + shinyApp
+app.R                      # point d'entrée unique
+app_v2_final.R             # orchestrateur interne : setup + ui + server
 app_parts/
 ├── 00_setup.R             # options, packages, source() des modules métier
 ├── 01_css.R               # CSS global

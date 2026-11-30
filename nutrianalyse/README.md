@@ -378,8 +378,8 @@ prévalences SMART, les exports IYCF, le rapport Word et le résumé des z-score
 
 ```text
 nutrianalyse/
-├── app.R                      # point d'entrée Shiny (runApp / bouton RStudio)
-├── app_v2_final.R             # orchestrateur : setup + UI + server + shinyApp
+├── app.R                      # point d'entrée unique (runApp / bouton RStudio)
+├── app_v2_final.R             # orchestrateur interne : setup + UI + server
 ├── app_parts/
 │   ├── 00_setup.R             # options, packages, source() des modules et moteurs
 │   ├── 01_css.R               # feuille de style globale
@@ -397,14 +397,18 @@ nutrianalyse/
 ├── renv.lock                  # environnement R verrouillé (R 4.5.2)
 ├── DESCRIPTION                # métadonnées du projet
 ├── .Renviron.example          # modèle de configuration locale (sans secret)
+├── docs/history/              # archive des audits, statuts et notes d'intégration
 ├── SECURITY_GUIDE.md
 ├── ARCHITECTURE.md
 └── README.md
 ```
 
-Les dossiers `_archive/`, `R_backup/` et les fichiers `*_backup*`,
-`app_v2_final_*.R` sont **historiques** : ils sont conservés pour traçabilité et
-ne sont pas chargés par l'application active.
+Le dossier `_archive/` et les fichiers `*_backup*` sont **historiques** et
+ignorés par Git : ils ne sont pas chargés par l'application active. Les anciens
+points d'entrée concurrents (`app_v2_no_plotly_advanced.R`,
+`test_app_simple.R`) ont été retirés de l'arborescence ; seul `app.R` est
+supporté. Les rapports de statut et notes d'intégration sont archivés dans
+[docs/history/](docs/history/README.md).
 
 ### 5.2 Orchestrateur et découpage
 
@@ -896,13 +900,12 @@ Le dictionnaire de variables (`NutriAnalyse_Dictionnaire_Variables.qmd` /
 | [INSTRUCTIONS_LANCEMENT.md](INSTRUCTIONS_LANCEMENT.md) | Lancement détaillé et dépannage |
 | [tools/README.md](tools/README.md) | Rôle de chaque script de vérification |
 | [app_parts/server/README.md](app_parts/server/README.md) | Description des 20 fichiers serveur |
-| [README_v2.md](README_v2.md) | Documentation historique de la v2 initiale (archive) |
+| [README_v2.md](docs/history/README_v2.md) | Documentation historique de la v2 initiale (archive) |
 | [ADVANCED_MODULES_README.md](ADVANCED_MODULES_README.md) | Modules avancés et manifeste |
 | [ZSCORE_EXPERT_GUIDE.md](ZSCORE_EXPERT_GUIDE.md) | Guide expert des z-scores |
 | [ZSCORE_USER_MANUAL.md](ZSCORE_USER_MANUAL.md) | Manuel utilisateur des z-scores |
-| [DOCUMENTATION_COMPLETE_NUTRIANALYSE_PRO_V2.md](DOCUMENTATION_COMPLETE_NUTRIANALYSE_PRO_V2.md) | Documentation fonctionnelle complète |
 | [API_SETUP_INSTRUCTIONS.md](API_SETUP_INSTRUCTIONS.md) | Configuration de l'API Gemini |
-| [INTEGRATION_GADM_WORLDWIDE.md](INTEGRATION_GADM_WORLDWIDE.md) | Cartographie GADM mondiale |
+| [docs/history/](docs/history/README.md) | Archive des audits, statuts et guides d'intégration (non maintenus) |
 | [NutriAnalyse_Dictionnaire_Variables.qmd](NutriAnalyse_Dictionnaire_Variables.qmd) | Dictionnaire des variables |
 | [../.github/workflows/ci.yml](../.github/workflows/ci.yml) | Workflow CI du monorepo |
 
