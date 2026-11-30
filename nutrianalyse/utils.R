@@ -1980,8 +1980,37 @@ stats_complete <- function(x) {
 # ── JOURNAL DES ERREURS D'ANALYSE ───────────────────────────────────────────
 # Les tryCatch des moteurs ne doivent plus avaler silencieusement une erreur :
 # chaque échec est horodaté, conservé en mémoire et affiché dans l'interface.
+# Le journal est stocké dans `session$userData` quand une session Shiny existe
+# (isolation multi-utilisateurs), sinon dans l'environnement global (scripts,
+# tests, tâches batch).
 NUTRI_ERROR_LOG <- new.env(parent = emptyenv())
 NUTRI_ERROR_LOG$entries <- list()
+
+nutri_session_domain <- function() {
+  if (!requireNamespace("shiny", quietly = TRUE)) return(NULL)
+  shiny::getDefaultReactiveDomain()
+}
+
+nutri_log_store <- function() {
+  session <- nutri_session_domain()
+  if (!is.null(session) && is.environment(session$userData)) {
+    if (is.null(session$userData$nutri_error_log)) {
+      session$userData$nutri_error_log <- list()
+    }
+    return(session$userData$nutri_error_log)
+  }
+  NUTRI_ERROR_LOG$entries
+}
+
+nutri_log_assign <- function(entries) {
+  session <- nutri_session_domain()
+  if (!is.null(session) && is.environment(session$userData)) {
+    session$userData$nutri_error_log <- entries
+  } else {
+    NUTRI_ERROR_LOG$entries <- entries
+  }
+  invisible(TRUE)
+}
 
 nutri_log_error <- function(context, error, level = "error") {
   texte <- if (inherits(error, "condition")) {
@@ -1998,10 +2027,7 @@ nutri_log_error <- function(context, error, level = "error") {
     message = texte
   )
 
-  NUTRI_ERROR_LOG$entries <- c(list(entree), NUTRI_ERROR_LOG$entries)
-  if (length(NUTRI_ERROR_LOG$entries) > 100L) {
-    NUTRI_ERROR_LOG$entries <- NUTRI_ERROR_LOG$entries[seq_len(100L)]
-  }
+  nutri_log_assign(utils::head(c(list(entree), nutri_log_store()), 100L))
 
   fichier <- Sys.getenv("NUTRIANALYSE_LOG_FILE", "")
   if (nzchar(fichier)) {
@@ -2031,16 +2057,15 @@ nutri_fallback <- function(context, value = NULL) {
 }
 
 nutri_errors <- function(n = 20L) {
-  utils::head(NUTRI_ERROR_LOG$entries, n)
+  utils::head(nutri_log_store(), n)
 }
 
 nutri_has_errors <- function() {
-  length(NUTRI_ERROR_LOG$entries) > 0L
+  length(nutri_log_store()) > 0L
 }
 
 nutri_clear_errors <- function() {
-  NUTRI_ERROR_LOG$entries <- list()
-  invisible(TRUE)
+  nutri_log_assign(list())
 }
 
 # ── IC DE WILSON (SOCLE UNIQUE) ─────────────────────────────────────────────

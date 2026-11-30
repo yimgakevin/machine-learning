@@ -91,8 +91,8 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
 
   get_sf <- function(niv, filtre_r=NULL, filtre_d=NULL) {
     gadm_level <- switch(niv, "Region"=1, "Departement"=2, "Arrondissement"=3, 1)
-    d_now <- tryCatch(df_f(), error=function(e) NULL)
-    mc_now <- tryCatch(m(), error=function(e) NULL)
+    d_now <- tryCatch(df_f(), error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
+    mc_now <- tryCatch(m(), error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     # arrfix : aligner le niveau GADM sur la colonne reellement agregee
     if (niv == "Departement") {
       col_dept <- if (!is.null(mc_now)) mc_now$dept else NULL
@@ -223,7 +223,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
         sf_ctr <- sf::st_centroid(sf_tmp)
         coords <- sf::st_coordinates(sf_ctr)
         data.frame(Zone=sf_ctr$Zone, val=sf_ctr[[ind]], lon2=coords[,1], lat2=coords[,2])
-      }, error=function(e) NULL)
+      }, error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
       if (!is.null(ctr) && nrow(ctr)>0) {
         ctr$lbl <- paste0(ctr$Zone, "
 ", round(ctr$val,1), "%")
@@ -250,8 +250,8 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     if (habillage) {
       lvl_lbl <- switch(niv, Region="R\u00e9gion", Departement="D\u00e9partement",
                         Arrondissement="Arrondissement", niv)
-      cc <- tryCatch(get_carto_country(), error=function(e) NULL)
-      pays_txt <- tryCatch(if (!is.null(cc)) get_country_name(cc) else NULL, error=function(e) NULL)
+      cc <- tryCatch(get_carto_country(), error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
+      pays_txt <- tryCatch(if (!is.null(cc)) get_country_name(cc) else NULL, error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
       titre_ind <- LABELS_FR_PRO[ind]; if (is.na(titre_ind) || is.null(titre_ind)) titre_ind <- ind
       map_leaf <- map_leaf |>
         addControl(html = make_cartouche(
@@ -265,7 +265,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
 
     # Outil de mesure (distance / surface)
     map_leaf <- tryCatch(map_leaf |> leaflet.extras::addMeasurePathToolbar(),
-                         error = function(e) map_leaf)
+                         error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); map_leaf })
 
     # Coordonn\u00e9es au survol
     if (show_coords) {
@@ -287,7 +287,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     }
 
     if (!is.null(gadm_sf) && nrow(gadm_sf)>0) {
-      bbox <- tryCatch(sf::st_bbox(gadm_sf), error=function(e) NULL)
+      bbox <- tryCatch(sf::st_bbox(gadm_sf), error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
       if (!is.null(bbox) && all(is.finite(as.numeric(bbox)))) {
         p <- (as.numeric(bbox[3])-as.numeric(bbox[1]))*0.05
         map_leaf <- map_leaf |> fitBounds(as.numeric(bbox[1])-p,as.numeric(bbox[2])-p,as.numeric(bbox[3])+p,as.numeric(bbox[4])+p)
@@ -298,7 +298,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
 
   # == RECHERCHE DE ZONE (flyTo sur la carte principale) ==
   output$carto_search_ui <- renderUI({
-    ctx <- tryCatch(get_agg(), error = function(e) NULL)
+    ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     req(!is.null(ctx), !is.null(ctx$agg))
     zones <- sort(unique(ctx$agg$Zone))
     req(length(zones) > 0)
@@ -318,14 +318,14 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     if (is.null(z) || !nzchar(z)) return()
     niv <- input$carto_niveau; if (is.null(niv)) niv <- "Region"
     sf_info <- tryCatch(get_sf(niv, input$carto_filtre_region, input$carto_filtre_dept),
-                        error = function(e) NULL)
+                        error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     req(!is.null(sf_info), !is.null(sf_info$sf))
     sfz <- sf_info$sf[sf_info$sf[[sf_info$col]] == z, ]
     if (nrow(sfz) == 0) {
       showNotification(paste0("Zone introuvable : ", z), type = "warning", duration = 3)
       return()
     }
-    bb <- tryCatch(sf::st_bbox(sfz), error = function(e) NULL)
+    bb <- tryCatch(sf::st_bbox(sfz), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     req(!is.null(bb) && all(is.finite(as.numeric(bb))))
     leafletProxy("carto_leaflet_main") |>
       flyToBounds(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]])
@@ -360,7 +360,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
       bv <- bv |> addControl(html=legend_bivariate_html(ind_x, ind_y), position="bottomright")
       sf_na <- sf_join[!valid, ]
       if (nrow(sf_na)>0) bv <- bv |> addPolygons(data=sf_na, fillColor="#e0e0e0", fillOpacity=0.5, color="white", weight=1)
-      bbox <- tryCatch(sf::st_bbox(gadm_sf), error=function(e) NULL)
+      bbox <- tryCatch(sf::st_bbox(gadm_sf), error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
       if (!is.null(bbox)) { p2 <- (as.numeric(bbox[3])-as.numeric(bbox[1]))*0.05
         bv <- bv |> fitBounds(as.numeric(bbox[1])-p2,as.numeric(bbox[2])-p2,as.numeric(bbox[3])+p2,as.numeric(bbox[4])+p2) }
       bv
@@ -448,8 +448,8 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     lvl_lbl <- switch(ctx$niv, Region="R\u00e9gion", Departement="D\u00e9partement",
                       Arrondissement="Arrondissement", ctx$niv)
     titre_ind <- LABELS_FR_PRO[ind]; if (is.na(titre_ind) || is.null(titre_ind)) titre_ind <- ind
-    cc <- tryCatch(get_carto_country(), error = function(e) NULL)
-    pays_txt <- tryCatch(if (!is.null(cc)) get_country_name(cc) else NULL, error = function(e) NULL)
+    cc <- tryCatch(get_carto_country(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
+    pays_txt <- tryCatch(if (!is.null(cc)) get_country_name(cc) else NULL, error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     mth <- if (is.null(input$carto_class_method)) "oms" else input$carto_class_method
     carte_statique_pro(sfj, ind,
       titre = paste0(titre_ind, " par ", lvl_lbl),
@@ -487,7 +487,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
         text(0.5, 0.5, "Carte indisponible : donn\u00e9es insuffisantes", cex = 1.4); dev.off()
       } else {
         ok <- tryCatch({ ggsave(file, p, width = 11, height = 8.5, device = cairo_pdf, bg = "white"); TRUE },
-                       error = function(e) FALSE)
+                       error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); FALSE })
         if (!ok) ggsave(file, p, width = 11, height = 8.5, device = pdf, bg = "white")
       }
     })
@@ -506,7 +506,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
   # Clic sur un polygone -> selection de la ligne correspondante
   observeEvent(input$carto_leaflet_main_shape_click, {
     z <- input$carto_leaflet_main_shape_click$id; req(!is.null(z))
-    ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx$agg))
+    ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL }); req(!is.null(ctx$agg))
     zn <- norm_zone_name(z)
     row <- which(norm_zone_name(ctx$agg$Zone) == zn & !is.na(norm_zone_name(ctx$agg$Zone)))
     req(length(row) == 1)
@@ -517,11 +517,11 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
   observeEvent(input$carto_table_attrib_rows_selected, {
     r <- input$carto_table_attrib_rows_selected
     req(length(r) == 1)
-    ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx$agg))
+    ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL }); req(!is.null(ctx$agg))
     z <- ctx$agg$Zone[r]; req(!is.na(z))
     niv <- input$carto_niveau; if (is.null(niv)) niv <- "Region"
     sf_info <- tryCatch(get_sf(niv, input$carto_filtre_region, input$carto_filtre_dept),
-                        error = function(e) NULL)
+                        error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     req(!is.null(sf_info$sf), !is.null(sf_info$col))
     zn_sf <- norm_zone_name(sf_info$sf[[sf_info$col]])
     gz <- zn_sf == norm_zone_name(z) & !is.na(zn_sf)
@@ -531,7 +531,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     tryCatch(leafletProxy("carto_leaflet_main") |>
       flyToBounds(as.numeric(bb[["xmin"]]) - pa, as.numeric(bb[["ymin"]]) - pa,
                   as.numeric(bb[["xmax"]]) + pa, as.numeric(bb[["ymax"]]) + pa),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
   })
 
   # == CARTE ANIMEE PAR VAGUE D'ENQUETE ==
@@ -587,7 +587,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     pr <- tryCatch(
       pr |> clearGroup("Choroplethe") |> clearGroup("Sans donn\u00e9es") |>
         clearGroup("Cercles") |> clearGroup("Etiquettes") |> clearGroup("AnimLbl"),
-      error = function(e) pr)
+      error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); pr })
     pr <- pr |> addPolygons(data = sf_r, fillColor = ~cls$pal(val_r),
       fillOpacity = 0.85, color = "white", weight = 1.5,
       popup = ~paste0("<b>", Zone, "</b><br>", ind, " : ",
@@ -599,7 +599,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
       pr <- pr |> addPolygons(data = sf_nd, fillColor = "#e8e8e8", fillOpacity = 0.85,
         color = "#9a9a9a", weight = 0.9, dashArray = "3,3", group = "Sans donn\u00e9es")
     }
-    bb <- tryCatch(sf::st_bbox(sf_r), error = function(e) NULL)
+    bb <- tryCatch(sf::st_bbox(sf_r), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     if (!is.null(bb) && all(is.finite(as.numeric(bb)))) {
       pr <- pr |> addLabelOnlyMarkers(
         lng = (as.numeric(bb[["xmin"]]) + as.numeric(bb[["xmax"]])) / 2,
@@ -614,9 +614,9 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
 
   # == CARTE AFRIQUE / MONDE INTERACTIVE (Leaflet + Natural Earth) ==
   carto_af_pays_en <- function() {
-    cc <- tryCatch(get_carto_country(), error = function(e) NULL)
+    cc <- tryCatch(get_carto_country(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     if (is.null(cc)) return(NULL)
-    en <- tryCatch(get_country_name(cc), error = function(e) NULL)
+    en <- tryCatch(get_country_name(cc), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
     if (!is.null(en) && !grepl("^Inconnu", en)) en else NULL
   }
   # Valeurs d'indicateur par pays (donnees multi-pays) : colonne country/pays
@@ -634,8 +634,8 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
     as.list(v)
   })
   output$carto_afrique <- renderLeaflet({
-    cc <- tryCatch(get_carto_country(), error = function(e) NULL)
-    fr <- if (!is.null(cc)) tryCatch(GADM_WORLDWIDE[[cc]]$name, error = function(e) NULL) else NULL
+    cc <- tryCatch(get_carto_country(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
+    fr <- if (!is.null(cc)) tryCatch(GADM_WORLDWIDE[[cc]]$name, error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL }) else NULL
     carte_monde_interactive_pro(d = df_f(), indicateur = input$carto_af_ind,
       zoom_region = input$carto_af_zoom, pays_donnees_en = carto_af_pays_en(),
       pays_donnees_fr = fr, vals_pays = carto_af_vals_pays())
@@ -836,8 +836,8 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
       footer = modalButton("Fermer")
     ))
     output$carto_afrique_full <- renderLeaflet({
-      cc <- tryCatch(get_carto_country(), error = function(e) NULL)
-      fr <- if (!is.null(cc)) tryCatch(GADM_WORLDWIDE[[cc]]$name, error = function(e) NULL) else NULL
+      cc <- tryCatch(get_carto_country(), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
+      fr <- if (!is.null(cc)) tryCatch(GADM_WORLDWIDE[[cc]]$name, error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL }) else NULL
       carte_monde_interactive_pro(d = df_f(), indicateur = input$carto_af_ind,
         zoom_region = input$carto_af_zoom, pays_donnees_en = carto_af_pays_en(),
         pays_donnees_fr = fr, vals_pays = carto_af_vals_pays())
@@ -873,7 +873,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
       ctx <- get_agg(); req(ctx$agg)
       # Recalculer si la fonction existe
       if (exists("calc_intervention_priority")) {
-        prio <- tryCatch(calc_intervention_priority(ctx$agg), error = function(e) ctx$agg)
+        prio <- tryCatch(calc_intervention_priority(ctx$agg), error = function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); ctx$agg })
         write.csv(prio, file, row.names = FALSE)
       } else {
         write.csv(ctx$agg, file, row.names = FALSE)
@@ -976,7 +976,7 @@ server_carto_pro <- function(input, output, session, df_f, map_cols) {
         highlightOptions=highlightOptions(weight=3,color="#00426A",fillOpacity=0.92,bringToFront=TRUE))
       mv <- mv|>addLegend(pal=pd,values=deltas,title=paste0("Var.",ind),position="bottomright",
         labFormat=labelFormat(suffix=" pp",transform=function(x) round(x,1)))
-      bb <- tryCatch(sf::st_bbox(gadm_sf),error=function(e) NULL)
+      bb <- tryCatch(sf::st_bbox(gadm_sf),error=function(e) { nutri_log_error("carto_server_pro.R:server_carto_pro", e); NULL })
       if(!is.null(bb)&&all(is.finite(as.numeric(bb)))){
         pa<-(as.numeric(bb[3])-as.numeric(bb[1]))*0.05
         mv<-mv|>fitBounds(as.numeric(bb[1])-pa,as.numeric(bb[2])-pa,as.numeric(bb[3])+pa,as.numeric(bb[4])+pa)}

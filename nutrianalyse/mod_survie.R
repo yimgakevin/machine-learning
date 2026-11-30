@@ -165,7 +165,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           r <- run_km(d, input$time_var, input$event_var, grp)
           if (!is.null(r$error)) showNotification(paste("❌", r$error), type = "error")
           else { km_res(r); showNotification("✅ Kaplan-Meier calculé", type = "message") }
-        }, error = function(e) showNotification(paste("❌", e$message), type = "error"))
+        }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); showNotification(paste("❌", e$message), type = "error") })
       })
     })
 
@@ -234,7 +234,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           formatStyle("S(t)", background = styleColorBar(c(0, 1), "#e3f2fd"),
                       backgroundSize = "100% 70%") |>
           formatRound(c("S(t)", "IC bas", "IC haut", "H(t)"), 4)
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); NULL })
     })
 
     output$median_survival_cards <- renderUI({
@@ -280,7 +280,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           r <- run_cox(d, input$time_var, input$event_var, input$cox_covars)
           if (!is.null(r$error)) showNotification(paste("❌", r$error), type = "error")
           else { cox_res(r); showNotification("✅ Cox ajusté", type = "message") }
-        }, error = function(e) showNotification(paste("❌", e$message), type = "error"))
+        }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); showNotification(paste("❌", e$message), type = "error") })
       })
     })
 
@@ -332,14 +332,14 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     # ── Hypothèse PH ────────────────────────────────────────────────────────
     output$ph_plot <- renderPlotly({
       r <- cox_res(); req(!is.null(r))
-      p <- tryCatch(plot_ph_test(r), error = function(e) NULL)
+      p <- tryCatch(plot_ph_test(r), error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); NULL })
       if (inherits(p, "gg")) ggplotly(p) else if (!is.null(p)) p
     })
 
     output$ph_summary <- renderUI({
       r <- cox_res(); req(!is.null(r), !is.null(r$ph_test))
       ph <- r$ph_test
-      global_p <- tryCatch(ph$table["GLOBAL", "p"], error = function(e) NA)
+      global_p <- tryCatch(ph$table["GLOBAL", "p"], error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); NA })
       if (is.na(global_p)) return(tags$div(style = "padding:10px;color:#888;", "Test PH non disponible"))
 
       verdict <- if (global_p < 0.05) {
@@ -391,7 +391,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           par(mfrow = c(ceiling(n_vars / 2), min(n_vars, 2)), mar = c(4, 4, 2, 1))
           plot(r$ph_test, col = "#008DC9", lwd = 2)
         }
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); NULL })
     })
 
     # ── Diagnostics Cox ─────────────────────────────────────────────────────
@@ -409,7 +409,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                title = "Résidus de Martingale vs Prédicteur linéaire") +
           theme_minimal(base_size = 11)
         ggplotly(p)
-      }, error = function(e) plotly_empty())
+      }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); plotly_empty() })
     })
 
     output$deviance_plot <- renderPlotly({
@@ -426,7 +426,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                title = "Résidus de Déviance (outliers: |r| > 2)") +
           theme_minimal(base_size = 11)
         ggplotly(p, tooltip = "text")
-      }, error = function(e) plotly_empty())
+      }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); plotly_empty() })
     })
 
     output$diagnostics_summary <- renderUI({
@@ -444,7 +444,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             else "✓ Peu d'outliers — le modèle s'ajuste bien aux données."
           )
         )
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); NULL })
     })
 
     # ════════════════════════════════════════════════════════════════════════
@@ -457,7 +457,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         tryCatch({
           tidy_km <- broom::tidy(r$fit)
           write.csv(tidy_km, file, row.names = FALSE)
-        }, error = function(e) writeLines(paste("Erreur:", e$message), file))
+        }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); writeLines(paste("Erreur:", e$message), file) })
       }
     )
 
@@ -484,7 +484,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             labs(x = "Temps", y = "S(t)", title = "Courbe de Kaplan-Meier") +
             theme_minimal(base_size = 12) + theme(legend.position = "bottom")
           ggsave(file, plot = p, width = 10, height = 7, dpi = 200)
-        }, error = function(e) NULL)
+        }, error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); NULL })
       }
     )
 
@@ -494,7 +494,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         sheets <- list()
         r_km <- km_res()
         if (!is.null(r_km)) {
-          sheets[["Table de vie"]] <- tryCatch(broom::tidy(r_km$fit), error = function(e) tibble(Erreur = e$message))
+          sheets[["Table de vie"]] <- tryCatch(broom::tidy(r_km$fit), error = function(e) { nutri_log_error("mod_survie.R:survieServer", e); tibble(Erreur = e$message) })
           sheets[["Resume KM"]] <- tibble(N = r_km$n, Evenements = r_km$n_events,
                                            Logrank_p = r_km$lr_p %||% NA)
         }

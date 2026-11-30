@@ -58,6 +58,40 @@ test_that("le journal est borné à 100 entrées", {
   nutri_clear_errors()
 })
 
+test_that("le journal est isolé par session Shiny", {
+  skip_if_not_installed("shiny")
+  nutri_clear_errors()
+
+  session_a <- shiny::MockShinySession$new()
+  session_b <- shiny::MockShinySession$new()
+
+  shiny::withReactiveDomain(session_a, {
+    nutri_log_error("session_a", simpleError("erreur A"))
+  })
+  shiny::withReactiveDomain(session_b, {
+    nutri_log_error("session_b", simpleError("erreur B"))
+  })
+
+  shiny::withReactiveDomain(session_a, {
+    expect_length(nutri_errors(), 1)
+    expect_equal(nutri_errors(1)[[1]]$context, "session_a")
+  })
+  shiny::withReactiveDomain(session_b, {
+    expect_length(nutri_errors(), 1)
+    expect_equal(nutri_errors(1)[[1]]$context, "session_b")
+  })
+
+  # Le journal global n'a pas été pollué par les sessions.
+  expect_length(nutri_errors(), 0)
+
+  # Vider une session ne vide pas l'autre.
+  shiny::withReactiveDomain(session_a, nutri_clear_errors())
+  shiny::withReactiveDomain(session_a, expect_false(nutri_has_errors()))
+  shiny::withReactiveDomain(session_b, expect_true(nutri_has_errors()))
+
+  shiny::withReactiveDomain(session_b, nutri_clear_errors())
+})
+
 test_that("une erreur d'analyse est journalisée, pas avalée", {
   skip_if_not_installed("dplyr")
   source("../../module_epidemio.R", chdir = TRUE)

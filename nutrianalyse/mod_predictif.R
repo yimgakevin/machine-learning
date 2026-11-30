@@ -505,7 +505,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                    if (res$is_binary) "binaire" else paste0(res$n_classes, " classes"),
                    ")"),
             type = "message", duration = 5)
-        }, error = function(e) {
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e);
           showNotification(paste("Erreur :", e$message), type = "error", duration = 8)
         })
       })
@@ -536,7 +536,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     }
     output$kpi_panel <- renderUI({
       r <- pipeline_res(); if (is.null(r)) return(NULL)
-      mt <- tryCatch(metrics_table(r), error = function(e) NULL)
+      mt <- tryCatch(metrics_table(r), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       req(!is.null(mt), nrow(mt) > 0)
       metric_col <- if (r$is_binary && "AUC" %in% names(mt)) "AUC"
                     else if ("Accuracy" %in% names(mt)) "Accuracy" else NULL
@@ -625,7 +625,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     # ══════════════════════════════════════════════════════════════
     output$metrics_dt <- renderDT({
       res <- pipeline_res(); req(!is.null(res))
-      mt <- tryCatch(metrics_table(res), error = function(e) NULL); req(!is.null(mt))
+      mt <- tryCatch(metrics_table(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL }); req(!is.null(mt))
       mt |>
         mutate(across(where(is.numeric), ~round(., 4))) |>
         datatable(
@@ -645,7 +645,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
 
     output$best_model_msg <- renderUI({
       res <- pipeline_res(); req(!is.null(res))
-      mt <- tryCatch(metrics_table(res), error = function(e) NULL); req(!is.null(mt))
+      mt <- tryCatch(metrics_table(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL }); req(!is.null(mt))
       metric_col <- if (res$is_binary && "AUC" %in% names(mt)) "AUC"
                     else if ("Accuracy" %in% names(mt)) "Accuracy" else NULL
       req(!is.null(metric_col))
@@ -663,7 +663,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
 
     output$metrics_bar <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res))
-      mt <- tryCatch(metrics_table(res), error = function(e) NULL); req(!is.null(mt))
+      mt <- tryCatch(metrics_table(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL }); req(!is.null(mt))
       # Selectionner les metriques les plus pertinentes pour le graphique
       if (res$is_binary) {
         cols_sel <- intersect(c("AUC", "PR_AUC", "F1", "MCC", "Kappa",
@@ -701,13 +701,13 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
 
     output$roc_plot <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), res$is_binary)
-      tryCatch(plot_roc_compare(res), error = function(e) plotly_empty())
+      tryCatch(plot_roc_compare(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$roc_ci_plot <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), res$is_binary, input$model_roc_ci)
       tryCatch(plot_roc_ci(res, input$model_roc_ci, n_boot = 200),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$auc_comparison <- renderUI({
@@ -724,7 +724,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             dl <- tryCatch(
               pROC::roc.test(res$results[[pr[1]]]$roc,
                              res$results[[pr[2]]]$roc, method = "delong"),
-              error = function(e) NULL)
+              error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
             if (is.null(dl)) return(NULL)
             sig <- dl$p.value < 0.05
             tags$div(
@@ -742,12 +742,12 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             )
           })
         )
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
     })
 
     output$cv_fold_heatmap <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res))
-      tryCatch(plot_cv_fold_heatmap(res), error = function(e) plotly_empty())
+      tryCatch(plot_cv_fold_heatmap(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     # ══════════════════════════════════════════════════════════════
@@ -755,13 +755,13 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     # ══════════════════════════════════════════════════════════════
     output$pr_plot <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), res$is_binary)
-      tryCatch(plot_pr_curve(res), error = function(e) plotly_empty())
+      tryCatch(plot_pr_curve(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$gain_lift_plot <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), res$is_binary, input$model_lift)
       tryCatch(plot_gain_lift(res, input$model_lift),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$pr_reading <- renderUI({
@@ -769,7 +769,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       if (!res$is_binary)
         return(pk_info("Les courbes PR, Gain et Lift sont disponibles en classification binaire uniquement.",
                        icon_name = "info-circle", col = "#b36b00", bg = "#fdf6ec"))
-      mt <- tryCatch(metrics_table(res), error = function(e) NULL)
+      mt <- tryCatch(metrics_table(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       if (is.null(mt) || !"PR_AUC" %in% names(mt)) return(NULL)
       oc  <- res$outcome_col %||% ".y"
       obs <- suppressWarnings(as.numeric(res$test_data[[oc]]) - 1)
@@ -849,7 +849,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     output$pred_distribution <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), res$is_binary, input$model_dist)
       tryCatch(plot_pred_distribution(res, input$model_dist),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$confusion_reading <- renderUI({
@@ -880,7 +880,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     output$calib_plot <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), res$is_binary, input$model_calib)
       tryCatch(plot_calibration(res, input$model_calib),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$calib_interpretation <- renderUI({
@@ -892,13 +892,13 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       r <- res$results[[input$model_calib]]; req(!is.null(r))
       oc  <- res$outcome_col %||% ".y"
       obs <- as.numeric(res$test_data[[oc]]) - 1
-      hl <- tryCatch(hoslem.test(obs, r$pred_prob), error = function(e) NULL)
-      if (is.null(hl)) hl <- tryCatch(hoslem.test(obs, r$pred_prob, g = 5), error = function(e) NULL)
-      if (is.null(hl)) hl <- tryCatch(hoslem.test(obs, r$pred_prob, g = 3), error = function(e) NULL)
+      hl <- tryCatch(hoslem.test(obs, r$pred_prob), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
+      if (is.null(hl)) hl <- tryCatch(hoslem.test(obs, r$pred_prob, g = 5), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
+      if (is.null(hl)) hl <- tryCatch(hoslem.test(obs, r$pred_prob, g = 3), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       brier <- tryCatch({
         pp <- r$pred_prob
         if (is.null(pp)) NA_real_ else mean((pp - obs)^2, na.rm = TRUE)
-      }, error = function(e) NA_real_)
+      }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NA_real_ })
       ok <- if (!is.null(hl)) hl$p.value > 0.05 else NA
       brier_txt <- if (!is.na(brier))
         tags$span(style = "color:#555;font-size:11px;",
@@ -929,13 +929,13 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     output$import_plot <- renderPlotly({
       res <- pipeline_res(); req(!is.null(res), input$model_imp)
       tryCatch(plot_importance(res, input$model_imp),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$import_table <- renderDT({
       res <- pipeline_res(); req(!is.null(res), input$model_imp)
       imp <- tryCatch(importance_table(res, input$model_imp),
-                      error = function(e) NULL)
+                      error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       req(!is.null(imp))
       datatable(imp, rownames = FALSE,
                 options = list(dom = "t", pageLength = 25),
@@ -955,7 +955,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           incProgress(0.7)
           showNotification("\u2705 Importance par permutation calcul\u00e9e",
                            type = "message", duration = 3)
-        }, error = function(e) {
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e);
           showNotification(paste("Erreur :", e$message), type = "error")
         })
       })
@@ -965,7 +965,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       pi <- perm_imp_res(); req(!is.null(pi))
       model_nm <- input$model_perm %||% ""
       tryCatch(plot_permutation_importance(pi, model_nm),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$perm_table <- renderDT({
@@ -1004,7 +1004,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           incProgress(0.9)
           showNotification("\u2705 Courbes d'apprentissage calcul\u00e9es",
                            type = "message", duration = 3)
-        }, error = function(e) {
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e);
           showNotification(paste("Erreur :", e$message), type = "error")
         })
       })
@@ -1020,7 +1020,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                   xgb = "XGBoost", svm = "SVM (RBF)", knn = "k-NN")
       display_nm <- nm_map[model_nm] %||% model_nm
       tryCatch(plot_learning_curves(lc, display_nm, metric_nm),
-               error = function(e) plotly_empty())
+               error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$lc_reading <- renderUI({
@@ -1081,7 +1081,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                color = "M\u00e9trique") +
           theme_minimal(base_size = 11) + theme(legend.position = "bottom")
         ggplotly(p)
-      }, error = function(e) plotly_empty())
+      }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); plotly_empty() })
     })
 
     output$threshold_result <- renderUI({
@@ -1101,7 +1101,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         c05 <- tryCatch(
           pROC::coords(r$roc, 0.5, ret = c("sensitivity", "specificity"),
                        transpose = FALSE),
-          error = function(e) NULL)
+          error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
         cmp_txt <- if (!is.null(c05) && nrow(c05) >= 1) {
           ds <- cb$sensitivity - c05$sensitivity[1]
           de <- cb$specificity - c05$specificity[1]
@@ -1137,7 +1137,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             tags$div(style = "margin-top:10px;font-size:12px;color:#444;",
               tags$b("Comparaison "), cmp_txt)
         )
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
     })
 
     # ══════════════════════════════════════════════════════════════
@@ -1157,7 +1157,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         tryCatch({
           p <- plot_roc_compare(res)
           if (inherits(p, "gg")) ggsave(file, p, width = 10, height = 7, dpi = 200)
-        }, error = function(e) NULL)
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       })
 
     output$dl_predictions <- downloadHandler(
@@ -1172,7 +1172,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           if (!is.null(r$pred_prob) && is.numeric(r$pred_prob))
             df_p$Probabilite_Positif <- round(r$pred_prob, 4)
           write.csv(df_p, file, row.names = FALSE)
-        }, error = function(e) writeLines(paste("Erreur:", e$message), file))
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); writeLines(paste("Erreur:", e$message), file) })
       })
 
     output$dl_excel <- downloadHandler(
@@ -1180,12 +1180,12 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       content = function(file) {
         res <- pipeline_res(); req(!is.null(res))
         sheets <- list()
-        mt <- tryCatch(metrics_table(res), error = function(e) NULL)
+        mt <- tryCatch(metrics_table(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
         if (!is.null(mt)) sheets[["Metriques"]] <- mt
 
         for (nm in names(res$results)) {
           sheets[[paste0("Confusion_", nm)]] <- as.data.frame(res$results[[nm]]$cm$table)
-          imp <- tryCatch(importance_table(res, nm), error = function(e) NULL)
+          imp <- tryCatch(importance_table(res, nm), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
           if (!is.null(imp)) sheets[[paste0("Importance_", nm)]] <- imp
         }
 
@@ -1217,9 +1217,9 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           req(!is.null(sr))
           seeds_res(sr)
           incProgress(0.9)
-        }, error = function(e)
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e);
           showNotification(paste("Erreur stabilit\u00e9 :", e$message),
-                           type = "error", duration = 8))
+                           type = "error", duration = 8) })
       })
     })
 
@@ -1284,7 +1284,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       filename = function() paste0("modele_", Sys.Date(), ".rds"),
       content = function(file) {
         res <- pipeline_res(); req(!is.null(res))
-        mt <- tryCatch(metrics_table(res), error = function(e) NULL)
+        mt <- tryCatch(metrics_table(res), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
         metric_col <- if (res$is_binary && !is.null(mt) && "AUC" %in% names(mt)) "AUC"
                       else if (!is.null(mt) && "Accuracy" %in% names(mt)) "Accuracy" else NULL
         best_nm <- if (!is.null(metric_col)) mt[which.max(mt[[metric_col]]), ]$Modele
@@ -1307,7 +1307,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         tags$div(style = "font-size:11px;color:#e88400;", icon("info-circle"),
                  " Lancez d'abord le pipeline (onglet Configuration)."))
       r <- pipeline_res()
-      mt <- tryCatch(metrics_table(r), error = function(e) NULL)
+      mt <- tryCatch(metrics_table(r), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       metric_col <- if (r$is_binary && !is.null(mt) && "AUC" %in% names(mt)) "AUC"
                     else if (!is.null(mt) && "Accuracy" %in% names(mt)) "Accuracy" else NULL
       sel <- if (!is.null(metric_col)) mt[which.max(mt[[metric_col]]), ]$Modele else mns[1]
@@ -1332,9 +1332,9 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           showNotification(paste0("\u2705 ", nrow(newd),
             " observations scor\u00e9es avec ", input$score_model),
             type = "message", duration = 5)
-        }, error = function(e)
+        }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e);
           showNotification(paste("Erreur scoring :", e$message),
-                           type = "error", duration = 8))
+                           type = "error", duration = 8) })
       })
     })
 
@@ -1370,7 +1370,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     # ══════════════════════════════════════════════════════════════
     pdp_vars_order <- reactive({
       r <- pipeline_res(); req(!is.null(r))
-      it <- tryCatch(importance_table(r, names(r$results)[1]), error = function(e) NULL)
+      it <- tryCatch(importance_table(r, names(r$results)[1]), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       base <- input$predictors
       if (!is.null(it) && nrow(it) > 0) {
         ord <- as.character(it$Variable)
@@ -1382,7 +1382,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
     })
 
     output$pdp_var_ui <- renderUI({
-      pv <- tryCatch(pdp_vars_order(), error = function(e) paste0("ERREUR:", conditionMessage(e)))
+      pv <- tryCatch(pdp_vars_order(), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); paste0("ERREUR:", conditionMessage(e)) })
       if (is.character(pv) && length(pv) == 1 && startsWith(pv, "ERREUR:"))
         return(tags$div(style = "color:#c9161d;font-size:11px;", pv))
       if (is.null(pv) || length(pv) == 0)
@@ -1410,7 +1410,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       pd <- tryCatch(
         calc_pdp(r$results[[input$pdp_model]]$fit, r$train_data,
                  input$pdp_var),
-        error = function(e) NULL)
+        error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       lbl <- map_cols()[[input$pdp_var]] %||% NULL
       plot_pdp(pd, input$pdp_var, lbl)
     })

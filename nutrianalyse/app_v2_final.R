@@ -46,4 +46,4 @@ server <- function(input, output, session) {
   source("app_parts/server/server_modules_externes.R", local = TRUE)
 }
 
-shinyApp(ui=ui, server=server)
+# L'objet shiny.appobj est construit par app.R (point d'entrée unique).

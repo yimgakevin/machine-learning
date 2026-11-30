@@ -50,6 +50,12 @@ test_that("les tables LMS OMS n'existent qu'en un seul exemplaire", {
   }
 })
 
+test_that("app.R est le seul point d'entrée exécutable", {
+  points_entree <- contient("shinyApp\\s*\\(")
+  expect_equal(points_entree, "app.R")
+  expect_false(grepl("shinyApp\\s*\\(", textes[["app_v2_final.R"]]))
+})
+
 test_that("les modules UI délèguent aux moteurs métier", {
   expect_match(textes[["mod_zscore.R"]], "calcul_zscores_oms\\(")
   expect_match(textes[["mod_iycf.R"]], "calc_iycf_indicators\\(")

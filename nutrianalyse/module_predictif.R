@@ -11,7 +11,7 @@
 suppressPackageStartupMessages({
   for (pkg in c("pROC", "caret", "ROSE", "ResourceSelection", "nnet", "kernlab")) {
     tryCatch(library(pkg, character.only = TRUE, quietly = TRUE, warn.conflicts = FALSE),
-             error = function(e) message("\u26a0\ufe0f ", pkg, " non disponible"))
+             error = function(e) { nutri_log_error("module_predictif.R:14", e); message("\u26a0\ufe0f ", pkg, " non disponible") })
   }
 })
 
@@ -63,7 +63,7 @@ run_predictive_pipeline <- function(d, outcome, predictors,
 
   train_bal <- if (is_binary && imbalance_ratio > 2) {
     tryCatch(ovun.sample(.y ~ ., data = train_data, method = "both", seed = seed)$data,
-             error = function(e) train_data)
+             error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); train_data })
   } else train_data
 
   # Controle CV
@@ -117,23 +117,23 @@ run_predictive_pipeline <- function(d, outcome, predictors,
   # Helper : evaluation sur le jeu de test
   .eval <- function(fit) {
     if (is.null(fit)) return(NULL)
-    pc <- tryCatch(predict(fit, test_data), error = function(e) NULL)
+    pc <- tryCatch(predict(fit, test_data), error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     if (is.null(pc)) return(NULL)
     if (is_binary) {
       pp <- tryCatch(predict(fit, test_data, type = "prob")[, "Positif"],
-                     error = function(e) NULL)
+                     error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
       ro <- tryCatch(roc(test_data[[".y"]], pp,
                          levels = c("Negatif", "Positif"), quiet = TRUE),
-                     error = function(e) NULL)
+                     error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
       cm <- tryCatch(confusionMatrix(pc, test_data[[".y"]], positive = "Positif"),
-                     error = function(e) NULL)
+                     error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
       list(fit = fit, roc = ro, cm = cm, pred_prob = pp, pred_class = pc,
            auc = if (!is.null(ro)) as.numeric(auc(ro)) else NA_real_)
     } else {
-      pp <- tryCatch(predict(fit, test_data, type = "prob"), error = function(e) NULL)
-      cm <- tryCatch(confusionMatrix(pc, test_data[[".y"]]), error = function(e) NULL)
+      pp <- tryCatch(predict(fit, test_data, type = "prob"), error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
+      cm <- tryCatch(confusionMatrix(pc, test_data[[".y"]]), error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
       ro <- tryCatch(multiclass.roc(test_data[[".y"]], pp, quiet = TRUE),
-                     error = function(e) NULL)
+                     error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
       list(fit = fit, roc = ro, cm = cm, pred_prob = pp, pred_class = pc,
            auc = if (!is.null(ro)) as.numeric(ro$auc) else NA_real_)
     }
@@ -143,11 +143,11 @@ run_predictive_pipeline <- function(d, outcome, predictors,
   if ("glm" %in% models) {
     if (is_binary) {
       fit <- tryCatch(train(fml, data = train_bal, method = "glm", family = "binomial",
-                            trControl = ctrl, metric = metric), error = function(e) NULL)
+                            trControl = ctrl, metric = metric), error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     } else {
       fit <- tryCatch(train(fml, data = train_bal, method = "multinom",
                             trace = FALSE, MaxNWts = 5000,
-                            trControl = ctrl, metric = metric), error = function(e) NULL)
+                            trControl = ctrl, metric = metric), error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     }
     ev <- .eval(fit)
     if (!is.null(ev)) results[[if (is_binary) "Logistique" else "Multinomiale"]] <- ev
@@ -157,7 +157,7 @@ run_predictive_pipeline <- function(d, outcome, predictors,
   if ("rf" %in% models) {
     fit <- tryCatch(train(fml, data = train_bal, method = "rf", ntree = 200,
                           trControl = ctrl, tuneGrid = rf_grid, metric = metric),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     ev <- .eval(fit)
     if (!is.null(ev)) results[["Random Forest"]] <- ev
   }
@@ -166,7 +166,7 @@ run_predictive_pipeline <- function(d, outcome, predictors,
   if ("xgb" %in% models) {
     fit <- tryCatch(train(fml, data = train_bal, method = "xgbTree", verbosity = 0,
                           trControl = ctrl, tuneGrid = xgb_grid, metric = metric),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     ev <- .eval(fit)
     if (!is.null(ev)) results[["XGBoost"]] <- ev
   }
@@ -176,7 +176,7 @@ run_predictive_pipeline <- function(d, outcome, predictors,
     fit <- tryCatch(train(fml, data = train_bal, method = "svmRadial",
                           preProcess = c("center", "scale"),
                           trControl = ctrl, tuneGrid = svm_grid, metric = metric),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     ev <- .eval(fit)
     if (!is.null(ev)) results[["SVM (RBF)"]] <- ev
   }
@@ -186,7 +186,7 @@ run_predictive_pipeline <- function(d, outcome, predictors,
     fit <- tryCatch(train(fml, data = train_bal, method = "knn",
                           preProcess = c("center", "scale"),
                           trControl = ctrl, tuneGrid = knn_grid, metric = metric),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); NULL })
     ev <- .eval(fit)
     if (!is.null(ev)) results[["k-NN"]] <- ev
   }
@@ -247,13 +247,13 @@ metrics_table <- function(pipeline_res) {
     purrr::map_dfr(names(res), function(nm) {
       r  <- res[[nm]]; cm <- r$cm
       if (is.null(cm)) return(tibble(Modele = nm))
-      tb <- tryCatch(cm$table, error = function(e) NULL)
+      tb <- tryCatch(cm$table, error = function(e) { nutri_log_error("module_predictif.R:metrics_table", e); NULL })
       if (is.null(tb)) return(tibble(Modele = nm))
 
-      TP <- unname(tryCatch(tb["Positif", "Positif"], error = function(e) NA_real_))
-      TN <- unname(tryCatch(tb["Negatif", "Negatif"], error = function(e) NA_real_))
-      FP <- unname(tryCatch(tb["Positif", "Negatif"], error = function(e) NA_real_))
-      FN <- unname(tryCatch(tb["Negatif", "Positif"], error = function(e) NA_real_))
+      TP <- unname(tryCatch(tb["Positif", "Positif"], error = function(e) { nutri_log_error("module_predictif.R:metrics_table", e); NA_real_ }))
+      TN <- unname(tryCatch(tb["Negatif", "Negatif"], error = function(e) { nutri_log_error("module_predictif.R:metrics_table", e); NA_real_ }))
+      FP <- unname(tryCatch(tb["Positif", "Negatif"], error = function(e) { nutri_log_error("module_predictif.R:metrics_table", e); NA_real_ }))
+      FN <- unname(tryCatch(tb["Negatif", "Positif"], error = function(e) { nutri_log_error("module_predictif.R:metrics_table", e); NA_real_ }))
 
       sens <- unname(cm$byClass["Sensitivity"])
       spec <- unname(cm$byClass["Specificity"])
@@ -379,7 +379,7 @@ plot_roc_ci <- function(pipeline_res, model_name = NULL, n_boot = 500) {
   if (is.null(r) || is.null(r$roc)) return(plotly_empty())
   ci_obj <- tryCatch(ci.se(r$roc, specificities = seq(0, 1, 0.02), boot.n = n_boot,
                            progress = "none"),
-                     error = function(e) NULL)
+                     error = function(e) { nutri_log_error("module_predictif.R:plot_roc_ci", e); NULL })
   if (is.null(ci_obj)) return(plotly_empty())
   df_ci <- tibble(
     FPR     = 1 - as.numeric(rownames(ci_obj)),
@@ -488,7 +488,7 @@ plot_calibration <- function(pipeline_res, model_name = NULL) {
     mutate(decile = ntile(pred, 10)) |>
     group_by(decile) |>
     summarise(moy_predit = mean(pred), moy_observe = mean(obs), n = n(), .groups = "drop")
-  hl     <- tryCatch(hoslem.test(obs, pp), error = function(e) NULL)
+  hl     <- tryCatch(hoslem.test(obs, pp), error = function(e) { nutri_log_error("module_predictif.R:plot_calibration", e); NULL })
   hl_lab <- if (!is.null(hl)) paste0("Hosmer-Lemeshow p = ", round(hl$p.value, 4)) else ""
   p <- ggplot(df, aes(x = moy_predit, y = moy_observe)) +
     geom_abline(linetype = "dashed", color = "gray60") +
@@ -526,7 +526,7 @@ plot_importance <- function(pipeline_res, model_name = NULL) {
            title = paste0("Importance des variables \u2014 ", model_name)) +
       theme_minimal(base_size = 11) + theme(legend.position = "none")
     ggplotly(p)
-  }, error = function(e) plotly_empty())
+  }, error = function(e) { nutri_log_error("module_predictif.R:plot_importance", e); plotly_empty() })
 }
 
 importance_table <- function(pipeline_res, model_name = NULL) {
@@ -545,7 +545,7 @@ importance_table <- function(pipeline_res, model_name = NULL) {
         mutate(Rang = row_number()) |>
         select(Rang, Variable, Importance)
     }
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_predictif.R:importance_table", e); NULL })
 }
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -571,14 +571,14 @@ calc_permutation_importance <- function(pipeline_res, model_name = NULL, n_perm 
       mean(predict(r$fit, dat) == dat[[oc]])
     }
   }
-  base_metric <- tryCatch(score_td(td), error = function(e) if (is_b) r$auc else as.numeric(r$cm$overall["Accuracy"]))
+  base_metric <- tryCatch(score_td(td), error = function(e) { nutri_log_error("module_predictif.R:calc_permutation_importance", e); if (is_b) r$auc else as.numeric(r$cm$overall["Accuracy"]) })
   metric_nm   <- if (is_b) "AUC" else "Accuracy"
 
   out <- purrr::map_dfr(preds, function(var) {
     drops <- replicate(n_perm, {
       td_p        <- td
       td_p[[var]] <- sample(td_p[[var]])
-      m_perm <- tryCatch(score_td(td_p), error = function(e) base_metric)
+      m_perm <- tryCatch(score_td(td_p), error = function(e) { nutri_log_error("module_predictif.R:calc_permutation_importance", e); base_metric })
       base_metric - m_perm
     })
     tibble(Variable = var, Importance = mean(drops), SD = sd(drops), Metrique = metric_nm)
@@ -661,7 +661,7 @@ calc_learning_curves <- function(pipeline_res, model_type = "glm",
     fit_tr <- tryCatch(
       do.call(train, c(list(fml, data = d_sub, method = caret_method,
                             trControl = ctrl_none, metric = metric), add_args)),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("module_predictif.R:calc_learning_curves", e); NULL })
 
     train_sc <- tryCatch({
       if (!is.null(fit_tr)) {
@@ -672,20 +672,20 @@ calc_learning_curves <- function(pipeline_res, model_type = "glm",
           mean(predict(fit_tr, d_sub) == d_sub[[".y"]])
         }
       } else NA_real_
-    }, error = function(e) NA_real_)
+    }, error = function(e) { nutri_log_error("module_predictif.R:calc_learning_curves", e); NA_real_ })
 
     # Score validation croisee
     fit_cv <- tryCatch(
       do.call(train, c(list(fml, data = d_sub, method = caret_method,
                             trControl = ctrl_cv, metric = metric), add_args)),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("module_predictif.R:calc_learning_curves", e); NULL })
 
     cv_sc <- tryCatch({
       if (!is.null(fit_cv)) {
         br <- fit_cv$results[which.max(fit_cv$results[[metric]]), , drop = FALSE]
         br[[metric]]
       } else NA_real_
-    }, error = function(e) NA_real_)
+    }, error = function(e) { nutri_log_error("module_predictif.R:calc_learning_curves", e); NA_real_ })
 
     tibble(Size = n_s, Pct = s, Train = train_sc, CV = cv_sc)
   })
@@ -809,7 +809,7 @@ run_pipeline_seeds <- function(d, outcome, predictors, k_folds = 5,
     r <- tryCatch(run_predictive_pipeline(d, outcome, predictors,
       k_folds = k_folds, seed = seed, models = models, train_pct = train_pct,
       allow_parallel = TRUE),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("module_predictif.R:run_pipeline_seeds", e); NULL })
     if (is.null(r)) next
     for (nm in names(r$results)) {
       ev <- r$results[[nm]]
@@ -892,9 +892,9 @@ gg_pr_simple <- function(pipeline_res) {
   oc  <- pipeline_res$outcome_col %||% ".y"
   obs <- as.numeric(pipeline_res$test_data[[oc]]) - 1
   df_pr <- purrr::map_dfr(names(res), function(nm) {
-    pts <- tryCatch(.pr_points(obs, res[[nm]]$pred_prob), error = function(e) NULL)
+    pts <- tryCatch(.pr_points(obs, res[[nm]]$pred_prob), error = function(e) { nutri_log_error("module_predictif.R:gg_pr_simple", e); NULL })
     if (is.null(pts)) return(NULL)
-    aucv <- tryCatch(.pr_auc(pts), error = function(e) NA)
+    aucv <- tryCatch(.pr_auc(pts), error = function(e) { nutri_log_error("module_predictif.R:gg_pr_simple", e); NA })
     tibble(Recall = pts$recall, Precision = pts$precision,
            Modele = paste0(nm, " (PR-AUC=", round(aucv, 3), ")"))
   })
@@ -985,8 +985,8 @@ rapport_predictions_pdf <- function(pipeline_res, file, model_name = NULL) {
         theme = gridExtra::ttheme_minimal(base_size = 9)))
     }
     TRUE
-  }, error = function(e) FALSE)
-  tryCatch(dev.off(), error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_predictif.R:rapport_predictions_pdf", e); FALSE })
+  tryCatch(dev.off(), error = function(e) { nutri_log_error("module_predictif.R:rapport_predictions_pdf", e); NULL })
   ok
 }
 
@@ -1002,11 +1002,11 @@ score_new_data <- function(fit, newd, predictors) {
       newd[[v]] <- factor(as.character(newd[[v]]), levels = levels(tr[[v]]))
     }
   }
-  pc <- tryCatch(predict(fit, newd), error = function(e) NULL)
+  pc <- tryCatch(predict(fit, newd), error = function(e) { nutri_log_error("module_predictif.R:score_new_data", e); NULL })
   if (is.null(pc)) stop("La prediction a echoue (verifiez les types de colonnes)")
   if ("Positif" %in% levels(pc)) {
     pp <- tryCatch(predict(fit, newd, type = "prob")[, "Positif"],
-                   error = function(e) NA_real_)
+                   error = function(e) { nutri_log_error("module_predictif.R:score_new_data", e); NA_real_ })
   } else pp <- NA_real_
   data.frame(Prediction = as.character(pc), Probabilite = round(pp, 4))
 }
@@ -1025,7 +1025,7 @@ calc_pdp <- function(fit, train_data, var, n_grid = 20) {
   if (length(vals) < 2) return(NULL)
   nd <- train_data[rep(1, length(vals)), , drop = FALSE]
   nd[[var]] <- vals
-  pp <- tryCatch(predict(fit, nd, type = "prob")[, "Positif"], error = function(e) NULL)
+  pp <- tryCatch(predict(fit, nd, type = "prob")[, "Positif"], error = function(e) { nutri_log_error("module_predictif.R:calc_pdp", e); NULL })
   if (is.null(pp)) return(NULL)
   data.frame(Val = vals, Prev = round(pp, 4))
 }

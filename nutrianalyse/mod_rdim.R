@@ -288,7 +288,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         cos2    = as.data.frame(obj$cos2[,  1:nc, drop=FALSE]),
         contrib = as.data.frame(obj$contrib[,1:nc, drop=FALSE])
       )
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
   }
 
   get_ind_info <- function(r, method) {
@@ -306,7 +306,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         coord = as.data.frame(obj$coord[, 1:nc, drop=FALSE]),
         cos2  = as.data.frame(obj$cos2[,  1:nc, drop=FALSE])
       )
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
   }
 
   # Pour AFC : lignes et colonnes ensemble
@@ -321,7 +321,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       rows$Label <- rownames(rows); rows$Type <- "Ligne"
       cols$Label <- rownames(cols); cols$Type <- "Colonne"
       bind_rows(rows, cols)
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
   }
 
   # ── Stockage des ggplots pour téléchargement ─────────────────────
@@ -399,7 +399,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
 
   output$rdim_contrib_dim_ui <- renderUI({
     req(rdim_res())
-    eig <- tryCatch(get_eigenvalue(rdim_res()$res), error=function(e) NULL)
+    eig <- tryCatch(get_eigenvalue(rdim_res()$res), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
     n_dim <- if (!is.null(eig)) nrow(eig) else 5
     selectInput(ns("rdim_contrib_dim"),"Dimension :",
                 choices=setNames(1:n_dim, paste0("Dim.",1:n_dim)),
@@ -422,7 +422,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   output$rdim_kaiser_badge <- renderUI({
     req(rdim_res())
     r <- rdim_res()$res
-    eig <- tryCatch(get_eigenvalue(r), error=function(e) NULL)
+    eig <- tryCatch(get_eigenvalue(r), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
     req(!is.null(eig))
     n_kaiser <- sum(eig[,1] > 1)
     if (n_kaiser == 0) return(NULL)
@@ -553,7 +553,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
           closeButton = TRUE
         )
         
-      }, error = function(e) {
+      }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e);
         showNotification(
           HTML(sprintf(
             '<div style="color: #BF3636; background: #ffebee; padding: 10px; border-radius: 4px;">
@@ -571,7 +571,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
 
   output$rdim_scree <- renderPlotly({
     req(rdim_res()); r <- rdim_res()$res
-    eig <- tryCatch(get_eigenvalue(r), error=function(e) NULL)
+    eig <- tryCatch(get_eigenvalue(r), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
     req(!is.null(eig))
     df_eig <- tibble(
       Dim         = paste0("Dim.",1:nrow(eig)),
@@ -633,7 +633,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
     if (requireNamespace("Factoshiny", quietly=TRUE)) {
       tryCatch(
         Factoshiny::Factoshiny(rdim_res()$res),
-        error=function(e) showNotification(paste("❌ FactoShiny:", e$message), type="error")
+        error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("❌ FactoShiny:", e$message), type="error") }
       )
     } else {
       showModal(modalDialog(
@@ -1135,8 +1135,8 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
               plot.subtitle=element_text(size=9,color="gray50"))
       rdim_gg$circle <- p
       ggplotly(p, tooltip="text") |> nutri_config()
-    }, error=function(e)
-      plotly_empty() |> layout(title=list(text=paste("Cercle non disponible:",e$message),x=.5)))
+    }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e);
+      plotly_empty() |> layout(title=list(text=paste("Cercle non disponible:",e$message),x=.5)) })
   })
 
   output$rdim_biplot <- renderPlotly({
@@ -1151,7 +1151,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       ind_coord$Index  <- 1:nrow(ind_coord)
       # Cos² individus
       cos2_ind <- tryCatch(rowSums(ii$cos2[, 1:n_ax, drop=FALSE]),
-                           error=function(e) rep(0.5, nrow(ind_coord)))
+                           error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); rep(0.5, nrow(ind_coord)) })
       ind_coord$Cos2   <- round(cos2_ind, 3)
 
       eig   <- get_eigenvalue(r)
@@ -1214,8 +1214,8 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
 
       rdim_gg$biplot <- p
       ggplotly(p, tooltip="text") |> nutri_config()
-    }, error=function(e)
-      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+    }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e);
+      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
   })
 
   output$rdim_contrib <- renderPlotly({
@@ -1269,8 +1269,8 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
               plot.subtitle=element_text(size=9,color="gray50"))
       rdim_gg$contrib <- p
       ggplotly(p, tooltip="text") |> nutri_config()
-    }, error=function(e)
-      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+    }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e);
+      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
   })
 
   output$rdim_cos2 <- renderPlotly({
@@ -1336,8 +1336,8 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       }
       rdim_gg$cos2 <- p
       ggplotly(p, tooltip="text") |> nutri_config()
-    }, error=function(e)
-      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+    }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e);
+      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
   })
 
   # ── Heatmap contributions (toutes dimensions × toutes variables) ──
@@ -1380,15 +1380,15 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         theme(axis.text.x=element_text(face="bold"))
       rdim_gg$heatmap <- p
       ggplotly(p, tooltip="text") |> nutri_config()
-    }, error=function(e)
-      plotly_empty() |> layout(title=list(text=paste("Heatmap non disponible:",e$message),x=.5)))
+    }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e);
+      plotly_empty() |> layout(title=list(text=paste("Heatmap non disponible:",e$message),x=.5)) })
   })
 
   # ── Aussi enregistrer le scree dans rdim_gg ───────────────────────
   # (le renderPlotly du scree est défini plus haut — on ajoute l'enregistrement via observe)
   observeEvent(rdim_res(), {
     req(rdim_res()); r <- rdim_res()$res
-    eig <- tryCatch(get_eigenvalue(r), error=function(e) NULL)
+    eig <- tryCatch(get_eigenvalue(r), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
     req(!is.null(eig))
     df_eig <- tibble(
       Dim=paste0("Dim.",1:nrow(eig)),
@@ -1410,7 +1410,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   # ── Onglet Sélection automatique des axes ────────────────────────
   output$rdim_selec_auto <- renderUI({
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
-    eig <- tryCatch(get_eigenvalue(r), error=function(e) NULL)
+    eig <- tryCatch(get_eigenvalue(r), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
     req(!is.null(eig))
 
     n_vars    <- nrow(eig)
@@ -1648,7 +1648,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
           fontWeight="bold") |>
         formatStyle(2,   # colonne λ
           background=styleInterval(1, c("#FDEDEC","#D5F5E3")))
-    }, error=function(e) datatable(data.frame(Erreur=e$message),rownames=FALSE))
+    }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); datatable(data.frame(Erreur=e$message),rownames=FALSE) })
   })
 
 
@@ -1692,13 +1692,13 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         incProgress(0.7)
         showNotification(paste0("✅ Analyse parallèle : ",pa$n_retained," axe(s) retenu(s)"),
                          type="message", duration=4)
-      }, error=function(e) showNotification(paste("Erreur:",e$message), type="error"))
+      }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("Erreur:",e$message), type="error") })
     })
   })
 
   output$pa_plot <- renderPlotly({
     pa <- rdim_pa_res(); req(!is.null(pa))
-    tryCatch(plot_parallel_analysis(pa), error=function(e) plotly_empty())
+    tryCatch(plot_parallel_analysis(pa), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); plotly_empty() })
   })
 
   output$pa_table <- renderDT({
@@ -1722,24 +1722,24 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         incProgress(0.7)
         showNotification(paste0("✅ HCPC : ",hcpc$n_clust," clusters (inertie inter=",
                                 hcpc$inertia_pct,"%)"), type="message", duration=4)
-      }, error=function(e) showNotification(paste("Erreur:",e$message), type="error"))
+      }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("Erreur:",e$message), type="error") })
     })
   })
 
   output$hcpc_map <- renderPlotly({
     r <- rdim_res(); hcpc <- rdim_hcpc_res()
     req(!is.null(r), !is.null(hcpc))
-    tryCatch(plot_hcpc_map(r$res, hcpc), error=function(e) plotly_empty())
+    tryCatch(plot_hcpc_map(r$res, hcpc), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); plotly_empty() })
   })
 
   output$hcpc_dendro <- renderPlotly({
     hcpc <- rdim_hcpc_res(); req(!is.null(hcpc))
-    tryCatch(plot_hcpc_dendrogram(hcpc), error=function(e) plotly_empty())
+    tryCatch(plot_hcpc_dendrogram(hcpc), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); plotly_empty() })
   })
 
   output$hcpc_desc_table <- renderDT({
     hcpc <- rdim_hcpc_res(); req(!is.null(hcpc))
-    desc <- tryCatch(hcpc_cluster_description(hcpc), error=function(e) NULL)
+    desc <- tryCatch(hcpc_cluster_description(hcpc), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
     if (is.null(desc) || nrow(desc)==0) return(datatable(data.frame(Info="Pas de description quantitative disponible")))
     datatable(desc, rownames=FALSE, options=list(dom="tip",pageLength=15,scrollX=TRUE),
               class="compact stripe hover")
@@ -1755,7 +1755,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         incProgress(0.7)
         showNotification(paste0("✅ t-SNE terminé (n=",ts$n_obs,", perp=",ts$perplexity,")"),
                          type="message", duration=4)
-      }, error=function(e) showNotification(paste("Erreur:",e$message), type="error"))
+      }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("Erreur:",e$message), type="error") })
     })
   })
 
@@ -1768,7 +1768,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       idx <- which(complete.cases(d |> select(where(is.numeric))))
       d[[input$tsne_grp]][idx[seq_len(nrow(ts$coords))]]
     } else NULL
-    tryCatch(plot_tsne(ts, grp), error=function(e) plotly_empty())
+    tryCatch(plot_tsne(ts, grp), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); plotly_empty() })
   })
 
   # ── 4. UMAP ───────────────────────────────────────────────────
@@ -1781,7 +1781,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         incProgress(0.7)
         showNotification(paste0("✅ UMAP terminé (n=",um$n_obs,", voisins=",um$n_neighbors,")"),
                          type="message", duration=4)
-      }, error=function(e) showNotification(paste("Erreur:",e$message), type="error"))
+      }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("Erreur:",e$message), type="error") })
     })
   })
 
@@ -1792,7 +1792,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       idx <- which(complete.cases(d |> select(where(is.numeric))))
       d[[input$umap_grp]][idx[seq_len(nrow(um$coords))]]
     } else NULL
-    tryCatch(plot_umap(um, grp), error=function(e) plotly_empty())
+    tryCatch(plot_umap(um, grp), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); plotly_empty() })
   })
 
   # ── 5. Bootstrap Stabilité ────────────────────────────────────
@@ -1805,13 +1805,13 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         incProgress(0.8)
         showNotification(paste0("✅ Bootstrap terminé (",bt$n_boot," rééchantillonnages)"),
                          type="message", duration=4)
-      }, error=function(e) showNotification(paste("Erreur:",e$message), type="error"))
+      }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("Erreur:",e$message), type="error") })
     })
   })
 
   output$boot_plot <- renderPlotly({
     bt <- rdim_boot_res(); req(!is.null(bt), input$boot_dim)
-    tryCatch(plot_pca_bootstrap(bt, input$boot_dim), error=function(e) plotly_empty())
+    tryCatch(plot_pca_bootstrap(bt, input$boot_dim), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); plotly_empty() })
   })
 
   output$boot_table <- renderDT({
@@ -1838,7 +1838,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
           plot_methods_comparison(d, group_var=grp)
         })
         incProgress(0.8)
-      }, error=function(e) showNotification(paste("Erreur:",e$message), type="error"))
+      }, error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); showNotification(paste("Erreur:",e$message), type="error") })
     })
   })
 

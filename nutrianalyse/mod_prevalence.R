@@ -237,7 +237,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
       res <- tryCatch(
         run_smart_prevalences(d, indicators, col_cluster, col_strata,
                                col_weights, stratifications),
-        error = function(e) list(error = e$message)
+        error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); list(error = e$message) }
       )
       incProgress(0.8, detail = "Terminé ✅")
     })
@@ -322,7 +322,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
       res <- sp_results(); req(!is.null(res))
       out <- tryCatch(
         format_smart_export(res$global, res$strat, res$design_info, res$method),
-        error = function(e) res$global
+        error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); res$global }
       )
       write.csv(out, file, row.names = FALSE)
     }
@@ -345,7 +345,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     options(survey.lonely.psu = "adjust")
     tryCatch(
       create_survey_design(d, col_cluster, col_strata, col_weights),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL }
     )
   })
 
@@ -390,7 +390,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     grp  <- if (!is.null(input$sp_means_group_var) && input$sp_means_group_var != "")
               input$sp_means_group_var else NULL
 
-    tbl <- tryCatch(calc_means_survey(des, cols, grp), error = function(e) NULL)
+    tbl <- tryCatch(calc_means_survey(des, cols, grp), error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL })
     req(tbl, nrow(tbl) > 0)
 
     has_group <- "Groupe" %in% names(tbl)
@@ -442,7 +442,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     cols <- setNames(input$sp_means_sa_cols, input$sp_means_sa_cols)
     grp  <- if (!is.null(input$sp_means_group_var) && input$sp_means_group_var != "")
               input$sp_means_group_var else NULL
-    tbl <- tryCatch(calc_means_survey(des, cols, grp), error = function(e) NULL)
+    tbl <- tryCatch(calc_means_survey(des, cols, grp), error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL })
     req(tbl, nrow(tbl) > 0)
     datatable(
       tbl |> rename(`IC bas` = IC_lo, `IC haut` = IC_hi,
@@ -474,7 +474,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
 
     tryCatch(
       calc_design_comparison(d, col_inds, col_cluster, col_strata, col_weights),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL }
     )
   })
 
@@ -482,7 +482,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     df_cmp <- .sp_cmp_r(); req(df_cmp, nrow(df_cmp) > 0)
     tryCatch(
       plot_design_comparison(df_cmp),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x = .5))
+      error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x = .5)) }
     )
   })
 
@@ -526,7 +526,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
 
     tbl <- tryCatch(
       calc_icc_table(d, inds_avail, col_cluster),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL }
     )
     req(tbl, nrow(tbl) > 0)
 
@@ -602,7 +602,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     req(col_cluster, col_cluster %in% names(d))
     tryCatch(
       calc_design_diagnostics(d, col_cluster, col_strata),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL }
     )
   })
 
@@ -643,7 +643,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     diag <- .sp_diag_r(); req(diag)
     tryCatch(
       plot_cluster_sizes(diag),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x = .5))
+      error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x = .5)) }
     )
   })
 

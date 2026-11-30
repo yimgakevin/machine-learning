@@ -8,7 +8,7 @@
 if (!exists("calc_jenks_breaks")) source("carto_expert_engine.R", local = FALSE)
 if (!exists("calc_lisa")) {
   tryCatch(source("spatial_analysis_engine.R", local = FALSE),
-           error = function(e) warning("spatial_analysis_engine nécessite spdep"))
+           error = function(e) { nutri_log_error("carto_server_outputs.R:11", e); warning("spatial_analysis_engine nécessite spdep") })
 }
 if (!exists("calc_intervention_priority")) source("carto_intelligence_engine.R", local = FALSE)
 if (!exists("predict_spatial_trend")) source("carto_predictive_engine.R", local = FALSE)
@@ -19,7 +19,7 @@ if (!exists("predict_spatial_trend")) source("carto_predictive_engine.R", local 
 observeEvent(input$carto_niveau, {
   niv <- input$carto_niveau
   if (!is.null(niv) && niv == "Arrondissement") {
-    d <- tryCatch(df_f(), error = function(e) NULL); req(!is.null(d))
+    d <- tryCatch(df_f(), error = function(e) { nutri_log_error("carto_server_outputs.R:22", e); NULL }); req(!is.null(d))
     col_arr <- detect_col(names(d), c("arrondissement","district","commune"))
     if (is.null(col_arr) || !(col_arr %in% names(d)))
       showNotification(
@@ -125,7 +125,7 @@ observeEvent(input$run_carto_lisa, {
         )
         carto_lisa_results(list(sf_data = sf_data, classification = "data_only"))
       }
-    }, error = function(e) {
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:128", e);
       showNotification(paste("❌ Erreur LISA :", e$message), type = "error")
     })
   })
@@ -249,7 +249,7 @@ observeEvent(input$run_carto_moran, {
           interpretation = "spdep non installé"
         ))
       }
-    }, error = function(e) {
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:252", e);
       showNotification(paste("❌ Erreur Moran's I :", e$message), type = "error")
     })
   })
@@ -343,7 +343,7 @@ observeEvent(input$run_carto_priority, {
       
       carto_priority_results(priority_data)
       showNotification("✅ Priorités calculées", type = "message")
-    }, error = function(e) {
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:346", e);
       showNotification(paste("❌ Erreur :", e$message), type = "error")
     })
   })
@@ -441,7 +441,7 @@ observeEvent(input$run_carto_predict, {
       
       carto_predict_results(pred_data)
       showNotification(paste0("✅ Prédictions (horizon ", horizon, " mois)"), type = "message")
-    }, error = function(e) {
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:444", e);
       showNotification(paste("❌ Erreur :", e$message), type = "error")
     })
   })
@@ -561,7 +561,7 @@ observeEvent(input$run_carto_cluster, {
         carto_cluster_results(agg)
         showNotification(paste0("✅ Clustering (", k, " clusters)"), type = "message")
       }
-    }, error = function(e) {
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:564", e);
       showNotification(paste("❌ Erreur :", e$message), type = "error")
     })
   })
@@ -899,7 +899,7 @@ output$dl_carto_report_html <- downloadHandler(
 carto_gistar_res <- reactiveVal(NULL)
 
 observeEvent(input$run_gistar, {
-  ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx))
+  ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_outputs.R:902", e); NULL }); req(!is.null(ctx))
   agg <- ctx$agg; req(!is.null(agg))
   ind <- input$carto_indicateur; req(!is.null(ind))
   niv <- ctx$niv; mc <- ctx$mc
@@ -935,14 +935,14 @@ observeEvent(input$run_gistar, {
       n_cold <- sum(grepl("Coldspot", gi$gi_class))
       showNotification(paste0("\u2705 Gi* : ", n_hot, " hotspots, ", n_cold, " coldspots"),
                        type = "message", duration = 4)
-    }, error = function(e) showNotification(paste("Erreur Gi*:", e$message), type = "error"))
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:938", e); showNotification(paste("Erreur Gi*:", e$message), type = "error") })
   })
 })
 
 output$gistar_map <- renderLeaflet({
   r <- carto_gistar_res(); req(!is.null(r))
   tryCatch(plot_getis_ord_map(r$sf, r$gi, r$col_id),
-           error = function(e) leaflet() |> addTiles())
+           error = function(e) { nutri_log_error("carto_server_outputs.R:945", e); leaflet() |> addTiles() })
 })
 
 output$gistar_info <- renderUI({
@@ -980,7 +980,7 @@ output$gistar_table <- renderDT({
 carto_eb_res <- reactiveVal(NULL)
 
 observeEvent(input$run_eb, {
-  ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx))
+  ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_outputs.R:983", e); NULL }); req(!is.null(ctx))
   agg <- ctx$agg; req(!is.null(agg))
   ind <- input$carto_indicateur; req(!is.null(ind))
 
@@ -997,13 +997,13 @@ observeEvent(input$run_eb, {
         incProgress(0.7)
         showNotification("\u2705 Lissage EB calcul\u00e9", type = "message", duration = 3)
       }
-    }, error = function(e) showNotification(paste("Erreur EB:", e$message), type = "error"))
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:1000", e); showNotification(paste("Erreur EB:", e$message), type = "error") })
   })
 })
 
 output$eb_plot <- renderPlotly({
   r <- carto_eb_res(); req(!is.null(r))
-  tryCatch(plot_eb_comparison(r$eb, r$zones), error = function(e) plotly_empty())
+  tryCatch(plot_eb_comparison(r$eb, r$zones), error = function(e) { nutri_log_error("carto_server_outputs.R:1006", e); plotly_empty() })
 })
 
 output$eb_table <- renderDT({
@@ -1065,14 +1065,14 @@ observeEvent(input$run_ipc_map, {
       carto_ipc_res(list(ipc = ipc, sf = gadm_sf, col_id = gadm_col))
       incProgress(0.7)
       showNotification("\u2705 Carte IPC/CH g\u00e9n\u00e9r\u00e9e", type = "message", duration = 3)
-    }, error = function(e) showNotification(paste("Erreur IPC:", e$message), type = "error"))
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:1068", e); showNotification(paste("Erreur IPC:", e$message), type = "error") })
   })
 })
 
 output$ipc_phase_map <- renderLeaflet({
   r <- carto_ipc_res(); req(!is.null(r))
   tryCatch(plot_ipc_map(r$sf, r$ipc, r$col_id),
-           error = function(e) leaflet() |> addTiles())
+           error = function(e) { nutri_log_error("carto_server_outputs.R:1075", e); leaflet() |> addTiles() })
 })
 
 output$ipc_phase_table <- renderDT({
@@ -1129,13 +1129,13 @@ observeEvent(input$run_forest, {
       fd <- calc_forest_data(d, col_geo, col_out, label_outcome = ind)
       carto_forest_res(fd)
       incProgress(0.7)
-    }, error = function(e) showNotification(paste("Erreur:", e$message), type = "error"))
+    }, error = function(e) { nutri_log_error("carto_server_outputs.R:1132", e); showNotification(paste("Erreur:", e$message), type = "error") })
   })
 })
 
 output$forest_plot <- renderPlotly({
   fd <- carto_forest_res(); req(!is.null(fd))
-  tryCatch(plot_forest(fd), error = function(e) plotly_empty())
+  tryCatch(plot_forest(fd), error = function(e) { nutri_log_error("carto_server_outputs.R:1138", e); plotly_empty() })
 })
 
 output$forest_table <- renderDT({
@@ -1160,7 +1160,7 @@ output$forest_table <- renderDT({
 carto_ineq_res <- reactiveVal(NULL)
 
 observeEvent(input$run_inequality, {
-  ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx))
+  ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_outputs.R:1163", e); NULL }); req(!is.null(ctx))
   agg <- ctx$agg; req(!is.null(agg))
   ind <- input$carto_indicateur; req(!is.null(ind))
 
@@ -1171,7 +1171,7 @@ observeEvent(input$run_inequality, {
       carto_ineq_res(ineq)
       showNotification("\u2705 Indices d'in\u00e9galit\u00e9 calcul\u00e9s", type = "message", duration = 3)
     }
-  }, error = function(e) showNotification(paste("Erreur:", e$message), type = "error"))
+  }, error = function(e) { nutri_log_error("carto_server_outputs.R:1174", e); showNotification(paste("Erreur:", e$message), type = "error") })
 })
 
 output$inequality_table <- renderDT({
@@ -1201,14 +1201,14 @@ output$inequality_interpretation <- renderUI({
 # ══════════════════════════════════════════════════════════════════════════════
 
 output$profile_zone_ui <- renderUI({
-  ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx))
+  ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_outputs.R:1204", e); NULL }); req(!is.null(ctx))
   agg <- ctx$agg; req(!is.null(agg))
   zones <- if ("Zone" %in% names(agg)) agg$Zone else agg[[1]]
   selectInput("profile_zone", "Zone \u00e0 profiler :", choices = zones, width = "100%")
 })
 
 observeEvent(input$run_profile, {
-  ctx <- tryCatch(get_agg(), error = function(e) NULL); req(!is.null(ctx))
+  ctx <- tryCatch(get_agg(), error = function(e) { nutri_log_error("carto_server_outputs.R:1211", e); NULL }); req(!is.null(ctx))
   agg <- ctx$agg; req(!is.null(agg), input$profile_zone)
 
   # Detecter colonnes indicateurs disponibles
@@ -1223,6 +1223,6 @@ observeEvent(input$run_profile, {
     tryCatch(
       plot_regional_profile(agg_df, input$profile_zone, inds,
                             indicator_labels = inds),
-      error = function(e) plotly_empty())
+      error = function(e) { nutri_log_error("carto_server_outputs.R:1226", e); plotly_empty() })
   })
 })

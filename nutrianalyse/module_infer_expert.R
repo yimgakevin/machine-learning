@@ -56,12 +56,12 @@ run_paired_tests <- function(x1, x2, var1_name = "X1", var2_name = "X2", alpha =
 
   # Normalité de la différence
   norm_diff <- tryCatch(shapiro.test(diff_vals[1:min(5000, n)]),
-                        error = function(e) NULL)
+                        error = function(e) { nutri_log_error("module_infer_expert.R:run_paired_tests", e); NULL })
   is_normal <- if (!is.null(norm_diff)) norm_diff$p.value >= 0.05 else FALSE
 
   # 1a. t-test apparié
   if (is_normal) {
-    res <- tryCatch(t.test(x1, x2, paired = TRUE), error = function(e) NULL)
+    res <- tryCatch(t.test(x1, x2, paired = TRUE), error = function(e) { nutri_log_error("module_infer_expert.R:run_paired_tests", e); NULL })
     if (!is.null(res)) {
       # Cohen d pour mesures appariées (dz)
       dz <- mean(diff_vals) / sd(diff_vals)
@@ -105,7 +105,7 @@ run_paired_tests <- function(x1, x2, var1_name = "X1", var2_name = "X2", alpha =
 
   # 1b. Wilcoxon signed-rank (toujours applicable)
   res <- tryCatch(wilcox.test(x1, x2, paired = TRUE, exact = FALSE, conf.int = TRUE),
-                  error = function(e) NULL)
+                  error = function(e) { nutri_log_error("module_infer_expert.R:run_paired_tests", e); NULL })
   if (!is.null(res)) {
     # Rank-biserial correlation pour mesures appariées
     r_rb <- tryCatch({
@@ -113,7 +113,7 @@ run_paired_tests <- function(x1, x2, var1_name = "X1", var2_name = "X2", alpha =
       T_plus <- sum(ranks[diff_vals > 0])
       T_minus <- sum(ranks[diff_vals < 0])
       (T_plus - T_minus) / (T_plus + T_minus)
-    }, error = function(e) NA)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:run_paired_tests", e); NA })
 
     tests[["wilcoxon_signe"]] <- list(
       nom = "Test de Wilcoxon signé (apparié)",
@@ -191,7 +191,7 @@ calc_power_analysis <- function(test_type, n, effect_size, alpha = 0.05, k = NUL
     } else {
       return(NULL)
     }
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_infer_expert.R:calc_power_analysis", e); NULL })
 
   if (is.null(result)) return(NULL)
 
@@ -215,7 +215,7 @@ calc_power_analysis <- function(test_type, n, effect_size, alpha = 0.05, k = NUL
       else if (test_type == "cor") ceiling(pwr::pwr.r.test(r = effect_size, sig.level = alpha, power = 0.80)$n)
       else if (test_type == "anova") ceiling(pwr::pwr.anova.test(k = k, f = sqrt(effect_size / (1 - effect_size)), sig.level = alpha, power = 0.80)$n)
       else NA
-    }, error = function(e) NA)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:calc_power_analysis", e); NA })
   )
 }
 
@@ -270,7 +270,7 @@ calc_bayes_factor <- function(d, var_x, var_y, test_type = "auto") {
           interpretation = interpret_bf(bf_val)
         )
       } else NULL
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:calc_bayes_factor", e); NULL })
     if (!is.null(bf)) results[["t_test"]] <- bf
   }
 
@@ -289,7 +289,7 @@ calc_bayes_factor <- function(d, var_x, var_y, test_type = "auto") {
           interpretation = interpret_bf(bf_val)
         )
       } else NULL
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:calc_bayes_factor", e); NULL })
     if (!is.null(bf)) results[["anova"]] <- bf
   }
 
@@ -307,7 +307,7 @@ calc_bayes_factor <- function(d, var_x, var_y, test_type = "auto") {
           interpretation = interpret_bf(bf_val)
         )
       } else NULL
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:calc_bayes_factor", e); NULL })
     if (!is.null(bf)) results[["cor"]] <- bf
   }
 
@@ -457,7 +457,7 @@ run_regression_diagnostics <- function(df, outcome, predictors) {
     tryCatch({
       v <- car::vif(mod)
       if (is.matrix(v)) v[, "GVIF"] else v
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:run_regression_diagnostics", e); NULL })
   } else NULL
 
   # Diagnostics globaux
@@ -468,14 +468,14 @@ run_regression_diagnostics <- function(df, outcome, predictors) {
   n_influential <- sum(cooks > 4 / nrow(df_mod))
 
   # Durbin-Watson (autocorrélation résidus)
-  dw <- tryCatch(car::durbinWatsonTest(mod), error = function(e) NULL)
+  dw <- tryCatch(car::durbinWatsonTest(mod), error = function(e) { nutri_log_error("module_infer_expert.R:run_regression_diagnostics", e); NULL })
 
   # Breusch-Pagan (hétéroscédasticité)
-  bp <- tryCatch(lmtest::bptest(mod), error = function(e) NULL)
+  bp <- tryCatch(lmtest::bptest(mod), error = function(e) { nutri_log_error("module_infer_expert.R:run_regression_diagnostics", e); NULL })
 
   # Shapiro-Wilk sur résidus
   resid_sw <- tryCatch(shapiro.test(residuals(mod)[1:min(5000, length(residuals(mod)))]),
-                        error = function(e) NULL)
+                        error = function(e) { nutri_log_error("module_infer_expert.R:run_regression_diagnostics", e); NULL })
 
   list(
     model = mod,
@@ -589,7 +589,7 @@ plot_regression_diagnostics <- function(reg_res) {
     } else {
       p1
     }
-  }, error = function(e) p1)
+  }, error = function(e) { nutri_log_error("module_infer_expert.R:plot_regression_diagnostics", e); p1 })
 
   combined
 }
@@ -605,7 +605,7 @@ run_friedman_test <- function(df, measures, id_var = NULL, alpha = 0.05) {
 
   mat <- as.matrix(df_sel)
 
-  res <- tryCatch(friedman.test(mat), error = function(e) NULL)
+  res <- tryCatch(friedman.test(mat), error = function(e) { nutri_log_error("module_infer_expert.R:run_friedman_test", e); NULL })
   if (is.null(res)) return(NULL)
 
   n <- nrow(mat); k <- ncol(mat)
@@ -637,7 +637,7 @@ run_friedman_test <- function(df, measures, id_var = NULL, alpha = 0.05) {
         )
       }
       dplyr::bind_rows(rows)
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_infer_expert.R:run_friedman_test", e); NULL })
   }
 
   list(
@@ -764,7 +764,7 @@ run_brunner_munzel <- function(x1, x2, alpha = 0.05) {
 
   res <- tryCatch({
     lawstat::brunner.munzel.test(x1, x2)
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_infer_expert.R:run_brunner_munzel", e); NULL })
 
   if (is.null(res)) return(NULL)
 
