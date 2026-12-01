@@ -214,8 +214,8 @@ mod_import_server <- function(id, raw_data, mapped_data, map_cols) {
       df <- raw_data(); req(df)
       m  <- build_manual_map()
       map_cols(m)
-      df_enrich <- tryCatch(calc_indicateurs(df, m), error=function(e) df)
-      df_enrich <- tryCatch(ensure_sa_columns(df_enrich), error=function(e) df_enrich)
+      df_enrich <- tryCatch(calc_indicateurs(df, m), error=function(e) { nutri_log_error("mod_import.R:mod_import_server", e); df })
+      df_enrich <- tryCatch(ensure_sa_columns(df_enrich), error=function(e) { nutri_log_error("mod_import.R:mod_import_server", e); df_enrich })
       mapped_data(df_enrich)
       showNotification("✅ Mappeur appliqué — indicateurs recalculés", type="message", duration=3)
     })
@@ -326,8 +326,8 @@ mod_import_server <- function(id, raw_data, mapped_data, map_cols) {
         raw_data(as.data.frame(res$data))
         m <- auto_detect(res$data)
         map_cols(m)
-        df_enrich <- tryCatch(calc_indicateurs(res$data, m), error = function(e) res$data)
-        df_enrich <- tryCatch(ensure_sa_columns(df_enrich), error = function(e) df_enrich)
+        df_enrich <- tryCatch(calc_indicateurs(res$data, m), error = function(e) { nutri_log_error("mod_import.R:mod_import_server", e); res$data })
+        df_enrich <- tryCatch(ensure_sa_columns(df_enrich), error = function(e) { nutri_log_error("mod_import.R:mod_import_server", e); df_enrich })
         mapped_data(as.data.frame(df_enrich))
 
         showNotification(
@@ -385,8 +385,8 @@ mod_import_server <- function(id, raw_data, mapped_data, map_cols) {
         raw_data(as.data.frame(df))
         m <- auto_detect(df)
         map_cols(m)
-        df_enrich <- tryCatch(calc_indicateurs(df, m), error = function(e) df)
-        df_enrich <- tryCatch(ensure_sa_columns(df_enrich), error = function(e) df_enrich)
+        df_enrich <- tryCatch(calc_indicateurs(df, m), error = function(e) { nutri_log_error("mod_import.R:mod_import_server", e); df })
+        df_enrich <- tryCatch(ensure_sa_columns(df_enrich), error = function(e) { nutri_log_error("mod_import.R:mod_import_server", e); df_enrich })
         mapped_data(as.data.frame(df_enrich))
 
         showNotification(

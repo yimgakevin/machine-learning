@@ -155,7 +155,7 @@ qualiteAutoServer <- function(id, df_f, map_cols, audit_log = NULL, lang = react
       # Chi-squared test
       chi_test <- tryCatch(
         chisq.test(as.numeric(freq)),
-        error = function(e) list(p.value=NA)
+        error = function(e) { nutri_log_error("mod_qualite_auto.R:qualiteAutoServer", e); list(p.value=NA) }
       )
 
       # Classification SMART

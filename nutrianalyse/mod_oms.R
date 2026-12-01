@@ -148,7 +148,7 @@ mod_oms_server <- function(id, df_f, map_cols, vars_cat, has_oms, filter_context
     output$oms_design_note <- renderUI({
       da <- expert_design_args(input, "oms")
       actif <- !is.null(da$cluster) || !is.null(da$strata) || !is.null(da$weights)
-      tbl <- tryCatch(oms_tbl(), error = function(e) NULL)
+      tbl <- tryCatch(oms_tbl(), error = function(e) { nutri_log_error("mod_oms.R:mod_oms_server", e); NULL })
       deff <- if (!is.null(tbl) && "DEFF" %in% names(tbl)) suppressWarnings(mean(tbl$DEFF, na.rm = TRUE)) else NA_real_
       tags$div(style = "font-size:12px;color:#555;background:#f8f9fa;padding:8px 12px;border-radius:6px;",
         icon("circle-info"), " Plan de sondage : ", tags$b(if (actif) "actif" else "inactif"),
@@ -264,7 +264,7 @@ mod_oms_server <- function(id, df_f, map_cols, vars_cat, has_oms, filter_context
 
     expert_export_server(input, output, session, "oms", reactive({
       d <- df_f()
-      list(`Prévalences` = tryCatch(oms_tbl(), error = function(e) NULL),
+      list(`Prévalences` = tryCatch(oms_tbl(), error = function(e) { nutri_log_error("mod_oms.R:mod_oms_server", e); NULL }),
            `Qualité` = if (!is.null(d)) expert_quality(d, intersect(names(oms_labels), names(d))) else NULL)
     }))
 

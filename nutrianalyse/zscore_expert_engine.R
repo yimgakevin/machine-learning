@@ -333,7 +333,7 @@ calc_quality_score_expert <- function(d,
   # ─ CRITÈRE 8 : Normalité (Shapiro-Wilk) ─
   if (length(z_vals_whz) > 5 && length(z_vals_whz) <= 5000) {
     sw_test <- tryCatch(shapiro.test(sample(z_vals_whz, min(length(z_vals_whz), 5000))),
-                        error = function(e) NULL)
+                        error = function(e) { nutri_log_error("zscore_expert_engine.R:calc_quality_score_expert", e); NULL })
     p_value <- if (!is.null(sw_test)) sw_test$p.value else NA_real_
 
     if (isTRUE(p_value > 0.05)) {
@@ -362,8 +362,8 @@ calc_quality_score_expert <- function(d,
   crit_scores[8, ] <- list("8. Normalit\u00e9 (Shapiro)", crit8_score, crit8_note, crit8_sev)
 
   # ─ CRITÈRE 9 : Skewness & Kurtosis ─
-  skew_whz <- tryCatch(e1071::skewness(z_vals_whz, na.rm = TRUE), error = function(e) NA_real_)
-  kurt_whz <- tryCatch(e1071::kurtosis(z_vals_whz, na.rm = TRUE), error = function(e) NA_real_)
+  skew_whz <- tryCatch(e1071::skewness(z_vals_whz, na.rm = TRUE), error = function(e) { nutri_log_error("zscore_expert_engine.R:calc_quality_score_expert", e); NA_real_ })
+  kurt_whz <- tryCatch(e1071::kurtosis(z_vals_whz, na.rm = TRUE), error = function(e) { nutri_log_error("zscore_expert_engine.R:calc_quality_score_expert", e); NA_real_ })
 
   if (isTRUE(abs(skew_whz) < 0.5) && isTRUE(abs(kurt_whz) < 1)) {
     crit9_score <- 100
@@ -393,7 +393,7 @@ calc_quality_score_expert <- function(d,
         dplyr::group_by(!!rlang::sym(col_team)) |>
         dplyr::summarise(sd = sd(!!rlang::sym(col_whz), na.rm = TRUE), n = dplyr::n(), .groups = "drop") |>
         dplyr::filter(n > 5)
-    }, error = function(e) tibble::tibble())
+    }, error = function(e) { nutri_log_error("zscore_expert_engine.R:calc_quality_score_expert", e); tibble::tibble() })
 
     if (nrow(team_sds) > 1) {
       sd_mean <- mean(team_sds$sd, na.rm = TRUE)

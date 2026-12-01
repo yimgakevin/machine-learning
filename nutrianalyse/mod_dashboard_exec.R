@@ -208,7 +208,7 @@ dashboardExecServer <- function(id, df_f, map_cols, mapped_data,
         tryCatch(audit_log(list(
           timestamp = Sys.time(), action = "dashboard_refresh",
           module = "Dashboard Exécutif", details = "Actualisation manuelle"
-        )), error = function(e) NULL)
+        )), error = function(e) { nutri_log_error("mod_dashboard_exec.R:dashboardExecServer", e); NULL })
       }
       showNotification("\u2705 Dashboard actualisé", type = "message", duration = 2)
     })

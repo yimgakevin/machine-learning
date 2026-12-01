@@ -229,7 +229,7 @@ epidemioServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           res_2x2(r)
           if (is.null(r)) showNotification("⚠️ Tableau 2×2 impossible (données insuffisantes)", type = "warning")
           else showNotification("✅ Analyse 2×2 terminée", type = "message")
-        }, error = function(e) showNotification(paste("❌ Erreur :", e$message), type = "error"))
+        }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); showNotification(paste("❌ Erreur :", e$message), type = "error") })
       })
     })
 
@@ -320,7 +320,7 @@ epidemioServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           if (input$multi_show_sig && !is.null(r)) r <- r |> filter(Sig != "NS")
           res_multi(r)
           showNotification(paste0("✅ ", length(input$vars_multi), " expositions analysées"), type = "message")
-        }, error = function(e) showNotification(paste("❌ Erreur :", e$message), type = "error"))
+        }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); showNotification(paste("❌ Erreur :", e$message), type = "error") })
       })
     })
 
@@ -381,7 +381,7 @@ epidemioServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           r <- cochran_armitage_test(d, input$var_ord, input$var_out_ca)
           ca_res(r)
           showNotification("✅ Test de tendance terminé", type = "message")
-        }, error = function(e) showNotification(paste("❌ Erreur :", e$message), type = "error"))
+        }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); showNotification(paste("❌ Erreur :", e$message), type = "error") })
       })
     })
 
@@ -423,7 +423,7 @@ epidemioServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                title = "Tendance dose-réponse") +
           theme_minimal(base_size = 11)
         ggplotly(p, tooltip = "text")
-      }, error = function(e) plotly_empty())
+      }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); plotly_empty() })
     })
 
     output$ca_table <- renderDT({
@@ -434,7 +434,7 @@ epidemioServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         tibble(Niveau = rownames(tbl), Cas = tbl[, 2], Total = rowSums(tbl),
                `Proportion (%)` = round(tbl[, 2] / rowSums(tbl) * 100, 1)) |>
           datatable(rownames = FALSE, options = list(dom = "t"), class = "compact stripe hover")
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); NULL })
     })
 
     # ════════════════════════════════════════════════════════════════════════
@@ -457,22 +457,22 @@ epidemioServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
               tibble(Strate = as.character(sv), N = r$n,
                      OR = round(r$or, 3), OR_lo = round(r$or_lo, 3), OR_hi = round(r$or_hi, 3),
                      RR = round(r$rr, 3), p_chi2 = round(r$chi2_p, 4))
-            }, error = function(e) NULL)
+            }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); NULL })
           })
 
           # OR Mantel-Haenszel via epiR ou manuellem
           tbl_3d <- tryCatch({
             table(d[[input$expo_mh]], d[[input$out_mh]], d[[input$strata_mh]])
-          }, error = function(e) NULL)
+          }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); NULL })
 
           mh_test <- if (!is.null(tbl_3d) && length(dim(tbl_3d)) == 3) {
-            tryCatch(mantelhaen.test(tbl_3d), error = function(e) NULL)
+            tryCatch(mantelhaen.test(tbl_3d), error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); NULL })
           }
 
           mh_res(list(strata = strata_results, mh_test = mh_test,
                       expo = input$expo_mh, out = input$out_mh, strat = input$strata_mh))
           showNotification(paste0("✅ ", length(strata_vals), " strates analysées"), type = "message")
-        }, error = function(e) showNotification(paste("❌ Erreur :", e$message), type = "error"))
+        }, error = function(e) { nutri_log_error("mod_epidemio.R:epidemioServer", e); showNotification(paste("❌ Erreur :", e$message), type = "error") })
       })
     })
 

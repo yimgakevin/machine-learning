@@ -156,7 +156,7 @@ mod_clust_server <- function(id, df_f, vars_num, gpal, gprimary) {
             paste0("✅ ", res_clust$method, " : ", res_clust$k, " clusters — ",
                    nrow(d_num), " observations"),
             type="message", duration=4)
-        }, error=function(e) showNotification(paste("❌ Erreur:", e$message), type="error", duration=8))
+        }, error=function(e) { nutri_log_error("mod_clust.R:mod_clust_server", e); showNotification(paste("❌ Erreur:", e$message), type="error", duration=8) })
       })
     })
 
@@ -308,7 +308,7 @@ mod_clust_server <- function(id, df_f, vars_num, gpal, gprimary) {
                                                `Nb clusters` = NA_integer_, `Silhouette` = NA_real_))
         sil <- tryCatch({
           if (length(unique(cl)) > 1) mean(cluster::silhouette(cl, dist(ds))[, 3]) else NA_real_
-        }, error = function(e) NA_real_)
+        }, error = function(e) { nutri_log_error("mod_clust.R:mod_clust_server", e); NA_real_ })
         tibble::tibble(Methode = methods[i], `ARI vs partition` = round(expert_ari(cur, cl), 3),
                        `Nb clusters` = length(unique(cl)), `Silhouette` = round(sil, 3))
       })

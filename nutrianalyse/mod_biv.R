@@ -320,8 +320,8 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
         } else {
           plotly_empty()|>layout(title=list(text="Sélectionnez un type",x=.5))
         }
-      },error=function(e)
-        plotly_empty()|>layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+      },error=function(e){ nutri_log_error("mod_biv.R:mod_biv_server", e);
+        plotly_empty()|>layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
     })
 
     # ── Statistiques expertes : tailles d'effet & tests multiples ────────
@@ -352,7 +352,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
 
     output$biv_multi_note <- renderUI({
       req(input$biv_y)
-      n <- tryCatch(nrow(biv_multi()), error = function(e) 0)
+      n <- tryCatch(nrow(biv_multi()), error = function(e) { nutri_log_error("mod_biv.R:mod_biv_server", e); 0 })
       tags$div(style="font-size:12px;color:#555;background:#f8f9fa;padding:8px 12px;border-radius:6px;",
         icon("layer-group"), " Tests de ", tags$b(input$biv_y), " contre toutes les autres variables (",
         n, " tests), p ajustées par Benjamini-Hochberg (contrôle du FDR à 5 %).")

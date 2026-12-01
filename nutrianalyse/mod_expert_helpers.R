@@ -56,7 +56,7 @@ expert_design <- function(d, cluster = NULL, strata = NULL, weights = NULL) {
     } else {
       survey::svydesign(ids = ~.psu, weights = ~.w, data = d2)
     }
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_design", e); NULL })
 }
 
 # ── 4. Prévalence + IC (design-based si demandé, Wilson sinon) ──────────────
@@ -83,7 +83,7 @@ expert_prev <- function(d, var, label = var, cluster = NULL, strata = NULL,
         se <- as.numeric(survey::SE(m))[1]
         ci <- tryCatch(as.numeric(stats::confint(
           survey::svyciprop(~.y, des, method = "logit"))),
-          error = function(e) c(max(0, p - 1.96 * se), min(1, p + 1.96 * se)))
+          error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_prev", e); c(max(0, p - 1.96 * se), min(1, p + 1.96 * se)) })
         if (length(ci) < 2 || any(!is.finite(ci))) ci <- c(max(0, p - 1.96 * se), min(1, p + 1.96 * se))
         deff <- if (is.finite(se) && se > 0 && p > 0 && p < 1) se^2 / (p * (1 - p) / n) else NA_real_
         tibble::tibble(
@@ -93,7 +93,7 @@ expert_prev <- function(d, var, label = var, cluster = NULL, strata = NULL,
           `IC haut (%)` = round(min(1, ci[2]) * 100, 1),
           DEFF = round(deff, 2), Methode = "Design-based"
         )
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_prev", e); NULL })
       if (!is.null(est)) return(est)
     }
   }
@@ -158,10 +158,10 @@ expert_strat_test <- function(d, var, by) {
       list(nom = "Chi² de Pearson", stat = as.numeric(ct$statistic),
            df = as.numeric(ct$parameter), p = ct$p.value)
     }
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_strat_test", e); NULL })
   if (is.null(test)) return(NULL)
   v <- tryCatch(sqrt(as.numeric(suppressWarnings(stats::chisq.test(tab, correct = FALSE))$statistic) /
-                       (n * (min(dim(tab)) - 1))), error = function(e) NA_real_)
+                       (n * (min(dim(tab)) - 1))), error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_strat_test", e); NA_real_ })
   tibble::tibble(
     Strate = by, Test = test$nom, Statistique = round(test$stat, 3),
     ddl = test$df, p = test$p, `V de Cramér` = round(v, 3), N = n
@@ -198,7 +198,7 @@ expert_rate <- function(d, events, time, label = "Taux", cluster = NULL,
           `IC haut` = round(ci[1, 2] * scale, 4),
           Methode = "Design-based (svyratio)"
         )
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_rate", e); NULL })
       if (!is.null(est)) return(est)
     }
   }
@@ -236,7 +236,7 @@ expert_rate_by <- function(d, events, time, by, label = "Taux", cluster = NULL,
     tibble::tibble(Test = "GLM quasi-Poisson (offset temps-personne)",
                    Statistique = round(a[["F"]][2], 3), ddl = a[["Df"]][2],
                    p = p, N = nrow(d2))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_rate_by", e); NULL })
   list(table = tab, test = test)
 }
 
@@ -295,7 +295,7 @@ expert_uni_table <- function(d, var, cluster = NULL, strata = NULL, weights = NU
             Valeur = c(round(as.numeric(stats::coef(m))[1], 3),
                        round(ci[1, 1], 3), round(ci[1, 2], 3))
           )
-        }, error = function(e) NULL)
+        }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_uni_table", e); NULL })
         if (!is.null(est)) s <- dplyr::bind_rows(s, est)
       }
     }
@@ -326,7 +326,7 @@ expert_multi_tests <- function(d, y, x_vars) {
       } else {
         auto_test(d, v, y, tx, ty)
       }
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_multi_tests", e); NULL })
     if (is.null(res) || is.null(res$p) || length(res$p) == 0 || is.na(res$p)) return(NULL)
     tibble::tibble(Variable = v, Test = res$nom,
                    Statistique = suppressWarnings(as.numeric(res$stat)),
@@ -361,7 +361,7 @@ expert_recluster <- function(d_scaled, method, k, eps = 0.5, minPts = 5) {
       if (!requireNamespace("dbscan", quietly = TRUE)) return(NULL)
       dbscan::dbscan(d_scaled, eps = eps, minPts = minPts)$cluster
     }
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_recluster", e); NULL })
 }
 
 expert_bootstrap_stability <- function(d_scaled, clusters, method, k, eps = 0.5,
@@ -389,7 +389,7 @@ expert_num_summary <- function(x) {
   q <- stats::quantile(xv, c(.25, .5, .75), na.rm = TRUE)
   iqr <- q[3] - q[1]
   out <- if (is.finite(iqr) && iqr > 0) sum(xv < q[1] - 3 * iqr | xv > q[3] + 3 * iqr) else 0L
-  shp <- if (nv >= 3 && nv <= 5000) tryCatch(stats::shapiro.test(xv)$p.value, error = function(e) NA_real_) else NA_real_
+  shp <- if (nv >= 3 && nv <= 5000) tryCatch(stats::shapiro.test(xv)$p.value, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_num_summary", e); NA_real_ }) else NA_real_
   sk <- if (nv > 2) mean((xv - m)^3) / (mean((xv - m)^2)^1.5) else NA_real_
   ku <- if (nv > 3) mean((xv - m)^4) / (mean((xv - m)^2)^2) - 3 else NA_real_
   tibble::tibble(
@@ -435,14 +435,14 @@ expert_effect_sizes <- function(d, x, y) {
       sp <- sqrt(((length(a) - 1) * stats::var(a) + (length(b) - 1) * stats::var(b)) /
                    max(1, length(a) + length(b) - 2))
       dcohen <- if (is.finite(sp) && sp > 0) (mean(a) - mean(b)) / sp else NA_real_
-      wt <- tryCatch(suppressWarnings(stats::wilcox.test(a, b)$p.value), error = function(e) NA_real_)
+      wt <- tryCatch(suppressWarnings(stats::wilcox.test(a, b)$p.value), error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_effect_sizes", e); NA_real_ })
       rows[[length(rows) + 1]] <- tibble::tibble(
         Mesure = c("Moyenne groupe 1", "Moyenne groupe 2", "Différence",
                    "d de Cohen", "p Wilcoxon", "N"),
         Valeur = c(round(mean(a), 3), round(mean(b), 3), round(mean(a) - mean(b), 3),
                    round(dcohen, 3), round(wt, 4), length(v)))
     } else {
-      kw <- tryCatch(suppressWarnings(stats::kruskal.test(v ~ g)$p.value), error = function(e) NA_real_)
+      kw <- tryCatch(suppressWarnings(stats::kruskal.test(v ~ g)$p.value), error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_effect_sizes", e); NA_real_ })
       rows[[length(rows) + 1]] <- tibble::tibble(
         Mesure = c("Groupes", "p Kruskal-Wallis", "N"),
         Valeur = c(length(lv), round(kw, 4), length(v)))
@@ -600,7 +600,7 @@ expert_export_server <- function(input, output, session, prefix, tables) {
     expert_mask_small(x)
   }
   clean_tables <- function() {
-    tl <- tryCatch(tables(), error = function(e) NULL)
+    tl <- tryCatch(tables(), error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_export_server", e); NULL })
     if (is.null(tl)) return(list())
     tl <- tl[vapply(tl, function(x) !is.null(x) && nrow(as.data.frame(x)) > 0, logical(1))]
     lapply(tl, mask_small)

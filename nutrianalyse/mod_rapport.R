@@ -259,7 +259,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
           theme_minimal(base_size = 11) +
           coord_flip()
         ggplotly(p, tooltip = "text")
-      }, error = function(e) plotly_empty())
+      }, error = function(e) { nutri_log_error("mod_rapport.R:rapportServer", e); plotly_empty() })
     })
 
     # ── Checklist ───────────────────────────────────────────────────────────
@@ -311,6 +311,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
             print(doc, target = f)
             showNotification("✅ Rapport Word généré", type = "message")
           }, error = function(e) {
+            nutri_log_error("mod_rapport.R:rapportServer", e);
             tryCatch({
               doc <- officer::read_docx() |>
                 officer::body_add_par(input$rpt_title, style = "heading 1") |>
@@ -318,7 +319,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
                 officer::body_add_par(paste("Observations :", nrow(d))) |>
                 officer::body_add_par(paste("Erreur rencontrée :", e$message))
               print(doc, target = f)
-            }, error = function(e2) writeLines(paste("Erreur:", e2$message), f))
+            }, error = function(e2) { nutri_log_error("mod_rapport.R:rapportServer", e2); writeLines(paste("Erreur:", e2$message), f) })
           })
         })
       }
@@ -336,7 +337,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
           env <- new.env(parent = globalenv()); env$df <- d; env$m <- map_cols()
           rmarkdown::render(tmp, output_file = html, envir = env, quiet = TRUE)
           pagedown::chrome_print(html, output = f, timeout = 120)
-        }, error = function(e) writeLines(paste("Erreur PDF:", e$message), f))
+        }, error = function(e) { nutri_log_error("mod_rapport.R:rapportServer", e); writeLines(paste("Erreur PDF:", e$message), f) })
       }
     )
 
@@ -350,7 +351,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
           tmp <- tempfile(fileext = ".Rmd"); writeLines(rmd, tmp)
           env <- new.env(parent = globalenv()); env$df <- d; env$m <- map_cols()
           rmarkdown::render(tmp, output_file = f, envir = env, quiet = TRUE)
-        }, error = function(e) writeLines(paste("Erreur HTML:", e$message), f))
+        }, error = function(e) { nutri_log_error("mod_rapport.R:rapportServer", e); writeLines(paste("Erreur HTML:", e$message), f) })
       }
     )
 
@@ -385,7 +386,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
                      Min = round(min(d[[v]], na.rm = TRUE), 2),
                      Max = round(max(d[[v]], na.rm = TRUE), 2),
                      `% NA` = round(mean(is.na(d[[v]])) * 100, 1))
-            }), error = function(e) tibble(Message = e$message))
+            }), error = function(e) { nutri_log_error("mod_rapport.R:rapportServer", e); tibble(Message = e$message) })
         }
 
         # Indicateurs OMS
@@ -405,7 +406,7 @@ rapportServer <- function(id, df_f, map_cols, mapped_data, lang = reactive("fr")
                        IC95_hi = round(ic["upper"], 1),
                        N = n,
                        Cas = k)
-              }), error = function(e) tibble(Message = e$message))
+              }), error = function(e) { nutri_log_error("mod_rapport.R:rapportServer", e); tibble(Message = e$message) })
           }
         }
 

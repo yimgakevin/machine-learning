@@ -36,6 +36,7 @@ kobo_test_connection <- function(server_url, token) {
       list(ok = FALSE, msg = paste0("Erreur HTTP ", httr::status_code(resp)))
     }
   }, error = function(e) {
+    nutri_log_error("module_kobo_import.R:kobo_test_connection", e);
     list(ok = FALSE, msg = paste0("Erreur réseau : ", e$message))
   })
 }
@@ -63,6 +64,7 @@ kobo_list_forms <- function(server_url, token, limit = 100) {
     })
     list(ok = TRUE, forms = forms, count = body$count %||% length(forms))
   }, error = function(e) {
+    nutri_log_error("module_kobo_import.R:kobo_list_forms", e);
     list(ok = FALSE, msg = paste0("Erreur : ", e$message))
   })
 }
@@ -92,6 +94,7 @@ kobo_download_data <- function(server_url, token, asset_uid, format = "json") {
     list(ok = TRUE, data = df, n_rows = nrow(df), n_cols = ncol(df),
          total = body$count %||% nrow(df))
   }, error = function(e) {
+    nutri_log_error("module_kobo_import.R:kobo_download_data", e);
     list(ok = FALSE, msg = paste0("Erreur : ", e$message))
   })
 }
@@ -277,6 +280,7 @@ import_kobo_file <- function(file_path) {
     df <- kobo_clean_columns(as.data.frame(df))
     as_tibble(df)
   }, error = function(e) {
+    nutri_log_error("module_kobo_import.R:import_kobo_file", e);
     NULL
   })
 }

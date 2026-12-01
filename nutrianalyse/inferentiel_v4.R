@@ -12,7 +12,7 @@ check_normality <- function(x, label = "X") {
     return(list(ok = FALSE, W = NA, p = NA,
                 detail = paste0(label, " : n < 3, test impossible")))
   }
-  sw <- tryCatch(shapiro.test(x_clean), error = function(e) NULL)
+  sw <- tryCatch(shapiro.test(x_clean), error = function(e) { nutri_log_error("inferentiel_v4.R:check_normality", e); NULL })
   if (is.null(sw)) {
     return(list(ok = FALSE, W = NA, p = NA,
                 detail = paste0(label, " : erreur Shapiro-Wilk")))
@@ -30,7 +30,7 @@ check_normality <- function(x, label = "X") {
 check_homoscedasticity <- function(y, x) {
   p_val <- tryCatch({
     car::leveneTest(y ~ as.factor(x))$`Pr(>F)`[1]
-  }, error = function(e) NA)
+  }, error = function(e) { nutri_log_error("inferentiel_v4.R:check_homoscedasticity", e); NA })
   if (is.na(p_val)) {
     return(list(ok = FALSE, p = NA,
                 detail = "Test de Levene non applicable"))
@@ -128,7 +128,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
     n_tot <- sum(tbl)
 
     # Chi² simulé pour V de Cramér dans tous les cas
-    chi2_sim <- tryCatch(chisq.test(tbl, correct = FALSE), error = function(e) NULL)
+    chi2_sim <- tryCatch(chisq.test(tbl, correct = FALSE), error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
     min_exp  <- if (!is.null(chi2_sim)) min(chi2_sim$expected) else 0
     cramer_v <- if (!is.null(chi2_sim))
       round(sqrt(as.numeric(chi2_sim$statistic) / (n_tot * (min(niv_x, niv_y) - 1))), 4)
@@ -181,7 +181,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
     # ── Test 2 : Fisher exact ──
     fisher_res <- tryCatch(
       fisher.test(tbl, simulate.p.value = TRUE, B = 10000),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL }
     )
     fisher_conds <- list(
       list(nom = "Type de variables", ok = TRUE,
@@ -252,7 +252,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
     student_valide <- norm_y$ok && homosc$ok
 
     if (student_valide) {
-      res <- tryCatch(t.test(g1, g2, var.equal = TRUE), error = function(e) NULL)
+      res <- tryCatch(t.test(g1, g2, var.equal = TRUE), error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
       if (!is.null(res)) {
         cd <- calc_cohen_d(g1, g2)
         tests[["student"]] <- list(
@@ -295,7 +295,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
     welch_valide <- norm_y$ok  # Welch ne nécessite que la normalité
 
     if (welch_valide) {
-      res <- tryCatch(t.test(g1, g2, var.equal = FALSE), error = function(e) NULL)
+      res <- tryCatch(t.test(g1, g2, var.equal = FALSE), error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
       if (!is.null(res)) {
         cd <- calc_cohen_d(g1, g2)
         tests[["welch"]] <- list(
@@ -333,11 +333,11 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
            detail = "Aucune hypothèse de normalité requise ✓")
     )
     res <- tryCatch(wilcox.test(g1, g2, exact = FALSE, conf.int = TRUE),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
     if (!is.null(res)) {
       n_tot <- n1 + n2
       r_eff <- tryCatch(abs(qnorm(res$p.value / 2)) / sqrt(n_tot),
-                         error = function(e) NA)
+                         error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NA })
       tests[["mannwhitney"]] <- list(
         nom = "Test de Mann-Whitney-Wilcoxon",
         h0 = paste0("H₀ : Distributions identiques de « ", var_y, " » dans les 2 groupes"),
@@ -381,7 +381,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
         mod <- aov(y ~ as.factor(x))
         s   <- summary(mod)[[1]]
         list(mod = mod, s = s)
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
 
       if (!is.null(res)) {
         s <- res$s
@@ -395,7 +395,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
         if (p_val < alpha) {
           tk <- tryCatch({
             TukeyHSD(res$mod)[[1]]
-          }, error = function(e) NULL)
+          }, error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
           if (!is.null(tk)) {
             sig_pairs <- which(tk[, "p adj"] < alpha)
             if (length(sig_pairs) > 0) {
@@ -449,14 +449,14 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
     welch_anova_valide <- norm_y$ok
 
     if (welch_anova_valide) {
-      res <- tryCatch(oneway.test(y ~ as.factor(x)), error = function(e) NULL)
+      res <- tryCatch(oneway.test(y ~ as.factor(x)), error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
       if (!is.null(res)) {
         # Calculer eta² approximatif via somme des carrés
         eta2_approx <- tryCatch({
           mod <- aov(y ~ as.factor(x))
           s <- summary(mod)[[1]]
           round(s[1, "Sum Sq"] / sum(s[, "Sum Sq"]), 4)
-        }, error = function(e) NA)
+        }, error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NA })
 
         tests[["welch_anova"]] <- list(
           nom = "ANOVA de Welch (variances inégales)",
@@ -492,7 +492,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
       list(nom = "Non paramétrique", ok = TRUE,
            detail = "Aucune hypothèse de normalité ou homoscédasticité ✓")
     )
-    res <- tryCatch(kruskal.test(y ~ as.factor(x)), error = function(e) NULL)
+    res <- tryCatch(kruskal.test(y ~ as.factor(x)), error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
     if (!is.null(res)) {
       n_tot <- sum(!is.na(y)); k <- n_grp
       eps2 <- round(max(0, (res$statistic - k + 1) / (n_tot - k)), 4)
@@ -513,7 +513,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
           } else {
             "Post-hoc Dunn (BH) : Aucune paire significative"
           }
-        }, error = function(e) NULL)
+        }, error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
         posthoc_txt <- ph
       }
 
@@ -554,7 +554,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
     pearson_valide <- norm_x$ok && norm_y$ok
 
     if (pearson_valide) {
-      res <- tryCatch(cor.test(x, y, method = "pearson"), error = function(e) NULL)
+      res <- tryCatch(cor.test(x, y, method = "pearson"), error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
       if (!is.null(res)) {
         tests[["pearson"]] <- list(
           nom = "Corrélation de Pearson",
@@ -597,7 +597,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
            detail = "Aucune hypothèse de normalité requise ✓")
     )
     res <- tryCatch(cor.test(x, y, method = "spearman", exact = FALSE),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
     if (!is.null(res)) {
       tests[["spearman"]] <- list(
         nom = "Corrélation de Spearman",
@@ -625,7 +625,7 @@ run_all_tests <- function(d, var_x, var_y, alpha = 0.05) {
            detail = "Robuste aux ex-aequo et petits échantillons ✓")
     )
     res <- tryCatch(cor.test(x, y, method = "kendall", exact = FALSE),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("inferentiel_v4.R:run_all_tests", e); NULL })
     if (!is.null(res)) {
       tests[["kendall"]] <- list(
         nom = "Corrélation de Kendall",
@@ -856,7 +856,7 @@ make_infer_plot <- function(d, var_x, var_y, alpha = 0.05) {
     # Quanti × Quanti → Scatter
     } else if (is_num_x && is_num_y) {
       rho <- tryCatch(cor.test(d[[var_x]], d[[var_y]], method = "spearman", exact = FALSE),
-                      error = function(e) NULL)
+                      error = function(e) { nutri_log_error("inferentiel_v4.R:make_infer_plot", e); NULL })
       p <- ggplot(d, aes(x = .data[[var_x]], y = .data[[var_y]],
                           text = paste0(var_x, "=", round(.data[[var_x]], 2),
                                         "\n", var_y, "=", round(.data[[var_y]], 2)))) +
@@ -877,8 +877,8 @@ make_infer_plot <- function(d, var_x, var_y, alpha = 0.05) {
     } else {
       plotly_empty() |> layout(title = list(text = "Type de variables non pris en charge", x = .5))
     }
-  }, error = function(e)
-    plotly_empty() |> layout(title = list(text = paste("Erreur graphique:", e$message), x = .5))
+  }, error = function(e){ nutri_log_error("inferentiel_v4.R:make_infer_plot", e);
+    plotly_empty() |> layout(title = list(text = paste("Erreur graphique:", e$message), x = .5)) }
   )
 }
 

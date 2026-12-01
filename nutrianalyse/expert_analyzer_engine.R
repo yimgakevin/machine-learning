@@ -60,6 +60,7 @@ execute_analysis <- function(df, action, variables = NULL) {
       list(success = FALSE, error = sprintf("Action '%s' non implémentée", action))
     )
   }, error = function(e) {
+    nutri_log_error("expert_analyzer_engine.R:execute_analysis", e);
     list(success = FALSE, error = conditionMessage(e))
   })
   

@@ -147,7 +147,7 @@ calc_wash_indicators <- function(d, col_water_source = NULL, col_water_time = NU
     )
 
     list(results = results, jmp_ladder = jmp_ladder)
-  }, error = function(e) list(results = list(), jmp_ladder = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_wash.R:calc_wash_indicators", e); list(results = list(), jmp_ladder = data.frame(), error = conditionMessage(e)) })
 }
 
 # ── Helper IC binomial ───────────────────────────────────────────────────────
@@ -179,7 +179,7 @@ plot_wash_ladder <- function(wash_res) {
                     caption = "Ligne pointillée = seuil 80% (Sphère)") +
       ggplot2::theme_minimal() +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_wash.R:plot_wash_ladder", e); NULL })
 }
 
 # ── KPI WASH ─────────────────────────────────────────────────────────────────

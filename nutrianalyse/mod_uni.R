@@ -214,7 +214,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
 
         } else if (type == "qqplot") {
           sw <- tryCatch(shapiro.test(na.omit(d[[v]])[1:min(5000,sum(!is.na(d[[v]])))]),
-                         error=function(e) NULL)
+                         error=function(e) { nutri_log_error("mod_uni.R:mod_uni_server", e); NULL })
           p <- ggplot(d,aes(sample=.data[[v]]))+
             stat_qq(color=gprimary(),alpha=.6,size=1.8)+
             stat_qq_line(color=C$rouge,linewidth=1)+
@@ -266,8 +266,8 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
         } else {
           plotly_empty() |> layout(title=list(text="Sélectionnez un type de graphique",x=.5))
         }
-      }, error=function(e)
-        plotly_empty()|>layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+      }, error=function(e){ nutri_log_error("mod_uni.R:mod_uni_server", e);
+        plotly_empty()|>layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
     }
 
     output$uni_plot_ui <- renderUI({

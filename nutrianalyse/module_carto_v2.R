@@ -6,14 +6,14 @@
 
 # Source les 4 moteurs experts
 source("carto_expert_engine.R")
-tryCatch(source("spatial_analysis_engine.R"), error = function(e) message("spdep non disponible"))
+tryCatch(source("spatial_analysis_engine.R"), error = function(e) { nutri_log_error("module_carto_v2.R:9", e); message("spdep non disponible") })
 source("carto_intelligence_engine.R")
 source("carto_predictive_engine.R")
 source("module_carto_expert.R")
 
 library(sf)
 library(leaflet)
-tryCatch(library(leaflet.extras), error = function(e) message("⚠️ leaflet.extras non disponible"))
+tryCatch(library(leaflet.extras), error = function(e) { nutri_log_error("module_carto_v2.R:16", e); message("⚠️ leaflet.extras non disponible") })
 library(plotly)
 library(ggplot2)
 library(dplyr)
@@ -26,9 +26,9 @@ library(classInt)
 library(binom)
 tryCatch(
   if (requireNamespace("data.table", quietly = TRUE)) library(data.table),
-  error = function(e) message("⚠️ data.table non chargé : ", e$message)
+  error = function(e) { nutri_log_error("module_carto_v2.R:27", e); message("⚠️ data.table non chargé : ", e$message) }
 )
-tryCatch(library(caret), error = function(e) message("⚠️ caret non disponible"))
+tryCatch(library(caret), error = function(e) { nutri_log_error("module_carto_v2.R:31", e); message("⚠️ caret non disponible") })
 
 # ── URLs GADM Cameroun ────────────────────────────────────────────────────────
 GADM_URLS <- list(
@@ -82,7 +82,7 @@ auto_detect_country <- function(regions, cache_dir = "gadm_cache") {
   best <- NULL; best_ratio <- 0
   for (f in files) {
     code <- toupper(sub("_L1\\.rds$", "", basename(f)))
-    sf1 <- tryCatch(readRDS(f), error = function(e) NULL)
+    sf1 <- tryCatch(readRDS(f), error = function(e) { nutri_log_error("module_carto_v2.R:auto_detect_country", e); NULL })
     if (is.null(sf1)) next
     col <- if (exists("gadm_name_col")) gadm_name_col(sf1, 1) else "NAME_1"
     if (is.null(col) || !col %in% names(sf1)) next
@@ -109,6 +109,7 @@ load_gadm <- function(level = 1, timeout_sec = 30, max_retries = 2) {
     sf_obj <- tryCatch(
       load_gadm_level(.carto_country, level, cache_dir = "gadm_cache"),
       error = function(e) {
+        nutri_log_error("module_carto_v2.R:load_gadm", e);
         message(sprintf("[CARTO] load_gadm_level(%s, L%d) échoué : %s",
                         .carto_country, level, conditionMessage(e)))
         NULL
@@ -138,6 +139,7 @@ load_gadm <- function(level = 1, timeout_sec = 30, max_retries = 2) {
                       level, attempt, max_retries))
       st_read(url, quiet = TRUE)
     }, error = function(e) {
+      nutri_log_error("module_carto_v2.R:load_gadm", e);
       if (attempt < max_retries) {
         message(sprintf("Tentative %d échouée : %s. Nouvel essai...",
                         attempt, conditionMessage(e)))
@@ -634,7 +636,7 @@ carte_cameroun_leaflet <- function(d, m,
         ) |>
         st_drop_geometry() |>
         filter(!is.na(lon2))
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_carto_v2.R:carte_cameroun_leaflet", e); NULL })
 
     if (!is.null(centroides_lbl) && nrow(centroides_lbl) > 0) {
       map_leaf <- map_leaf |>
@@ -699,10 +701,10 @@ carte_cameroun_leaflet <- function(d, m,
   zoom_sf <- tryCatch({
     if (!is.null(gadm_sf) && nrow(gadm_sf) > 0) gadm_sf
     else NULL
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_carto_v2.R:carte_cameroun_leaflet", e); NULL })
 
   if (!is.null(zoom_sf)) {
-    bbox <- tryCatch(sf::st_bbox(zoom_sf), error = function(e) NULL)
+    bbox <- tryCatch(sf::st_bbox(zoom_sf), error = function(e) { nutri_log_error("module_carto_v2.R:carte_cameroun_leaflet", e); NULL })
     if (!is.null(bbox) && all(is.finite(as.numeric(bbox)))) {
       # Ajouter un petit padding autour de la zone
       pad_x <- (bbox["xmax"] - bbox["xmin"]) * 0.05

@@ -1196,14 +1196,14 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
     req(sa_res$fcs)
     tryCatch(
       plot_fcs_composition_bar(sa_res$fcs),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
     )
   })
 
   output$sa_radar <- renderPlotly({
     tryCatch(
       plot_sa_radar(sa_res$fcs, sa_res$rcsi, sa_res$hdds, sa_res$hhs),
-      error = function(e) plotly_empty() |> layout(title = list(text = "Radar — calculez 2+ indicateurs", x=.5))
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = "Radar — calculez 2+ indicateurs", x=.5)) }
     )
   })
 
@@ -1243,7 +1243,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
     )
     tryCatch(
       do.call(plot_rcsi_components, c(list(d = d_cur), cols_rcsi)),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
     )
   })
 
@@ -1259,7 +1259,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
     )
     comp <- tryCatch(
       do.call(calc_rcsi_components, c(list(d = d_cur), cols_rcsi)),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); NULL }
     )
     req(comp)
     datatable(
@@ -1328,7 +1328,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
     phases <- .ipc_phases_r(); req(phases)
     tryCatch(
       plot_ipc_phases(phases),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
     )
   })
 
@@ -1340,7 +1340,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
     grp_vec <- if (!is.null(grp_var) && grp_var %in% names(d_cur)) d_cur[[grp_var]] else NULL
     tryCatch(
       plot_ipc_phases(phases, group_var = grp_vec),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
     )
   })
 
@@ -1379,7 +1379,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
 
     tryCatch(
       plot_sa_rounds(d_cur, round_col, fcs_s, rcsi_s, hdds_s, hhs_s),
-      error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
     )
   })
 
@@ -1395,7 +1395,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
 
     tbl <- tryCatch(
       calc_sa_by_round(d_cur, round_col, fcs_s, rcsi_s, hdds_s, hhs_s),
-      error = function(e) NULL
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); NULL }
     )
     req(tbl)
     datatable(tbl, rownames = FALSE, options = list(scrollX = TRUE, dom = "t"),
@@ -1449,7 +1449,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
       col_reduire_repas    = if (is.null(input$sa_rcsi_repas) || input$sa_rcsi_repas == "") NULL else input$sa_rcsi_repas,
       col_reduire_portions = if (is.null(input$sa_rcsi_portions) || input$sa_rcsi_portions == "") NULL else input$sa_rcsi_portions,
       col_reduire_adultes  = if (is.null(input$sa_rcsi_adultes) || input$sa_rcsi_adultes == "") NULL else input$sa_rcsi_adultes),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); NULL })
     if (is.null(comp)) return(NULL)
     top <- comp[1, ]
     txt <- sprintf(paste0(
@@ -1491,7 +1491,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
     trend <- tryCatch(
       calc_rounds_trend(d_cur[[round_col[1]]], sa_res$fcs$class, "Pauvre",
                         "FCS pauvre"),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); NULL })
     txt <- sa_reading_rounds(trend); if (is.null(txt)) return(NULL)
     pk_info(txt, "calendar-alt", "#27AE60", "#eafaf1")
   })
@@ -1505,7 +1505,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
       return(plotly_empty() |> layout(title = list(
         text = "LCSI non calculé — mappez une classe ou les stratégies", x = .5)))
     tryCatch(plot_lcsi_plotly(sa_res$lcsi),
-             error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur :", e$message), x = .5)))
+             error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur :", e$message), x = .5)) })
   })
   output$sa_lcsi_table <- renderDT({
     if (is.null(sa_res$lcsi) || is.null(sa_res$lcsi$summary))
@@ -1519,7 +1519,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
       return(plotly_empty() |> layout(title = list(
         text = "FIES non calculé — sélectionnez une colonne de score (0-8)", x = .5)))
     tryCatch(plot_fies_plotly(sa_res$fies),
-             error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur :", e$message), x = .5)))
+             error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur :", e$message), x = .5)) })
   })
   output$sa_fies_table <- renderDT({
     if (is.null(sa_res$fies) || is.null(sa_res$fies$summary))
@@ -1532,7 +1532,7 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
       return(plotly_empty() |> layout(title = list(
         text = "MDD-W non calculé — sélectionnez la colonne binaire", x = .5)))
     tryCatch(plot_mddw_plotly(sa_res$mddw),
-             error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur :", e$message), x = .5)))
+             error = function(e) { nutri_log_error("mod_secu_alim.R:mod_secu_alim_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur :", e$message), x = .5)) })
   })
   output$sa_oms_reading <- renderUI({
     if (!sa_oms_any()) return(NULL)

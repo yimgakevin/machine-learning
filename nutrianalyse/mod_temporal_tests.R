@@ -52,6 +52,7 @@ test_temporal_proportion <- function(d1, d2, indicator, method = "auto") {
            method="Chi-carré (Yates)", or=NA, or_ci=c(NA,NA))
     }
   }, error=function(e) {
+    nutri_log_error("mod_temporal_tests.R:test_temporal_proportion", e);
     list(statistic=NA, p_value=NA, method=method, error=e$message,
          or=NA, or_ci=c(NA,NA))
   })

@@ -202,6 +202,7 @@ advancedBenchmarkingServer <- function(id, data_reactive, lang = reactive("fr"))
           NULL
         }
       }, error = function(e) {
+        nutri_log_error("mod_advanced_benchmarking.R:advancedBenchmarkingServer", e);
         showNotification(paste("Erreur lecture fichier :", e$message), type = "error")
         NULL
       })

@@ -72,7 +72,7 @@ explor_numeric_stats <- function(x) {
   }
 
   sw <- if (n >= 3 && n <= 5000) {
-    tryCatch(stats::shapiro.test(v), error = function(e) NULL)
+    tryCatch(stats::shapiro.test(v), error = function(e) { nutri_log_error("mod_explor.R:explor_numeric_stats", e); NULL })
   } else {
     NULL
   }

@@ -353,6 +353,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         zs_expert_report(rapport)
 
       }, error = function(e) {
+        nutri_log_error("mod_zscore.R:mod_zscore_server", e);
         showNotification(
           paste("Erreur analyse expert Z-scores :", e$message),
           type = "error", duration = 10
@@ -583,6 +584,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         tryCatch({
           rmarkdown::render(tmp_md, output_format = rmarkdown::pdf_document(), output_file = file, quiet = TRUE)
         }, error = function(e) {
+          nutri_log_error("mod_zscore.R:mod_zscore_server", e);
           # Fallback : enregistrer en .md si la conversion PDF échoue (LaTeX manquant, etc.)
           file.copy(tmp_md, file)
           showNotification(
@@ -625,7 +627,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
               val_garcon = input$zs_val_garcon %||% "M",
               val_fille  = input$zs_val_fille %||% "F"
             ),
-            error = function(e) { showNotification(paste("Erreur:", e$message), type="error"); NULL }
+            error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); showNotification(paste("Erreur:", e$message), type="error"); NULL }
           )
           setProgress(0.8)
           if (!is.null(res)) {
@@ -1550,7 +1552,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         } else NULL
         tryCatch(
           plot_muac_distribution(muac_v, group_var = grp_var),
-          error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+          error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
         )
       })
 
@@ -1589,7 +1591,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         grp_vec <- d_cur[[grp_var_name]]
         tryCatch(
           plot_muac_by_group(muac_v, grp_vec, grp_var_name),
-          error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+          error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
         )
       })
 
@@ -1612,7 +1614,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         sex_vec <- if (length(sex_col) > 0) d_cur[[sex_col[1]]] else NULL
         tryCatch(
           plot_muac_vs_whz(muac_v, res$WHZ_calc, sex_vec),
-          error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+          error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
         )
       })
 
@@ -1624,7 +1626,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         grp_vec <- if (!is.null(grp_var_name) && grp_var_name %in% names(d_cur)) d_cur[[grp_var_name]] else NULL
         summ <- tryCatch(
           calc_muac_summary(muac_v, grp_vec),
-          error = function(e) NULL
+          error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); NULL }
         )
         req(summ)
         datatable(
@@ -1652,13 +1654,13 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         req(ind %in% names(res))
         tryCatch(
           plot_zscore_by_age_group(res, ind),
-          error = function(e) plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5))
+          error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); plotly_empty() |> layout(title = list(text = paste("Erreur:", e$message), x=.5)) }
         )
       })
 
       output$zs_age_table <- renderDT({
         res <- zs_data(); req(res)
-        tbl <- tryCatch(calc_zscore_by_age_group(res), error = function(e) NULL)
+        tbl <- tryCatch(calc_zscore_by_age_group(res), error = function(e) { nutri_log_error("mod_zscore.R:mod_zscore_server", e); NULL })
         req(tbl)
         datatable(tbl, rownames = FALSE, options = list(scrollX = TRUE, dom = "t"),
                   class = "compact stripe")

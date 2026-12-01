@@ -109,7 +109,7 @@ calc_anemia_prevalence <- function(d, col_hb, col_altitude = NULL,
       population    = thresholds$label,
       thresholds    = thresholds
     )
-  }, error = function(e) list(summary = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_anemie.R:calc_anemia_prevalence", e); list(summary = data.frame(), error = conditionMessage(e)) })
 }
 
 # ── Distribution Hb ──────────────────────────────────────────────────────────
@@ -138,7 +138,7 @@ plot_hb_distribution <- function(anemia_res) {
                                       "Anémie totale: ", anemia_res$total_anemia, "%")) +
       ggplot2::theme_minimal() +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_anemie.R:plot_hb_distribution", e); NULL })
 }
 
 # ── Donut anémie ─────────────────────────────────────────────────────────────
@@ -156,7 +156,7 @@ plot_anemia_donut <- function(anemia_res) {
                     hovertext = ~paste0(Catégorie, ": ", N, " (", Pct, "%)")) |>
       plotly::layout(title = list(text = paste("Classification anémie —", anemia_res$population)),
                      showlegend = TRUE)
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_anemie.R:plot_anemia_donut", e); NULL })
 }
 
 # ── KPI Cards Anémie ────────────────────────────────────────────────────────

@@ -86,7 +86,7 @@ calc_robust_stats <- function(x) {
 
   huber_res <- tryCatch({
     MASS::huber(x)
-  }, error = function(e) list(mu = NA, s = NA))
+  }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_robust_stats", e); list(mu = NA, s = NA) })
 
   # IQR-based location
   iqr_val <- IQR(x)
@@ -155,7 +155,7 @@ calc_normality_battery <- function(x, alpha = 0.05) {
 
   # 1. Shapiro-Wilk (n ≤ 5000)
   x_sw <- if (n > 5000) x[1:5000] else x
-  sw <- tryCatch(shapiro.test(x_sw), error = function(e) NULL)
+  sw <- tryCatch(shapiro.test(x_sw), error = function(e) { nutri_log_error("module_desc_expert.R:calc_normality_battery", e); NULL })
   if (!is.null(sw)) {
     results[[length(results) + 1]] <- tibble::tibble(
       Test = "Shapiro-Wilk",
@@ -168,7 +168,7 @@ calc_normality_battery <- function(x, alpha = 0.05) {
   }
 
   # 2. Anderson-Darling
-  ad <- tryCatch(nortest::ad.test(x), error = function(e) NULL)
+  ad <- tryCatch(nortest::ad.test(x), error = function(e) { nutri_log_error("module_desc_expert.R:calc_normality_battery", e); NULL })
   if (!is.null(ad)) {
     results[[length(results) + 1]] <- tibble::tibble(
       Test = "Anderson-Darling",
@@ -181,7 +181,7 @@ calc_normality_battery <- function(x, alpha = 0.05) {
   }
 
   # 3. Kolmogorov-Smirnov (Lilliefors)
-  ks <- tryCatch(nortest::lillie.test(x), error = function(e) NULL)
+  ks <- tryCatch(nortest::lillie.test(x), error = function(e) { nutri_log_error("module_desc_expert.R:calc_normality_battery", e); NULL })
   if (!is.null(ks)) {
     results[[length(results) + 1]] <- tibble::tibble(
       Test = "Lilliefors (KS corrigé)",
@@ -194,7 +194,7 @@ calc_normality_battery <- function(x, alpha = 0.05) {
   }
 
   # 4. Cramér-von Mises
-  cvm <- tryCatch(nortest::cvm.test(x), error = function(e) NULL)
+  cvm <- tryCatch(nortest::cvm.test(x), error = function(e) { nutri_log_error("module_desc_expert.R:calc_normality_battery", e); NULL })
   if (!is.null(cvm)) {
     results[[length(results) + 1]] <- tibble::tibble(
       Test = "Cramér-von Mises",
@@ -207,7 +207,7 @@ calc_normality_battery <- function(x, alpha = 0.05) {
   }
 
   # 5. Jarque-Bera (basé sur skewness + kurtosis)
-  jb <- tryCatch(tseries::jarque.bera.test(x), error = function(e) NULL)
+  jb <- tryCatch(tseries::jarque.bera.test(x), error = function(e) { nutri_log_error("module_desc_expert.R:calc_normality_battery", e); NULL })
   if (!is.null(jb)) {
     results[[length(results) + 1]] <- tibble::tibble(
       Test = "Jarque-Bera",
@@ -230,7 +230,7 @@ calc_normality_battery <- function(x, alpha = 0.05) {
     chi2 <- z_sk^2 + z_ku^2
     p_val <- 1 - pchisq(chi2, df = 2)
     list(statistic = chi2, p.value = p_val)
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_normality_battery", e); NULL })
   if (!is.null(dp)) {
     results[[length(results) + 1]] <- tibble::tibble(
       Test = "D'Agostino-Pearson (K²)",
@@ -330,7 +330,7 @@ calc_outlier_detection <- function(x, var_name = "x") {
   # 4. Test de Grubbs (outlier unique le plus extrême)
   grubbs <- tryCatch({
     outliers::grubbs.test(x_clean)
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_outlier_detection", e); NULL })
   if (!is.null(grubbs)) {
     results[["grubbs"]] <- tibble::tibble(
       Methode = "Grubbs (max outlier)",
@@ -418,11 +418,11 @@ calc_distribution_fit <- function(x) {
   # Normale
   fit_norm <- tryCatch({
     MASS::fitdistr(x, "normal")
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); NULL })
   if (!is.null(fit_norm)) {
     ks <- tryCatch(
       ks.test(x, "pnorm", mean = fit_norm$estimate["mean"], sd = fit_norm$estimate["sd"]),
-      error = function(e) list(statistic = NA, p.value = NA))
+      error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); list(statistic = NA, p.value = NA) })
     results[["Normale"]] <- tibble::tibble(
       Distribution = "Normale",
       Parametres = paste0("μ=", round(fit_norm$estimate["mean"], 3),
@@ -440,12 +440,12 @@ calc_distribution_fit <- function(x) {
   if (all(x > 0)) {
     fit_ln <- tryCatch({
       MASS::fitdistr(x, "lognormal")
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); NULL })
     if (!is.null(fit_ln)) {
       ks <- tryCatch(
         ks.test(x, "plnorm", meanlog = fit_ln$estimate["meanlog"],
                 sdlog = fit_ln$estimate["sdlog"]),
-        error = function(e) list(statistic = NA, p.value = NA))
+        error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); list(statistic = NA, p.value = NA) })
       results[["Log-Normale"]] <- tibble::tibble(
         Distribution = "Log-Normale",
         Parametres = paste0("μlog=", round(fit_ln$estimate["meanlog"], 3),
@@ -462,12 +462,12 @@ calc_distribution_fit <- function(x) {
     # Gamma
     fit_gam <- tryCatch({
       MASS::fitdistr(x, "gamma")
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); NULL })
     if (!is.null(fit_gam)) {
       ks <- tryCatch(
         ks.test(x, "pgamma", shape = fit_gam$estimate["shape"],
                 rate = fit_gam$estimate["rate"]),
-        error = function(e) list(statistic = NA, p.value = NA))
+        error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); list(statistic = NA, p.value = NA) })
       results[["Gamma"]] <- tibble::tibble(
         Distribution = "Gamma",
         Parametres = paste0("shape=", round(fit_gam$estimate["shape"], 3),
@@ -484,12 +484,12 @@ calc_distribution_fit <- function(x) {
     # Weibull
     fit_wb <- tryCatch({
       MASS::fitdistr(x, "weibull")
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); NULL })
     if (!is.null(fit_wb)) {
       ks <- tryCatch(
         ks.test(x, "pweibull", shape = fit_wb$estimate["shape"],
                 scale = fit_wb$estimate["scale"]),
-        error = function(e) list(statistic = NA, p.value = NA))
+        error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); list(statistic = NA, p.value = NA) })
       results[["Weibull"]] <- tibble::tibble(
         Distribution = "Weibull",
         Parametres = paste0("shape=", round(fit_wb$estimate["shape"], 3),
@@ -506,11 +506,11 @@ calc_distribution_fit <- function(x) {
     # Exponentielle
     fit_exp <- tryCatch({
       MASS::fitdistr(x, "exponential")
-    }, error = function(e) NULL)
+    }, error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); NULL })
     if (!is.null(fit_exp)) {
       ks <- tryCatch(
         ks.test(x, "pexp", rate = fit_exp$estimate["rate"]),
-        error = function(e) list(statistic = NA, p.value = NA))
+        error = function(e) { nutri_log_error("module_desc_expert.R:calc_distribution_fit", e); list(statistic = NA, p.value = NA) })
       results[["Exponentielle"]] <- tibble::tibble(
         Distribution = "Exponentielle",
         Parametres = paste0("rate=", round(fit_exp$estimate["rate"], 4)),
@@ -548,7 +548,7 @@ plot_distribution_fit <- function(x, var_name = "x") {
   dists_added <- 0
 
   # Normale
-  fit <- tryCatch(MASS::fitdistr(x, "normal"), error = function(e) NULL)
+  fit <- tryCatch(MASS::fitdistr(x, "normal"), error = function(e) { nutri_log_error("module_desc_expert.R:plot_distribution_fit", e); NULL })
   if (!is.null(fit)) {
     dists_added <- dists_added + 1
     d_df <- tibble::tibble(x = x_seq,
@@ -559,7 +559,7 @@ plot_distribution_fit <- function(x, var_name = "x") {
 
   if (all(x > 0)) {
     # Log-Normale
-    fit <- tryCatch(MASS::fitdistr(x, "lognormal"), error = function(e) NULL)
+    fit <- tryCatch(MASS::fitdistr(x, "lognormal"), error = function(e) { nutri_log_error("module_desc_expert.R:plot_distribution_fit", e); NULL })
     if (!is.null(fit)) {
       dists_added <- dists_added + 1
       d_df <- tibble::tibble(x = x_seq[x_seq > 0],
@@ -569,7 +569,7 @@ plot_distribution_fit <- function(x, var_name = "x") {
     }
 
     # Gamma
-    fit <- tryCatch(MASS::fitdistr(x, "gamma"), error = function(e) NULL)
+    fit <- tryCatch(MASS::fitdistr(x, "gamma"), error = function(e) { nutri_log_error("module_desc_expert.R:plot_distribution_fit", e); NULL })
     if (!is.null(fit)) {
       dists_added <- dists_added + 1
       d_df <- tibble::tibble(x = x_seq[x_seq > 0],
@@ -579,7 +579,7 @@ plot_distribution_fit <- function(x, var_name = "x") {
     }
 
     # Weibull
-    fit <- tryCatch(MASS::fitdistr(x, "weibull"), error = function(e) NULL)
+    fit <- tryCatch(MASS::fitdistr(x, "weibull"), error = function(e) { nutri_log_error("module_desc_expert.R:plot_distribution_fit", e); NULL })
     if (!is.null(fit)) {
       dists_added <- dists_added + 1
       d_df <- tibble::tibble(x = x_seq[x_seq > 0],
@@ -678,7 +678,7 @@ calc_correlation_matrix_advanced <- function(df, vars, method = "spearman", p_ad
       } else if (j > i) {
         test <- tryCatch(
           cor.test(df_sel[[vars[i]]], df_sel[[vars[j]]], method = method),
-          error = function(e) NULL
+          error = function(e) { nutri_log_error("module_desc_expert.R:calc_correlation_matrix_advanced", e); NULL }
         )
         if (!is.null(test)) {
           cor_mat[i, j] <- cor_mat[j, i] <- test$estimate

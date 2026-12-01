@@ -213,7 +213,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
 
         if (nrow(d_agg) < 6) return(NULL)
         d_agg
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("mod_advanced_forecasting.R:advancedForecastingServer", e); NULL })
     })
 
     # ── Modèle de prévision ─────────────────────────────────────────────────
@@ -236,7 +236,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
         ts_obj <- ts(d$value, frequency = min(freq, nrow(d) - 1))
 
         # ADF test
-        adf_test <- tryCatch(tseries::adf.test(d$value), error = function(e) NULL)
+        adf_test <- tryCatch(tseries::adf.test(d$value), error = function(e) { nutri_log_error("mod_advanced_forecasting.R:advancedForecastingServer", e); NULL })
 
         incProgress(0.3, detail = paste0("Ajustement ", input$fc_method, "..."))
 
@@ -248,7 +248,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
           } else {
             ets(ts_obj)
           }
-        }, error = function(e) NULL)
+        }, error = function(e) { nutri_log_error("mod_advanced_forecasting.R:advancedForecastingServer", e); NULL })
 
         incProgress(0.9, detail = "Génération prévisions")
 
@@ -367,7 +367,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
         else
           cat("  ⚠️  Autocorrélation détectée dans les résidus\n")
 
-        sw_test <- tryCatch(shapiro.test(head(residuals(res$model), 5000)), error = function(e) NULL)
+        sw_test <- tryCatch(shapiro.test(head(residuals(res$model), 5000)), error = function(e) { nutri_log_error("mod_advanced_forecasting.R:advancedForecastingServer", e); NULL })
         if (!is.null(sw_test)) {
           cat("\nShapiro-Wilk (normalité résidus) p-value:", round(sw_test$p.value, 4), "\n")
           if (sw_test$p.value > 0.05)

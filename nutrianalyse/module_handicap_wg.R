@@ -100,7 +100,7 @@ calc_wg_prevalence <- function(d, col_voir = NULL, col_entendre = NULL,
       domain_summary = domain_summary,
       n_domains = length(available)
     )
-  }, error = function(e) list(prevalence = NA, error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_handicap_wg.R:calc_wg_prevalence", e); list(prevalence = NA, error = conditionMessage(e)) })
 }
 
 # ── Helper IC binomial ───────────────────────────────────────────────────────
@@ -130,7 +130,7 @@ plot_wg_radar <- function(wg_res) {
                     x = "", y = "% avec difficulté sévère") +
       ggplot2::theme_minimal() +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_handicap_wg.R:plot_wg_radar", e); NULL })
 }
 
 # ── Distribution sévérité ───────────────────────────────────────────────────
@@ -153,7 +153,7 @@ plot_wg_severity <- function(wg_res) {
                     x = "", y = "%", fill = "Niveau") +
       ggplot2::theme_minimal() +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_handicap_wg.R:plot_wg_severity", e); NULL })
 }
 
 # ── KPI Cards WG ────────────────────────────────────────────────────────────

@@ -109,8 +109,8 @@ mod_descoms_server <- function(id, df_f, vars_cat, vars_num, map_cols, gpal) {
           tbl_base
       }
       gt_obj |> as_gt() |> tab_options(table.font.size="12px") |> as_raw_html()
-    }, error=function(e)
-      tags$div(style="color:red;",paste("Erreur gtsummary:",e$message)))
+    }, error=function(e){ nutri_log_error("mod_descoms.R:mod_descoms_server", e);
+      tags$div(style="color:red;",paste("Erreur gtsummary:",e$message)) })
   })
 
   output$desc_corr_plot <- renderPlot({
@@ -157,7 +157,7 @@ mod_descoms_server <- function(id, df_f, vars_cat, vars_num, map_cols, gpal) {
         bold_labels()
       tryCatch(
         tbl |> as_flex_table() |> flextable::save_as_docx(path=f),
-        error=function(e) writeLines("Erreur export Word", f)
+        error=function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); writeLines("Erreur export Word", f) }
       )
     }
   )
@@ -182,7 +182,7 @@ observeEvent(input$run_desc_boot, {
       calc_stats_bootstrap(d[[input$desc_boot_var]],
                            B = input$desc_boot_B,
                            conf = input$desc_boot_conf),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
     incProgress(0.5)
   })
   desc_boot_res(res)
@@ -227,7 +227,7 @@ observeEvent(input$run_desc_robust, {
   req(input$desc_robust_var)
   d <- df_f()
   req(input$desc_robust_var %in% names(d))
-  res <- tryCatch(calc_robust_stats(d[[input$desc_robust_var]]), error = function(e) NULL)
+  res <- tryCatch(calc_robust_stats(d[[input$desc_robust_var]]), error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
   desc_robust_res(res)
 })
 
@@ -257,7 +257,7 @@ observeEvent(input$run_desc_norm, {
   withProgress(message = "Tests de normalité...", value = 0.5, {
     res <- tryCatch(
       calc_normality_battery(d[[input$desc_norm_var]], alpha = input$desc_norm_alpha),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
     incProgress(0.5)
   })
   desc_norm_res(res)
@@ -296,7 +296,7 @@ output$desc_norm_qqplot <- renderPlotly({
   req(input$desc_norm_var %in% names(d))
   x <- na.omit(as.numeric(d[[input$desc_norm_var]]))
   df_qq <- tibble::tibble(val = x)
-  sw <- tryCatch(shapiro.test(x[1:min(5000, length(x))]), error = function(e) NULL)
+  sw <- tryCatch(shapiro.test(x[1:min(5000, length(x))]), error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
 
   p <- ggplot(df_qq, aes(sample = val)) +
     stat_qq(color = "#3498db", alpha = 0.5, size = 1.5) +
@@ -323,7 +323,7 @@ observeEvent(input$run_desc_outlier, {
   d <- df_f()
   req(input$desc_outlier_var %in% names(d))
   res <- tryCatch(calc_outlier_detection(d[[input$desc_outlier_var]], input$desc_outlier_var),
-                  error = function(e) NULL)
+                  error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
   desc_outlier_res(res)
 })
 
@@ -358,7 +358,7 @@ observeEvent(input$run_desc_distfit, {
   req(input$desc_distfit_var %in% names(d))
   withProgress(message = "Ajustement des distributions...", value = 0.5, {
     res <- tryCatch(calc_distribution_fit(d[[input$desc_distfit_var]]),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
     incProgress(0.5)
   })
   desc_distfit_res(res)
@@ -410,7 +410,7 @@ observeEvent(input$run_desc_profile, {
   req(input$desc_profile_grp, input$desc_profile_vars)
   d <- df_f()
   res <- tryCatch(calc_group_profile(d, input$desc_profile_vars, input$desc_profile_grp),
-                  error = function(e) NULL)
+                  error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
   desc_profile_res(res)
 })
 
@@ -445,7 +445,7 @@ observeEvent(input$run_desc_cor_adv, {
       calc_correlation_matrix_advanced(d, input$desc_cor_adv_vars,
                                        method = input$desc_cor_method,
                                        p_adjust = input$desc_cor_padj),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
     incProgress(0.5)
   })
   desc_cor_adv_res(res)

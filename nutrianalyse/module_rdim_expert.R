@@ -8,7 +8,7 @@
 suppressPackageStartupMessages({
   for (pkg in c("Rtsne", "uwot")) {
     tryCatch(library(pkg, character.only = TRUE, quietly = TRUE, warn.conflicts = FALSE),
-             error = function(e) message("\u26a0\ufe0f ", pkg, " non disponible"))
+             error = function(e) { nutri_log_error("module_rdim_expert.R:10", e); message("\u26a0\ufe0f ", pkg, " non disponible") })
   }
 })
 
@@ -88,7 +88,7 @@ plot_tsne_perplexity_grid <- function(d, perplexities = c(5, 15, 30, 50),
                                        group_var = NULL, seed = 3847) {
   plots <- lapply(perplexities, function(perp) {
     res <- tryCatch(run_tsne(d, perplexity = perp, seed = seed),
-                    error = function(e) NULL)
+                    error = function(e) { nutri_log_error("module_rdim_expert.R:plot_tsne_perplexity_grid", e); NULL })
     if (is.null(res)) return(plotly_empty())
     plot_tsne(res, group_var)
   })
@@ -285,15 +285,15 @@ run_hcpc <- function(pca_res, nb_clust = 0, min_clust = 2, max_clust = 10) {
     ss_between <- sum(sweep(means_mat, 2, colMeans(pca_res$ind$coord))^2 *
                         as.numeric(n_per_cl))
     round(ss_between / ss_total * 100, 1)
-  }, error = function(e) NA_real_)
+  }, error = function(e) { nutri_log_error("module_rdim_expert.R:run_hcpc", e); NA_real_ })
 
   list(
     hcpc         = res,
     clusters     = clusters,
     n_clust      = n_clust,
     inertia_pct  = inertia_ratio,
-    desc_axes    = tryCatch(res$desc.axes, error = function(e) NULL),
-    desc_var     = tryCatch(res$desc.var, error = function(e) NULL)
+    desc_axes    = tryCatch(res$desc.axes, error = function(e) { nutri_log_error("module_rdim_expert.R:run_hcpc", e); NULL }),
+    desc_var     = tryCatch(res$desc.var, error = function(e) { nutri_log_error("module_rdim_expert.R:run_hcpc", e); NULL })
   )
 }
 
@@ -335,7 +335,7 @@ plot_hcpc_dendrogram <- function(hcpc_res) {
                                 xlab = "", ylab = "Hauteur") +
       theme_minimal(base_size = 10) + theme(legend.position = "none")
     ggplotly(p)
-  }, error = function(e) plotly_empty())
+  }, error = function(e) { nutri_log_error("module_rdim_expert.R:plot_hcpc_dendrogram", e); plotly_empty() })
 }
 
 #' Tableau de caracterisation des clusters (variables quanti)
@@ -344,7 +344,7 @@ hcpc_cluster_description <- function(hcpc_res) {
   dv <- hcpc_res$desc_var$quanti
   if (is.null(dv)) return(NULL)
   purrr::map_dfr(names(dv), function(cl_name) {
-    tbl <- tryCatch(as.data.frame(dv[[cl_name]]), error = function(e) NULL)
+    tbl <- tryCatch(as.data.frame(dv[[cl_name]]), error = function(e) { nutri_log_error("module_rdim_expert.R:hcpc_cluster_description", e); NULL })
     if (is.null(tbl) || nrow(tbl) == 0) return(NULL)
     tbl |>
       tibble::rownames_to_column("Variable") |>
@@ -380,7 +380,7 @@ calc_pca_bootstrap <- function(d, n_boot = 500, n_dim = 3, seed = 3847) {
   for (b in seq_len(n_boot)) {
     idx <- sample(n, replace = TRUE)
     pca_b <- tryCatch(prcomp(d_num[idx, ], center = TRUE, scale. = TRUE),
-                      error = function(e) NULL)
+                      error = function(e) { nutri_log_error("module_rdim_expert.R:calc_pca_bootstrap", e); NULL })
     if (!is.null(pca_b)) {
       ld <- pca_b$rotation[, seq_len(min(nd, ncol(pca_b$rotation))), drop = FALSE]
       # Aligner les signes (Procrustes simplifie)
@@ -507,13 +507,13 @@ plot_methods_comparison <- function(d, group_var = NULL, seed = 3847) {
   df_tsne <- tryCatch({
     ts <- run_tsne(d, perplexity = min(30, floor((n-1)/3)), seed = seed)
     data.frame(X = ts$coords$tSNE_1, Y = ts$coords$tSNE_2)
-  }, error = function(e) data.frame(X = rep(NA, n), Y = rep(NA, n)))
+  }, error = function(e) { nutri_log_error("module_rdim_expert.R:plot_methods_comparison", e); data.frame(X = rep(NA, n), Y = rep(NA, n)) })
 
   # UMAP
   df_umap <- tryCatch({
     um <- run_umap(d, n_neighbors = min(15, n-1), seed = seed)
     data.frame(X = um$coords$UMAP_1, Y = um$coords$UMAP_2)
-  }, error = function(e) data.frame(X = rep(NA, n), Y = rep(NA, n)))
+  }, error = function(e) { nutri_log_error("module_rdim_expert.R:plot_methods_comparison", e); data.frame(X = rep(NA, n), Y = rep(NA, n)) })
 
   # Combiner
   df_all <- bind_rows(

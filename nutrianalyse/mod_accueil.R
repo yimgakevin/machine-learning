@@ -486,7 +486,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
           # Exclure les colonnes internes (commençant par ".") et les catégories (_cat)
           candidates <- candidates[!grepl("^\\.|_cat$", candidates)]
           if (numeric_only) candidates <- candidates[vapply(candidates, function(v) {
-            tryCatch(isTRUE(is.numeric(d[[v]])), error = function(e) FALSE)
+            tryCatch(isTRUE(is.numeric(d[[v]])), error = function(e) { nutri_log_error("mod_accueil.R:mod_accueil_server", e); FALSE })
           }, logical(1))]
           if (length(candidates) > 0) return(candidates[1])
           NULL
@@ -592,7 +592,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
         if (!is.null(fcs_s_ipc) || !is.null(rcsi_s_ipc)) {
           phases_ipc <- tryCatch(
             calc_ipc_phase(fcs_s_ipc, rcsi_s_ipc, hhs_s_ipc, muac_s_ipc),
-            error = function(e) NULL
+            error = function(e) { nutri_log_error("mod_accueil.R:mod_accueil_server", e); NULL }
           )
           if (!is.null(phases_ipc)) {
             pct_phase3plus <- round(mean(phases_ipc >= 3) * 100, 1)
@@ -1624,21 +1624,21 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
           {
             d_v    <- d[!is.na(d$rcsi_cat) & !is.na(d$fcs_cat), ]
             ct_mat <- table(d_v$rcsi_cat, d_v$fcs_cat)
-            chi2 <- tryCatch(chisq.test(ct_mat, correct = FALSE), error = function(e) NULL)
+            chi2 <- tryCatch(chisq.test(ct_mat, correct = FALSE), error = function(e) { nutri_log_error("mod_accueil.R:mod_accueil_server", e); NULL })
 
             if (!is.null(chi2)) {
               n_obs    <- sum(ct_mat)
               k_min    <- min(nrow(ct_mat), ncol(ct_mat))
               cramer_v <- if (k_min > 1 && n_obs > 0)
                 as.numeric(sqrt(chi2$statistic / (n_obs * (k_min - 1)))) else 0
-              min_exp  <- tryCatch(round(min(chi2$expected), 2), error = function(e) NA_real_)
+              min_exp  <- tryCatch(round(min(chi2$expected), 2), error = function(e) { nutri_log_error("mod_accueil.R:mod_accueil_server", e); NA_real_ })
               low_exp  <- isTRUE(min_exp < 5)
 
               # ── Test exact de Fisher (Monte Carlo) si fréquences attendues < 5 ──
               fisher_res <- if (low_exp) {
                 tryCatch(
                   fisher.test(ct_mat, simulate.p.value = TRUE, B = 10000),
-                  error = function(e) NULL
+                  error = function(e) { nutri_log_error("mod_accueil.R:mod_accueil_server", e); NULL }
                 )
               } else NULL
               use_fisher <- !is.null(fisher_res)
@@ -2069,6 +2069,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
               path = file
             ),
             error = function(e) {
+              nutri_log_error("mod_accueil.R:mod_accueil_server", e);
               # Fallback CSV si writexl indisponible
               write.csv(sheet1, file, row.names = FALSE, fileEncoding = "UTF-8")
             }
@@ -2086,7 +2087,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
 
         # Disponibilité GADM L2 + colonne département dans les données
         max_gadm_lvl <- if (country_ok) {
-          tryCatch(get_available_levels(geo$country_code), error = function(e) 1L)
+          tryCatch(get_available_levels(geo$country_code), error = function(e) { nutri_log_error("mod_accueil.R:mod_accueil_server", e); 1L })
         } else 1L
         has_dept  <- !is.null(m$dept) && m$dept %in% names(d)
         show_l2   <- country_ok && (max_gadm_lvl >= 2L) && has_dept

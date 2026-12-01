@@ -315,7 +315,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ Filtre appliqué : ",nrow(result)," lignes"),
                        type="message",duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message),type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message),type="error") })
   })
   
   observeEvent(input$dplyr_apply_select, {
@@ -325,7 +325,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ ",ncol(result)," colonnes sélectionnées"),
                        type="message",duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message),type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message),type="error") })
   })
   
   observeEvent(input$dplyr_apply_mutate, {
@@ -336,7 +336,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ Colonne '",input$dplyr_new_col,"' créée"),
                        type="message",duration=3)
-    }, error=function(e) showNotification(paste("❌ Erreur expression:",e$message),type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌ Erreur expression:",e$message),type="error") })
   })
   
   observeEvent(input$dplyr_apply_arrange, {
@@ -350,7 +350,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ Trié par ",input$dplyr_arr_col," (",input$dplyr_order,")"),
                        type="message",duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message),type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message),type="error") })
   })
   
   observeEvent(input$dplyr_apply_summarise, {
@@ -373,7 +373,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ Résumé : ",nrow(result)," groupes"),
                        type="message",duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message),type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message),type="error") })
   })
   
   observeEvent(input$dplyr_run_code, {
@@ -387,7 +387,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
         showNotification(paste0("✅ Code exécuté : ",nrow(result)," lignes"),
                          type="message",duration=3)
       }
-    }, error=function(e) showNotification(paste("❌ Erreur R:",e$message),type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌ Erreur R:",e$message),type="error") })
   })
   
   output$dplyr_code_result <- renderPrint({
@@ -400,7 +400,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
         cat(paste0("Résultat : ",nrow(result)," lignes × ",ncol(result)," colonnes\n"))
         print(head(result, 5))
       } else print(result)
-    }, error=function(e) cat("Erreur:", e$message))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); cat("Erreur:", e$message) })
   })
   
   # ══════════════════════════════════════════════════════════════════
@@ -425,7 +425,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ '",input$dplyr_ren_old,"' → '",input$dplyr_ren_new,"'"),
                        type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── DÉDOUBLONNER ──────────────────────────────────────────────────
@@ -447,7 +447,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ distinct() : ",n_supp," doublon(s) supprimé(s) → ",
                               nrow(result)," lignes"), type="message", duration=4)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── DÉCOUPER (SLICE) ──────────────────────────────────────────────
@@ -474,7 +474,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ slice_",input$dplyr_slice_type,"(n=",n,") → ",
                               nrow(result)," lignes"), type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── COMPTER ───────────────────────────────────────────────────────
@@ -513,7 +513,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ ",input$dplyr_count_mode,"() → ",nrow(result)," lignes"),
                        type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── PIVOTER ───────────────────────────────────────────────────────
@@ -552,7 +552,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ pivot_",input$dplyr_pivot_dir,"() → ",
                               nrow(result),"×",ncol(result)), type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── TRANSMUTER ────────────────────────────────────────────────────
@@ -589,7 +589,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ transmute() : ",ncol(result)," nouvelle(s) colonne(s)"),
                        type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── GÉRER NA ──────────────────────────────────────────────────────
@@ -624,7 +624,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       showNotification(paste0("✅ ",input$dplyr_na_op,"() : ",
                               n_avant - n_apres," NA traité(s)"),
                        type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── ACROSS ────────────────────────────────────────────────────────
@@ -664,7 +664,7 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       dplyr_data(result)
       showNotification(paste0("✅ across(",length(cols)," colonnes, ",fn,")"),
                        type="message", duration=3)
-    }, error=function(e) showNotification(paste("❌",e$message), type="error"))
+    }, error=function(e) { nutri_log_error("mod_dplyr.R:mod_dplyr_server", e); showNotification(paste("❌",e$message), type="error") })
   })
 
   # ── Affichage résultat dplyr ───────────────────────────────────────
@@ -786,8 +786,8 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
           labs(x=y,y="Densité")+theme_nutri()
       }
       ggplotly(p,tooltip="text") |> layout(hovermode="closest") |> nutri_config()
-    }, error=function(e)
-      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+    }, error=function(e){ nutri_log_error("mod_dplyr.R:mod_dplyr_server", e);
+      plotly_empty() |> layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
   })
 
 

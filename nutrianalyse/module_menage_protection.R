@@ -61,7 +61,7 @@ calc_household_profile <- function(d, col_hh_size = NULL, col_u5 = NULL,
     )
 
     list(results = results, composition = composition)
-  }, error = function(e) list(results = list(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_menage_protection.R:calc_household_profile", e); list(results = list(), error = conditionMessage(e)) })
 }
 
 # ── Économie ménage ──────────────────────────────────────────────────────────
@@ -120,7 +120,7 @@ calc_household_economy <- function(d, col_income = NULL, col_income_source = NUL
     }
 
     list(results = results)
-  }, error = function(e) list(results = list(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_menage_protection.R:calc_household_economy", e); list(results = list(), error = conditionMessage(e)) })
 }
 
 # ── Abri ─────────────────────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ calc_shelter <- function(d, col_shelter = NULL, col_tenure = NULL) {
       }
     }
     list(results = results)
-  }, error = function(e) list(results = list(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_menage_protection.R:calc_shelter", e); list(results = list(), error = conditionMessage(e)) })
 }
 
 # ── Protection ───────────────────────────────────────────────────────────────
@@ -174,7 +174,7 @@ calc_protection <- function(d, col_registration = NULL, col_documentation = NULL
 
     summary_df <- if (length(summary_rows) > 0) do.call(rbind, summary_rows) else data.frame()
     list(results = results, summary = summary_df)
-  }, error = function(e) list(results = list(), summary = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_menage_protection.R:calc_protection", e); list(results = list(), summary = data.frame(), error = conditionMessage(e)) })
 }
 
 # ── Plots ────────────────────────────────────────────────────────────────────
@@ -202,7 +202,7 @@ plot_income_expenditure <- function(econ_res) {
                     x = "", y = "Montant moyen (FCFA)") +
       ggplot2::theme_minimal() +
       ggplot2::guides(fill = "none")
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_menage_protection.R:plot_income_expenditure", e); NULL })
 }
 
 plot_protection_indicators <- function(prot_res) {
@@ -223,7 +223,7 @@ plot_protection_indicators <- function(prot_res) {
       ggplot2::scale_y_continuous(limits = c(0, max(df$Pct + 15, na.rm = TRUE))) +
       ggplot2::labs(title = "Indicateurs de protection", x = "", y = "%") +
       ggplot2::theme_minimal()
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_menage_protection.R:plot_protection_indicators", e); NULL })
 }
 
 # ── KPI Ménage ───────────────────────────────────────────────────────────────

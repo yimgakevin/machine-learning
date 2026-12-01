@@ -6,7 +6,7 @@
 
 library(sf)
 library(tidyverse)
-tryCatch(library(caret), error = function(e) message("⚠️ caret non disponible — prédictions cartographiques limitées"))
+tryCatch(library(caret), error = function(e) { nutri_log_error("carto_predictive_engine.R:9", e); message("⚠️ caret non disponible — prédictions cartographiques limitées") })
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 1. PREDICT HOTSPOTS FUTURS — Où augmentera la malnutrition

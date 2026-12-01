@@ -64,7 +64,7 @@ calc_cmr <- function(d, col_deaths, col_pop_start, col_pop_end,
       population  = round(sum(mid_pop[valid])),
       recall_days = round(mean(rdays[valid]))
     )
-  }, error = function(e) list(rate = NA, error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_mortalite.R:calc_cmr", e); list(rate = NA, error = conditionMessage(e)) })
 }
 
 # ── Calcul du U5MR ───────────────────────────────────────────────────────────
@@ -109,7 +109,7 @@ calc_u5mr <- function(d, col_deaths, col_age_deceased, col_pop_u5,
       person_time = round(total_pt_u5),
       population_u5 = round(sum(pop_u5[valid], na.rm = TRUE))
     )
-  }, error = function(e) list(rate = NA, error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_mortalite.R:calc_u5mr", e); list(rate = NA, error = conditionMessage(e)) })
 }
 
 # ── Causes de décès ──────────────────────────────────────────────────────────
@@ -124,7 +124,7 @@ calc_cause_death <- function(d, col_cause, col_deaths = NULL) {
       dplyr::mutate(Pct = round(N / sum(N) * 100, 1))
 
     list(table = freq, n_total = sum(freq$N), n_missing = sum(!valid))
-  }, error = function(e) list(table = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_mortalite.R:calc_cause_death", e); list(table = data.frame(), error = conditionMessage(e)) })
 }
 
 # ── Pyramide des décès par âge et sexe ───────────────────────────────────────
@@ -152,7 +152,7 @@ plot_mortality_pyramid <- function(d, col_age, col_sex) {
       ggplot2::labs(title = "Pyramide des décès par âge et sexe",
                     x = "Groupe d'âge", y = "Nombre de décès", fill = "Sexe") +
       ggplot2::theme_minimal()
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_mortalite.R:plot_mortality_pyramid", e); NULL })
 }
 
 # ── Graphique causes de décès ────────────────────────────────────────────────
@@ -170,7 +170,7 @@ plot_cause_death <- function(cause_result) {
                     x = "", y = "Nombre de décès") +
       ggplot2::theme_minimal() +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_mortalite.R:plot_cause_death", e); NULL })
 }
 
 # ── KPI Cards HTML ───────────────────────────────────────────────────────────

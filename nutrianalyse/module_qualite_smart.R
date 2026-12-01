@@ -330,7 +330,7 @@ calc_plausibility_score <- function(d, col_whz = NULL, col_haz = NULL,
       m3 <- mean((whz_clean - mean(whz_clean))^3)
       s3 <- sd(whz_clean)^3
       m3 / s3
-    }, error = function(e) NA)
+    }, error = function(e) { nutri_log_error("module_qualite_smart.R:calc_plausibility_score", e); NA })
 
     if (!is.na(skew)) {
       pen_skew <- if (abs(skew) <= 0.5) 0
@@ -353,7 +353,7 @@ calc_plausibility_score <- function(d, col_whz = NULL, col_haz = NULL,
       m4 <- mean((whz_clean - mean(whz_clean))^4)
       s4 <- sd(whz_clean)^4
       m4 / s4 - 3  # excès de kurtosis
-    }, error = function(e) NA)
+    }, error = function(e) { nutri_log_error("module_qualite_smart.R:calc_plausibility_score", e); NA })
 
     if (!is.na(kurt)) {
       pen_kurt <- if (abs(kurt) <= 1.0) 0

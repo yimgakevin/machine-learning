@@ -126,7 +126,7 @@ mod_infer_server <- function(id, df_f, vars_cat, vars_num) {
     withProgress(message = "Exécution de tous les tests...", value = 0.5, {
       res <- tryCatch(
         run_all_tests(d, input$infer_x, input$infer_y, alpha),
-        error = function(e) list(error = e$message)
+        error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); list(error = e$message) }
       )
       incProgress(0.5)
     })
@@ -196,7 +196,7 @@ mod_infer_server <- function(id, df_f, vars_cat, vars_num) {
       cat("Régression logistique\n")
       cat("N=",nrow(d_ml),"\n\n")
       print(round(exp(cbind(OR=coef(mod),confint.default(mod))),3))
-    },error=function(e) cat("Erreur:",e$message))
+    },error=function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); cat("Erreur:",e$message) })
   })
   output$multi_forest <- renderPlotly({
     req(input$multi_vars,input$multi_out); d<-df_f()
@@ -223,8 +223,8 @@ mod_infer_server <- function(id, df_f, vars_cat, vars_num) {
              subtitle="OR>1 = facteur de risque | OR<1 = facteur protecteur")+
         theme_minimal(base_size=10)
       ggplotly(p,tooltip="text") |> nutri_config()
-    },error=function(e)
-      plotly_empty()|>layout(title=list(text=paste("Erreur:",e$message),x=.5)))
+    },error=function(e){ nutri_log_error("mod_infer.R:mod_infer_server", e);
+      plotly_empty()|>layout(title=list(text=paste("Erreur:",e$message),x=.5)) })
   })
 
 
@@ -256,7 +256,7 @@ observeEvent(input$run_infer_paired, {
       run_paired_tests(d[[input$infer_paired_x1]], d[[input$infer_paired_x2]],
                        input$infer_paired_x1, input$infer_paired_x2,
                        alpha = input$infer_paired_alpha),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
     incProgress(0.5)
   })
   infer_paired_res(res)
@@ -298,7 +298,7 @@ observeEvent(input$run_infer_power, {
   res <- tryCatch(
     calc_power_analysis(input$infer_power_type, input$infer_power_n,
                         input$infer_power_effect, input$infer_power_alpha, k_val),
-    error = function(e) NULL)
+    error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
   infer_power_res(res)
 })
 
@@ -373,7 +373,7 @@ observeEvent(input$run_infer_bf, {
   withProgress(message = "Calcul Bayes Factor...", value = 0.5, {
     res <- tryCatch(
       calc_bayes_factor(d, input$infer_bf_x, input$infer_bf_y),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
     incProgress(0.5)
   })
   infer_bf_res(res)
@@ -439,7 +439,7 @@ observeEvent(input$run_infer_tost, {
   res <- tryCatch(
     run_tost_test(grps[[1]], grps[[2]], names(grps)[1], names(grps)[2],
                   delta = delta, alpha = input$infer_tost_alpha),
-    error = function(e) NULL)
+    error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
   infer_tost_res(res)
 })
 
@@ -496,7 +496,7 @@ observeEvent(input$run_infer_reg, {
   withProgress(message = "Ajustement de la régression...", value = 0.5, {
     res <- tryCatch(
       run_regression_diagnostics(d, input$infer_reg_outcome, input$infer_reg_pred),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
     incProgress(0.5)
   })
   infer_reg_res(res)
@@ -632,7 +632,7 @@ observeEvent(input$run_infer_repeat, {
   withProgress(message = "Test de Friedman...", value = 0.5, {
     res <- tryCatch(
       run_friedman_test(d, input$infer_repeat_vars, alpha = input$infer_repeat_alpha),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
     incProgress(0.5)
   })
   infer_repeat_res(res)
@@ -716,7 +716,7 @@ observeEvent(input$run_infer_es, {
   withProgress(message = "Calcul tailles d'effet + bootstrap...", value = 0.5, {
     res <- tryCatch(
       calc_effect_size_ci(d, input$infer_es_x, input$infer_es_y, B = input$infer_es_B),
-      error = function(e) NULL)
+      error = function(e) { nutri_log_error("mod_infer.R:mod_infer_server", e); NULL })
     incProgress(0.5)
   })
   infer_es_res(res)

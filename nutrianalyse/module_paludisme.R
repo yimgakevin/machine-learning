@@ -72,7 +72,7 @@ calc_llin_indicators <- function(d, col_possession = NULL, col_use = NULL,
     )
 
     list(results = results, cascade = cascade)
-  }, error = function(e) list(results = list(), cascade = data.frame(), error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_paludisme.R:calc_llin_indicators", e); list(results = list(), cascade = data.frame(), error = conditionMessage(e)) })
 }
 
 # ── Prévalence paludisme (TDR) ───────────────────────────────────────────────
@@ -117,7 +117,7 @@ calc_malaria_prevalence <- function(d, col_tdr, col_fever = NULL, col_group = NU
     list(pct = pct, ci_lower = ci[1], ci_upper = ci[2],
          n_valid = n_valid, n_positive = n_pos,
          by_fever = by_fever, by_group = by_group)
-  }, error = function(e) list(pct = NA, error = conditionMessage(e)))
+  }, error = function(e) { nutri_log_error("module_paludisme.R:calc_malaria_prevalence", e); list(pct = NA, error = conditionMessage(e)) })
 }
 
 # ── Helper: IC binomial Wilson ───────────────────────────────────────────────
@@ -145,7 +145,7 @@ plot_llin_cascade <- function(llin_res) {
       ggplot2::theme_minimal() +
       ggplot2::guides(fill = "none") +
       ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
-  }, error = function(e) NULL)
+  }, error = function(e) { nutri_log_error("module_paludisme.R:plot_llin_cascade", e); NULL })
 }
 
 # ── KPI Cards Paludisme ────────────────────────────────────────────────────

@@ -52,10 +52,10 @@ run_continuous_comparison <- function(d, round_col, r1, r2, indicators, conf_lev
     s1 <- sd(x1); s2 <- sd(x2)
 
     # Welch t-test
-    tt <- tryCatch(t.test(x2, x1, conf.level = conf_level), error = function(e) NULL)
+    tt <- tryCatch(t.test(x2, x1, conf.level = conf_level), error = function(e) { nutri_log_error("module_temporel_expert.R:run_continuous_comparison", e); NULL })
     # Wilcoxon rank-sum
     wt <- tryCatch(suppressWarnings(wilcox.test(x2, x1, conf.int = TRUE, conf.level = conf_level)),
-                   error = function(e) NULL)
+                   error = function(e) { nutri_log_error("module_temporel_expert.R:run_continuous_comparison", e); NULL })
 
     # Cohen's d (pooled SD)
     s_pool <- sqrt(((n1 - 1) * s1^2 + (n2 - 1) * s2^2) / (n1 + n2 - 2))
@@ -70,7 +70,7 @@ run_continuous_comparison <- function(d, round_col, r1, r2, indicators, conf_lev
         if (sp > 0) (mean(bx2) - mean(bx1)) / sp else NA
       })
       quantile(boot_d, c((1 - conf_level)/2, 1 - (1 - conf_level)/2), na.rm = TRUE)
-    }, error = function(e) c(NA, NA))
+    }, error = function(e) { nutri_log_error("module_temporel_expert.R:run_continuous_comparison", e); c(NA, NA) })
 
     effet <- if (is.na(cohen_d)) "Indéterminé"
              else if (abs(cohen_d) < 0.2) "Négligeable"
@@ -131,7 +131,7 @@ run_did_analysis <- function(d, round_col, r1, r2, outcome, group_col,
   dd$y <- dd[[outcome]]
 
   # DID regression: y = β0 + β1·post + β2·treat + β3·post×treat + ε
-  fit <- tryCatch(lm(y ~ post * treat, data = dd), error = function(e) NULL)
+  fit <- tryCatch(lm(y ~ post * treat, data = dd), error = function(e) { nutri_log_error("module_temporel_expert.R:run_did_analysis", e); NULL })
   if (is.null(fit)) return(list(error = "Échec de la régression DID"))
 
   sm <- summary(fit)
@@ -237,7 +237,7 @@ run_trend_analysis <- function(d, round_col, indicators, round_order = NULL) {
       ca <- tryCatch({
         tab <- rbind(ks, ns - ks)
         prop.trend.test(ks, ns)
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("module_temporel_expert.R:run_trend_analysis", e); NULL })
       if (!is.null(ca)) {
         trend_result$cochran_armitage <- list(
           chi2 = round(ca$statistic, 3),
@@ -254,7 +254,7 @@ run_trend_analysis <- function(d, round_col, indicators, round_order = NULL) {
         groups <- factor(d[[round_col]], levels = rounds)
         valid <- !is.na(groups) & !is.na(vals)
         clinfun::jonckheere.test(vals[valid], as.numeric(groups[valid]), alternative = "two.sided")
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("module_temporel_expert.R:run_trend_analysis", e); NULL })
       if (!is.null(jt)) {
         trend_result$jonckheere <- list(
           statistic = round(jt$statistic, 3),
@@ -277,7 +277,7 @@ run_trend_analysis <- function(d, round_col, indicators, round_order = NULL) {
           p_value = sm$coefficients[2, 4],
           method = "Régression linéaire"
         )
-      }, error = function(e) NULL)
+      }, error = function(e) { nutri_log_error("module_temporel_expert.R:run_trend_analysis", e); NULL })
       if (!is.null(lt)) trend_result$linear <- lt
     }
 
@@ -482,7 +482,7 @@ run_bootstrap_temporal <- function(d, round_col, r1, r2, indicators,
       })
       adj[adj < 0.001] <- 0.001; adj[adj > 0.999] <- 0.999
       quantile(boot_diffs, adj)
-    }, error = function(e) perc_ci)
+    }, error = function(e) { nutri_log_error("module_temporel_expert.R:run_bootstrap_temporal", e); perc_ci })
 
     # Bootstrap p-value (H0: diff = 0)
     p_boot <- 2 * min(mean(boot_diffs >= 0), mean(boot_diffs <= 0))
@@ -566,7 +566,7 @@ build_temporal_heatmap <- function(d, round_col, indicators, round_order = NULL)
             } else {
               suppressWarnings(wilcox.test(x2, x1)$p.value)
             }
-          }, error = function(e) NA)
+          }, error = function(e) { nutri_log_error("module_temporel_expert.R:build_temporal_heatmap", e); NA })
           p_mat[var, pairs[j]] <- round(p_val, 4)
           sig_mat[var, pairs[j]] <- if (is.na(p_val)) ""
                                      else if (p_val < 0.001) "***"

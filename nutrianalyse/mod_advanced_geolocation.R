@@ -247,6 +247,7 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
         validate(need(nrow(d) >= 3, "Moins de 3 observations géolocalisables trouvées."))
         d
       }, error = function(e) {
+        nutri_log_error("mod_advanced_geolocation.R:advancedGeolocationServer", e);
         showNotification(paste("Erreur géocodage :", e$message), type = "error")
         NULL
       })
