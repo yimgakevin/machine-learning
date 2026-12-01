@@ -32,5 +32,5 @@ test_that("color_oms retourne des couleurs hex", {
 test_that("seuil_critique retourne un numérique", {
   expect_equal(seuil_critique("GAM"), 15)
   expect_equal(seuil_critique("SAM"), 5)
-  expect_is(seuil_critique("INCONNU"), "numeric")
+  expect_type(seuil_critique("INCONNU"), "double")
 })
