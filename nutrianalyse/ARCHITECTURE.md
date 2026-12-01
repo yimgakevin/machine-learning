@@ -95,11 +95,14 @@ est journalisée par `nutri_log_error()` (socle `utils.R`) :
   constants ;
 - sortie fichier optionnelle via `NUTRIANALYSE_LOG_FILE`.
 
-Les domaines les plus exposés sont instrumentés à chaque `tryCatch` :
-prédictif (`mod_predictif.R`, `module_predictif.R`), réduction de dimension
-(`mod_rdim.R`), cartographie (`carto_server_pro.R`, `carto_server_outputs.R`),
-survie (`mod_survie.R`), prévalence (`mod_prevalence.R`) et inférence experte
-(`module_infer_expert.R`), soit 196 handlers.
+Les moteurs d'analyse et les modules utilisateur sont instrumentés à chaque
+`tryCatch` : **467 handlers dans 50 fichiers**, du prédictif et de la réduction
+de dimension jusqu'à la cartographie, la survie, les prévalences, l'IYCF, la
+sécurité alimentaire, l'épidémiologie, l'expert descriptif/inférentiel, les
+rapports et l'import. Le test `test-logging_coverage.R` parcourt l'arbre
+syntaxique de ces fichiers et échoue dès qu'un `tryCatch` intercepte une erreur
+sans appeler `nutri_log_error()` ou `nutri_fallback()` ; la dette de
+journalisation ne peut donc pas réapparaître silencieusement.
 
 `server_core.R` expose `output$nutri_error_banner`, qui interroge le journal
 toutes les 3 secondes et affiche les trois dernières erreurs dans l'interface.
@@ -179,7 +182,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (88 tests)
+Rscript tools/run_tests.R      # suite testthat (89 tests)
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
 
@@ -189,7 +192,7 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 88 tests, 0 échec ;
+- testthat : 89 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue ces vérifications sur

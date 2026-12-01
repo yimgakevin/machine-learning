@@ -396,7 +396,7 @@ nutrianalyse/
 ├── mod_*.R                    # modules Shiny namespacés (UI + serveur)
 ├── module_*.R                 # moteurs métier et helpers experts
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 88 tests unitaires et d'intégration
+├── tests/testthat/            # 89 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── renv.lock                  # environnement R verrouillé (R 4.5.2)
 ├── DESCRIPTION                # métadonnées du projet
@@ -690,9 +690,13 @@ journal global de repli. L'interface affiche un **bandeau d'avertissement**
 dès qu'une analyse a échoué, avec les trois dernières erreurs ; le bouton
 « Masquer » remet le journal de la session à zéro. Définir
 `NUTRIANALYSE_LOG_FILE=/chemin/analyse.log` duplique ces entrées dans un fichier
-pour l'exploitation. Les domaines les plus exposés (prédictif, réduction de
-dimension, cartographie, survie, prévalence, inférence experte) sont
-instrumentés au niveau de chaque `tryCatch`.
+pour l'exploitation. Les moteurs d'analyse et les modules utilisateur sont
+instrumentés au niveau de chaque `tryCatch` : **467 handlers dans 50 fichiers**
+(prédictif, réduction de dimension, cartographie, survie, prévalence, IYCF,
+sécurité alimentaire, épidémiologie, expert descriptif/inférentiel, rapports,
+import, etc.). Le test `test-logging_coverage.R` parcourt l'arbre syntaxique de
+ces fichiers et échoue si un `tryCatch` intercepte une erreur sans la
+journaliser.
 
 ### 7.6 Checklist avant commit
 
@@ -747,7 +751,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (88 tests)
+Rscript tools/run_tests.R             # suite testthat (89 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
@@ -758,7 +762,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **88 tests, 0 échec** ;
+- `testthat` : **89 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
@@ -768,7 +772,7 @@ clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
 
 ### 9.2 Suite `testthat`
 
-Les 88 tests couvrent notamment :
+Les 89 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
@@ -780,6 +784,7 @@ Les 88 tests couvrent notamment :
 | `test-config_oms.R` | Seuils et classifications OMS |
 | `test-epidemio.R` | Mesures épidémiologiques |
 | `test-error_log.R` | Journalisation par session, valeurs de repli, isolation multi-utilisateurs |
+| `test-logging_coverage.R` | Garde-fou statique : tout `tryCatch` d'un moteur instrumenté journalise son erreur |
 | `test-expert_helpers.R` | IC, design, qualité, effets, exports |
 | `test-explor.R` | Statistiques exploratoires |
 | `test-measures.R` | Indicateurs et mesures |
