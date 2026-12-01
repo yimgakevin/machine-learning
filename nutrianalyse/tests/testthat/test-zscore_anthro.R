@@ -227,3 +227,43 @@ test_that("les mesures hors table restent NA", {
   expect_true(is.na(res$WHZ_calc[1]))
   expect_true(is.na(res$WHZ_calc[2]))
 })
+
+test_that("la position de mesure discordante est convertie dans les deux sens", {
+  # Avant 24 mois, une taille mesurée debout est convertie en longueur
+  # (+0,7 cm) ; après 24 mois, une longueur couchée est convertie en taille
+  # debout (-0,7 cm). L'ajustement porte sur WHZ et HAZ, comme anthro.
+  d <- data.frame(
+    sexe   = c("M", "F", "M", "F", "M", "F", "M", "F"),
+    age    = c(12, 12, 23, 23, 24, 24, 36, 36),
+    poids  = c(9.6, 8.8, 10.5, 9.8, 12.0, 11.4, 14.0, 13.2),
+    taille = c(75.7, 74.0, 82.0, 80.5, 90.0, 88.5, 95.0, 93.5),
+    mesure = c("h", "h", "h", "h", "l", "l", "l", "l")
+  )
+
+  res <- calcul_zscores_oms(d, "poids", "taille", "age", "sexe",
+                            col_mesure = "mesure")
+  ref <- anthro::anthro_zscores(
+    sex = ifelse(d$sexe == "M", "1", "2"),
+    age = d$age,
+    is_age_in_month = TRUE,
+    weight = d$poids,
+    lenhei = d$taille,
+    measure = d$mesure
+  )
+
+  expect_equal(res$HAZ_calc, ref$zlen, tolerance = 0.01)
+  expect_equal(res$WHZ_calc, ref$zwfl, tolerance = 0.01)
+  expect_equal(res$WAZ_calc, ref$zwei, tolerance = 0.01)
+})
+
+test_that("les libellés de position de mesure sont normalisés", {
+  expect_equal(
+    normaliser_position_mesure(c("L", "couché", "couchée", "1",
+                                 "H", "debout", "2", NA)),
+    c("l", "l", "l", "l", "h", "h", "h", NA)
+  )
+  expect_null(normaliser_position_mesure(NULL))
+
+  cols <- detect_zscore_columns(c("poids", "taille", "age", "sexe", "mesure"))
+  expect_equal(cols$mesure, "mesure")
+})

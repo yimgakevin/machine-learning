@@ -42,6 +42,7 @@ mod_zscore_ui <- function(id) {
               tags$div(class="section-header", tags$span(icon("columns", style="font-size:11px;"), " Variables anthropométriques")),
               uiOutput(ns("zs_col_poids_ui")),
               uiOutput(ns("zs_col_taille_ui")),
+              uiOutput(ns("zs_col_mesure_ui")),
               uiOutput(ns("zs_col_age_ui")),
               uiOutput(ns("zs_col_sexe_ui")),
               hr(),
@@ -233,6 +234,12 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         output$zs_col_taille_ui <- renderUI({
           sel <- if (!is.null(det$taille)) det$taille else NULL
           selectInput(ns("zs_col_taille"), "Taille/Longueur (cm) :", choices = c("—" = "", num_cols), selected = sel)
+        })
+        output$zs_col_mesure_ui <- renderUI({
+          sel <- if (!is.null(det$mesure)) det$mesure else ""
+          selectInput(ns("zs_col_mesure"), "Position de mesure (optionnel) :",
+                      choices = c("— Aucune (pas d'ajustement)" = "", all_cols),
+                      selected = sel)
         })
         output$zs_col_age_ui <- renderUI({
           sel <- if (!is.null(det$age)) det$age else NULL
@@ -614,6 +621,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
         col_t <- if (!is.null(input$zs_col_taille) && input$zs_col_taille != "") input$zs_col_taille else NULL
         col_a <- if (!is.null(input$zs_col_age) && input$zs_col_age != "") input$zs_col_age else NULL
         col_s <- if (!is.null(input$zs_col_sexe) && input$zs_col_sexe != "") input$zs_col_sexe else NULL
+        col_m <- if (!is.null(input$zs_col_mesure) && input$zs_col_mesure != "") input$zs_col_mesure else NULL
 
         req(col_p, col_t, col_s)
 
@@ -624,6 +632,7 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
               col_taille = col_t,
               col_age    = col_a,
               col_sexe   = col_s,
+              col_mesure = col_m,
               val_garcon = input$zs_val_garcon %||% "M",
               val_fille  = input$zs_val_fille %||% "F"
             ),
@@ -1383,7 +1392,8 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
       output$zs_data_table <- renderDT({
         res <- zs_data(); req(res)
         cols_show <- intersect(c(input$zs_col_sexe, input$zs_col_age, input$zs_col_poids,
-                                 input$zs_col_taille, "WHZ_calc", "HAZ_calc", "WAZ_calc",
+                                 input$zs_col_taille, input$zs_col_mesure,
+                                 "WHZ_calc", "HAZ_calc", "WAZ_calc",
                                  "class_GAM", "class_retard", "class_insuf",
                                  "flag_WHZ", "flag_HAZ", "flag_WAZ"), names(res))
         d_show <- res[, cols_show, drop = FALSE]
@@ -1461,7 +1471,8 @@ mod_zscore_server <- function(id, df_f, raw_data, zs_data) {
                            rownames = FALSE, options = list(dom = "t")))
         }
         cols_show <- intersect(c(input$zs_col_sexe, input$zs_col_age, input$zs_col_poids,
-                                 input$zs_col_taille, "WHZ_calc", "HAZ_calc", "WAZ_calc",
+                                 input$zs_col_taille, input$zs_col_mesure,
+                                 "WHZ_calc", "HAZ_calc", "WAZ_calc",
                                  "flag_WHZ", "flag_HAZ", "flag_WAZ"), names(flagged))
         d_show <- flagged[, cols_show, drop = FALSE]
         for (zc in c("WHZ_calc", "HAZ_calc", "WAZ_calc")) {

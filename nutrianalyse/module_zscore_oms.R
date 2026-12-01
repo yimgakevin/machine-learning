@@ -866,7 +866,57 @@ interp_lms <- function(ref_table, key_col, key_values) {
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 4. FONCTION PRINCIPALE: calcul_zscores_oms()
+# 4. POSITION DE MESURE (longueur couchée / taille debout)
+# ══════════════════════════════════════════════════════════════════════════════
+
+#' Normalise la position de mesure vers les codes OMS "l" et "h"
+#'
+#' @param x vecteur de positions ("l"/"h", "couché"/"debout", 1/2, ...)
+#' @return vecteur de "l", "h" ou NA_character_ ; NULL si `x` est NULL
+normaliser_position_mesure <- function(x) {
+  if (is.null(x)) return(NULL)
+  val <- tolower(trimws(as.character(x)))
+  val[val %in% c("1", "1.0")] <- "l"
+  val[val %in% c("2", "2.0")] <- "h"
+
+  pos <- rep(NA_character_, length(val))
+  pos[val %in% c("l", "c", "longueur", "couche", "couché", "couchee",
+                 "couchée", "lying")] <- "l"
+  pos[val %in% c("h", "d", "hauteur", "debout", "standing")] <- "h"
+  pos
+}
+
+#' Ramène une taille mesurée au standard OMS de l'âge
+#'
+#' Convention OMS : longueur couchée avant 24 mois, taille debout ensuite.
+#' Une taille debout avant 24 mois est convertie en longueur (+0,7 cm) et une
+#' longueur couchée après 24 mois en taille debout (-0,7 cm).
+#'
+#' @param taille vecteur de tailles en cm
+#' @param age vecteur d'âges en mois
+#' @param position vecteur normalisé par `normaliser_position_mesure()`
+#' @param ajust_couche repli historique appliqué après 24 mois
+#' @return vecteur de tailles standardisées
+standardiser_taille_oms <- function(taille, age, position = NULL,
+                                    ajust_couche = FALSE) {
+  taille_std <- taille
+  if (!is.null(position)) {
+    a_moins_24 <- !is.na(age) & age < 24
+    a_plus_24  <- !is.na(age) & age >= 24
+    pos_h <- !is.na(position) & position == "h"
+    pos_l <- !is.na(position) & position == "l"
+    taille_std[pos_h & a_moins_24] <- taille_std[pos_h & a_moins_24] + 0.7
+    taille_std[pos_l & a_plus_24]  <- taille_std[pos_l & a_plus_24] - 0.7
+  } else if (isTRUE(ajust_couche)) {
+    couche_24 <- !is.na(age) & age >= 24
+    taille_std[couche_24] <- taille_std[couche_24] - 0.7
+  }
+  taille_std
+}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 5. FONCTION PRINCIPALE: calcul_zscores_oms()
 # ══════════════════════════════════════════════════════════════════════════════
 
 #' Calcul des Z-scores OMS 2006 (WHZ, HAZ, WAZ)
@@ -878,7 +928,12 @@ interp_lms <- function(ref_table, key_col, key_values) {
 #' @param col_sexe Nom de la colonne sexe
 #' @param val_garcon Valeur codant "garçon" dans col_sexe
 #' @param val_fille Valeur codant "fille" dans col_sexe
-#' @param ajust_couche Ajustement taille couché/debout: TRUE = soustraire 0.7cm si >24 mois mesuré couché
+#' @param col_mesure Colonne de position de mesure ("l"/"couché"/"1" ou
+#'   "h"/"debout"/"2"). Si fournie, la taille est ramenée au standard OMS de
+#'   l'âge dans les deux sens (+0,7 cm avant 24 mois si debout, -0,7 cm après
+#'   24 mois si couché), comme le package `anthro`.
+#' @param ajust_couche Rétrocompatibilité : TRUE = soustraire 0,7 cm après
+#'   24 mois lorsque la position de mesure n'est pas fournie.
 #' @return data.frame avec colonnes WHZ, HAZ, WAZ ajoutées
 calcul_zscores_oms <- function(d,
                                 col_poids = NULL,
@@ -887,7 +942,8 @@ calcul_zscores_oms <- function(d,
                                 col_sexe = NULL,
                                 val_garcon = "M",
                                 val_fille = "F",
-                                ajust_couche = FALSE) {
+                                ajust_couche = FALSE,
+                                col_mesure = NULL) {
 
   n <- nrow(d)
   result <- d
@@ -901,25 +957,26 @@ calcul_zscores_oms <- function(d,
   is_boy  <- toupper(trimws(sexe)) %in% toupper(trimws(c(val_garcon, "M", "MALE", "MASCULIN", "GARCON", "1", "BOY")))
   is_girl <- toupper(trimws(sexe)) %in% toupper(trimws(c(val_fille, "F", "FEMALE", "FEMININ", "FILLE", "2", "GIRL")))
 
+  # ── Standardisation OMS de la taille mesurée ──
+  # La position de mesure est convertie dans les deux sens ; à défaut, l'option
+  # historique `ajust_couche` ne traite que le cas couché après 24 mois.
+  position <- normaliser_position_mesure(
+    if (!is.null(col_mesure) && col_mesure %in% names(d)) d[[col_mesure]] else NULL
+  )
+  taille_std <- standardiser_taille_oms(taille, age, position, ajust_couche)
+
   # ── WHZ: Weight-for-Length (< 24 mois) / Weight-for-Height (≥ 24 mois) ──
-  # Convention OMS : longueur couchée avant 24 mois, taille debout ensuite.
   # Si l'âge manque, le seuil de 87 cm départage les deux standards.
   whz <- rep(NA_real_, n)
   if (!all(is.na(poids)) && !all(is.na(taille))) {
-    taille_whz <- taille
-    if (isTRUE(ajust_couche)) {
-      couche_24 <- !is.na(age) & age >= 24
-      taille_whz[couche_24] <- taille_whz[couche_24] - 0.7
-    }
-
     use_height <- !is.na(age) & age >= 24
     age_na <- is.na(age)
-    use_height[age_na] <- !is.na(taille_whz[age_na]) & taille_whz[age_na] >= 87
+    use_height[age_na] <- !is.na(taille_std[age_na]) & taille_std[age_na] >= 87
 
-    lms_b_l <- interp_lms(WFL_BOYS, "length", taille_whz)
-    lms_g_l <- interp_lms(WFL_GIRLS, "length", taille_whz)
-    lms_b_h <- interp_lms(WFH_BOYS, "height", taille_whz)
-    lms_g_h <- interp_lms(WFH_GIRLS, "height", taille_whz)
+    lms_b_l <- interp_lms(WFL_BOYS, "length", taille_std)
+    lms_g_l <- interp_lms(WFL_GIRLS, "length", taille_std)
+    lms_b_h <- interp_lms(WFH_BOYS, "height", taille_std)
+    lms_g_h <- interp_lms(WFH_GIRLS, "height", taille_std)
 
     pick <- function(longueur, hauteur) ifelse(use_height, hauteur, longueur)
     L <- ifelse(is_boy,
@@ -946,7 +1003,7 @@ calcul_zscores_oms <- function(d,
     M <- ifelse(is_boy, lms_b$M, ifelse(is_girl, lms_g$M, NA_real_))
     S <- ifelse(is_boy, lms_b$S, ifelse(is_girl, lms_g$S, NA_real_))
 
-    haz <- calc_zscore_lms(taille, L, M, S, sd23 = FALSE)
+    haz <- calc_zscore_lms(taille_std, L, M, S, sd23 = FALSE)
   }
   result$HAZ_calc <- haz
 
@@ -1041,7 +1098,8 @@ ZSCORE_COL_PATTERNS <- list(
   poids  = c("^poids$", "^weight$", "poids_kg", "child_weight", "^wt$", "^w$"),
   taille = c("^taille$", "^height$", "^length$", "taille_cm", "child_height", "longueur", "^ht$", "^h$"),
   age    = c("^age_mois$", "^age_months$", "^agemonths$", "^age_m$", "^agem$", "^age_en_mois$", "child_age_months"),
-  sexe   = c("^sexe$", "^sex$", "^gender$", "child_sex", "^genre$")
+  sexe   = c("^sexe$", "^sex$", "^gender$", "child_sex", "^genre$"),
+  mesure = c("^mesure$", "^measure$", "^position_mesure$", "^measurement$", "^mesure_taille$", "^position$")
 )
 
 detect_zscore_columns <- function(noms) {
@@ -1057,7 +1115,8 @@ detect_zscore_columns <- function(noms) {
     poids  = detect_one(ZSCORE_COL_PATTERNS$poids),
     taille = detect_one(ZSCORE_COL_PATTERNS$taille),
     age    = detect_one(ZSCORE_COL_PATTERNS$age),
-    sexe   = detect_one(ZSCORE_COL_PATTERNS$sexe)
+    sexe   = detect_one(ZSCORE_COL_PATTERNS$sexe),
+    mesure = detect_one(ZSCORE_COL_PATTERNS$mesure)
   )
 }
 
