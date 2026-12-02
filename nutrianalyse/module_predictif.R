@@ -17,6 +17,46 @@ suppressPackageStartupMessages({
 
 `%||%` <- function(a, b) if (!is.null(a) && length(a) > 0 && !all(is.na(a))) a else b
 
+# Folds groupés déterministes : chaque grappe est affectée à un seul fold.
+# Retourne une liste d'indices d'entraînement (un élément par fold), compatible
+# avec caret::trainControl(index = ...). Aucune grappe ne fuit entre train/test.
+# Si `y` est fourni, chaque fold doit conserver toutes les classes à
+# l'entraînement et au moins deux classes en validation. Le nombre de folds est
+# réduit automatiquement si nécessaire ; NULL signifie qu'aucune répartition
+# groupée valide n'existe.
+grouped_cv_folds <- function(groups, k = 5, seed = 2847, y = NULL) {
+  g <- as.character(groups)
+  ug <- unique(g[!is.na(g)])
+  if (length(ug) < 2) return(NULL)
+  k_max <- min(as.integer(k), length(ug))
+  if (k_max < 2) return(NULL)
+  classes <- if (!is.null(y)) unique(as.character(y[!is.na(y)])) else NULL
+
+  for (kk in seq(k_max, 2)) {
+    for (attempt in seq_len(100)) {
+      set.seed(seed + attempt - 1L)
+      fold_of_group <- sample(rep(seq_len(kk), length.out = length(ug)))
+      names(fold_of_group) <- ug
+      fold_id <- fold_of_group[g]
+
+      ok <- TRUE
+      if (!is.null(classes)) {
+        for (i in seq_len(kk)) {
+          tr <- unique(as.character(y[fold_id != i]))
+          va <- unique(as.character(y[fold_id == i]))
+          if (!all(classes %in% tr) ||
+              length(va) < min(2L, length(classes))) {
+            ok <- FALSE
+            break
+          }
+        }
+      }
+      if (ok) return(lapply(seq_len(kk), function(i) which(fold_id != i)))
+    }
+  }
+  NULL
+}
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # 1. PIPELINE PRINCIPAL
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -25,13 +65,23 @@ run_predictive_pipeline <- function(d, outcome, predictors,
                                     seed      = 2847,
                                     models    = c("glm", "rf", "xgb"),
                                     train_pct = 0.70,
-                                    allow_parallel = TRUE) {
+                                    allow_parallel = TRUE,
+                                    group     = NULL) {
   set.seed(seed)
 
+  group_requested <- !is.null(group) && length(group) == 1L &&
+    group %in% names(d) && group != outcome
+  if (group_requested) predictors <- setdiff(predictors, group)
+
   d_ml <- d |>
-    select(all_of(c(outcome, predictors))) |>
+    select(all_of(c(outcome, predictors, if (group_requested) group))) |>
     drop_na() |>
     mutate(across(where(is.character), as.factor))
+
+  grp_all <- if (group_requested) as.factor(d_ml[[group]]) else NULL
+  use_group <- group_requested && !is.null(grp_all) &&
+    length(unique(grp_all[!is.na(grp_all)])) >= 2
+  if (group_requested) d_ml[[group]] <- NULL
 
   y_vals    <- unique(na.omit(d_ml[[outcome]]))
   n_classes <- length(y_vals)
@@ -54,28 +104,77 @@ run_predictive_pipeline <- function(d, outcome, predictors,
   names(d_ml)[names(d_ml) == outcome] <- ".y"
   fml <- .y ~ .
 
-  idx_train  <- createDataPartition(d_ml[[".y"]], p = train_pct, list = FALSE)
+  # Séparation train/test : par grappe lorsqu'un groupement est demandé, afin
+  # qu'aucune grappe ne soit présente à la fois dans l'entraînement et le test.
+  train_groups <- test_groups <- NULL
+  if (use_group) {
+    g_chr   <- as.character(grp_all)
+    ug      <- unique(g_chr)
+    g_sizes <- as.integer(table(factor(g_chr, levels = ug)))
+    y_chr   <- as.character(d_ml[[".y"]])
+    classes <- unique(y_chr)
+    target  <- max(1L, floor(train_pct * length(g_chr)))
+
+    set.seed(seed)
+    ord <- sample(seq_along(ug))
+    found <- FALSE
+    for (attempt in seq_len(200)) {
+      n_sel <- which(cumsum(g_sizes[ord]) >= target)[1]
+      n_sel <- max(1L, min(length(ug) - 1L, n_sel))
+      sel   <- ord[seq_len(n_sel)]
+      tr_cls <- unique(y_chr[g_chr %in% ug[sel]])
+      te_cls <- unique(y_chr[g_chr %in% ug[-sel]])
+      if (all(classes %in% tr_cls) &&
+          length(te_cls) >= min(2L, length(classes))) {
+        found <- TRUE
+        break
+      }
+      ord <- sample(seq_along(ug))
+    }
+    if (!found) {
+      stop("Split groupé impossible : aucune répartition ne conserve toutes ",
+           "les classes dans l'entraînement et au moins deux classes dans le ",
+           "test. Augmentez le nombre de grappes ou désactivez le CV groupé.")
+    }
+    train_groups <- ug[ord[seq_len(n_sel)]]
+    test_groups  <- setdiff(ug, train_groups)
+    idx_train    <- which(g_chr %in% train_groups)
+  } else {
+    idx_train <- createDataPartition(d_ml[[".y"]], p = train_pct, list = FALSE)
+  }
   train_data <- d_ml[idx_train, ]
   test_data  <- d_ml[-idx_train, ]
+  grp_train  <- if (use_group) grp_all[idx_train] else NULL
+  grp_test   <- if (use_group) grp_all[-idx_train] else NULL
 
   ct              <- table(train_data[[".y"]])
   imbalance_ratio <- max(ct) / min(ct)
 
-  train_bal <- if (is_binary && imbalance_ratio > 2) {
+  # L'équilibrage synthétique casse l'alignement des grappes : on le désactive
+  # lorsque le CV groupé est demandé.
+  balancing_skipped <- is_binary && imbalance_ratio > 2 && use_group
+  train_bal <- if (is_binary && imbalance_ratio > 2 && !use_group) {
     tryCatch(ovun.sample(.y ~ ., data = train_data, method = "both", seed = seed)$data,
              error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); train_data })
   } else train_data
 
-  # Controle CV
-  if (is_binary) {
-    ctrl   <- trainControl(method = "cv", number = k_folds, classProbs = TRUE,
-                           summaryFunction = twoClassSummary, savePredictions = "final")
-    metric <- "ROC"
-  } else {
-    ctrl   <- trainControl(method = "cv", number = k_folds, classProbs = TRUE,
-                           savePredictions = "final")
-    metric <- "Accuracy"
+  cv_folds <- if (use_group) {
+    grouped_cv_folds(grp_train, k_folds, seed, y = train_data$.y)
+  } else NULL
+  if (use_group && is.null(cv_folds)) {
+    stop("CV groupé impossible : aucune répartition des grappes ne conserve ",
+         "toutes les classes dans chaque fold d'entraînement. Réduisez le ",
+         "nombre de folds ou désactivez le CV groupé.")
   }
+  effective_k <- if (!is.null(cv_folds)) length(cv_folds) else k_folds
+
+  # Controle CV
+  ctrl_args <- list(method = "cv", number = effective_k, classProbs = TRUE,
+                    savePredictions = "final")
+  if (!is.null(cv_folds)) ctrl_args$index <- cv_folds
+  if (is_binary) ctrl_args$summaryFunction <- twoClassSummary
+  ctrl <- do.call(trainControl, ctrl_args)
+  metric <- if (is_binary) "ROC" else "Accuracy"
 
   # Parallélisation de la validation croisée (aucun impact sur les résultats)
   .par_registered <- function() {
@@ -209,7 +308,18 @@ run_predictive_pipeline <- function(d, outcome, predictors,
     imbalance_ratio = round(imbalance_ratio, 2),
     n_train         = nrow(train_bal),
     n_test          = nrow(test_data),
-    k_folds         = k_folds
+    k_folds         = effective_k,
+    group           = if (use_group) group else NULL,
+    grouped_cv      = !is.null(cv_folds),
+    n_groups        = if (use_group) length(unique(grp_train)) else NA_integer_,
+    n_test_groups   = if (use_group) length(unique(grp_test)) else NA_integer_,
+    cv_folds        = cv_folds,
+    group_train     = grp_train,
+    group_test      = grp_test,
+    train_groups    = train_groups,
+    test_groups     = test_groups,
+    idx_train       = idx_train,
+    balancing_skipped = balancing_skipped
   )
 }
 
@@ -785,7 +895,7 @@ cat("module_predictif.R v2 charg\u00e9 (GLM|RF|XGBoost|SVM|k-NN \u00b7 15 m\u00e
 run_pipeline_seeds <- function(d, outcome, predictors, k_folds = 5,
                                models = c("glm", "rf", "xgb"),
                                train_pct = 0.70, n_seeds = 5, seed_base = 2847,
-                               allow_parallel = TRUE) {
+                               allow_parallel = TRUE, group = NULL) {
   .par_registered <- function() {
     isTRUE(foreach::getDoParRegistered()) &&
       !identical(foreach::getDoParName(), "doSEQ")
@@ -808,7 +918,7 @@ run_pipeline_seeds <- function(d, outcome, predictors, k_folds = 5,
     seed <- seed_base + (i - 1L) * 17L
     r <- tryCatch(run_predictive_pipeline(d, outcome, predictors,
       k_folds = k_folds, seed = seed, models = models, train_pct = train_pct,
-      allow_parallel = TRUE),
+      allow_parallel = TRUE, group = group),
       error = function(e) { nutri_log_error("module_predictif.R:run_pipeline_seeds", e); NULL })
     if (is.null(r)) next
     for (nm in names(r$results)) {

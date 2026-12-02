@@ -194,7 +194,10 @@ output$carto_lisa_table <- renderDT({
   if ("sf_data" %in% names(res)) {
     res$sf_data |>
       st_drop_geometry() |>
-      select(Zone = NAME_1, Valeur = value, N = n, Classification = lisa_class) |>
+      select(Zone = NAME_1, Valeur = value, N = n,
+             `p brut` = p_value, `p BH` = p_adj,
+             Classification = lisa_class) |>
+      mutate(across(c(`p brut`, `p BH`), \(x) round(x, 4))) |>
       arrange(desc(Valeur)) |>
       datatable(
         rownames = FALSE,
@@ -961,13 +964,13 @@ output$gistar_table <- renderDT({
   r <- carto_gistar_res(); req(!is.null(r))
   r$gi |>
     select(Zone = id, Valeur = value, `Z-score Gi*` = Gi_z,
-           `p-value` = p_value, Classification = gi_class) |>
+           `p brut` = p_value, `p BH` = p_adj, Classification = gi_class) |>
     datatable(rownames = FALSE, options = list(dom = "tip", pageLength = 15, scrollX = TRUE),
               class = "compact stripe hover") |>
     formatStyle("Classification",
       color = styleEqual(
-        c("Hotspot (p < 0.01)", "Hotspot (p < 0.05)", "Hotspot (p < 0.10)",
-          "Coldspot (p < 0.01)", "Coldspot (p < 0.05)", "Coldspot (p < 0.10)",
+        c("Hotspot fort", "Hotspot mod\u00e9r\u00e9", "Hotspot faible",
+          "Coldspot fort", "Coldspot mod\u00e9r\u00e9", "Coldspot faible",
           "Non significatif"),
         c("#8b0000", "#d32f2f", "#ff6f00", "#004d40", "#2e7d32", "#66bb6a", "#999")),
       fontWeight = "bold")

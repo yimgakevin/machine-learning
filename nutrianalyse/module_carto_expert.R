@@ -54,33 +54,37 @@ calc_getis_ord <- function(sf_data, col_var, col_id, alpha = 0.05) {
   # Gi* = z-score standardise
   gi <- spdep::localG(vals, lw, zero.policy = TRUE)
   gi_z <- as.numeric(gi)
-  # p-value bilaterale
-  gi_p <- 2 * pnorm(abs(gi_z), lower.tail = FALSE)
+  # p-value bilaterale brute, puis correction BH (tests multiples sur les zones)
+  gi_p_raw <- 2 * pnorm(abs(gi_z), lower.tail = FALSE)
+  gi_p_adj <- stats::p.adjust(gi_p_raw, method = "BH")
+  sig <- gi_p_adj < alpha
 
   tibble(
     id        = ids,
     value     = vals,
     Gi_z      = round(gi_z, 4),
-    p_value   = round(gi_p, 6),
-    significant = gi_p < alpha,
+    p_value   = round(gi_p_raw, 6),
+    p_adj     = round(gi_p_adj, 6),
+    significant = sig,
     gi_class  = case_when(
-      gi_p >= alpha            ~ "Non significatif",
-      gi_z > 2.58              ~ "Hotspot (p < 0.01)",
-      gi_z > 1.96              ~ "Hotspot (p < 0.05)",
-      gi_z > 1.645             ~ "Hotspot (p < 0.10)",
-      gi_z < -2.58             ~ "Coldspot (p < 0.01)",
-      gi_z < -1.96             ~ "Coldspot (p < 0.05)",
-      gi_z < -1.645            ~ "Coldspot (p < 0.10)",
-      TRUE                     ~ "Non significatif"
+      !sig                    ~ "Non significatif",
+      gi_z > 2.58             ~ "Hotspot fort",
+      gi_z > 1.96             ~ "Hotspot mod\u00e9r\u00e9",
+      gi_z > 0                ~ "Hotspot faible",
+      gi_z < -2.58            ~ "Coldspot fort",
+      gi_z < -1.96            ~ "Coldspot mod\u00e9r\u00e9",
+      gi_z < 0                ~ "Coldspot faible",
+      TRUE                    ~ "Non significatif"
     ),
     gi_color  = case_when(
-      gi_z > 2.58  & gi_p < alpha ~ "#8b0000",
-      gi_z > 1.96  & gi_p < alpha ~ "#d32f2f",
-      gi_z > 1.645 & gi_p < alpha ~ "#ff6f00",
-      gi_z < -2.58 & gi_p < alpha ~ "#004d40",
-      gi_z < -1.96 & gi_p < alpha ~ "#2e7d32",
-      gi_z < -1.645& gi_p < alpha ~ "#66bb6a",
-      TRUE                        ~ "#cccccc"
+      !sig                    ~ "#cccccc",
+      gi_z > 2.58             ~ "#8b0000",
+      gi_z > 1.96             ~ "#d32f2f",
+      gi_z > 0                ~ "#ff6f00",
+      gi_z < -2.58            ~ "#004d40",
+      gi_z < -1.96            ~ "#2e7d32",
+      gi_z < 0                ~ "#66bb6a",
+      TRUE                    ~ "#cccccc"
     )
   )
 }
@@ -93,8 +97,8 @@ plot_getis_ord_map <- function(sf_data, gi_results, col_id) {
   pal <- colorFactor(
     palette = c("#8b0000", "#d32f2f", "#ff6f00", "#66bb6a", "#2e7d32",
                 "#004d40", "#cccccc"),
-    levels  = c("Hotspot (p < 0.01)", "Hotspot (p < 0.05)", "Hotspot (p < 0.10)",
-                "Coldspot (p < 0.10)", "Coldspot (p < 0.05)", "Coldspot (p < 0.01)",
+    levels  = c("Hotspot fort", "Hotspot mod\u00e9r\u00e9", "Hotspot faible",
+                "Coldspot faible", "Coldspot mod\u00e9r\u00e9", "Coldspot fort",
                 "Non significatif"),
     na.color = "#cccccc"
   )
@@ -107,7 +111,8 @@ plot_getis_ord_map <- function(sf_data, gi_results, col_id) {
       paste0(
       "Valeur : <b>", round(sf_joined$value, 1), "%</b><br/>",
       "Gi* z-score : <b>", round(sf_joined$Gi_z, 3), "</b><br/>",
-      "p-value : ", format(sf_joined$p_value, digits = 4), "<br/>",
+      "p brut : ", format(sf_joined$p_value, digits = 4), "<br/>",
+      "p ajust\u00e9 (BH) : ", format(sf_joined$p_adj, digits = 4), "<br/>",
       "<span style='color:", sf_joined$gi_color, ";font-weight:700;'>",
       sf_joined$gi_class, "</span>")),
     "</div>"

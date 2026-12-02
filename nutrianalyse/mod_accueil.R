@@ -627,7 +627,9 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
         req(length(inds) > 0)
         res <- d |> group_by(.data[[grp_col]]) |>
           group_modify(~map_dfr(inds, function(v)
-            calc_prev_wilson(.x, v, v))) |> ungroup()
+            calc_prev_wilson(.x, v, v,
+                             cluster = m$cluster, strata = m$strate,
+                             weights = m$poids_echantillon))) |> ungroup()
         n_grp <- length(unique(res[[grp_col]]))
         res$..region_key <- as.character(res[[grp_col]])
         res[[grp_col]] <- truncate_label(res[[grp_col]], 20)
@@ -636,7 +638,8 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
           ggplot(res, aes(y=.data[[grp_col]], x=`Prév. (%)`,
                            fill=Indicateur, key=.data[["..region_key"]],
                            text=paste0(.data[[grp_col]]," — ",Indicateur,
-                                       "\n",`Prév. (%)`,"% [",`IC95 bas (%)`,"-",`IC95 haut (%)`,"%]"))) +
+                                       "\n",`Prév. (%)`,"% [",`IC95 bas (%)`,"-",`IC95 haut (%)`,"%]",
+                                       "\n",Methode))) +
             geom_col(position="dodge", width=0.72, alpha=0.88) +
             geom_errorbarh(aes(xmin=`IC95 bas (%)`, xmax=`IC95 haut (%)`),
                            position=position_dodge(0.72), height=0.22, color="gray30", linewidth=0.7) +
@@ -649,7 +652,8 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
           ggplot(res, aes(x=.data[[grp_col]], y=`Prév. (%)`,
                            fill=Indicateur, key=.data[["..region_key"]],
                            text=paste0(.data[[grp_col]]," — ",Indicateur,
-                                       "\n",`Prév. (%)`,"% [",`IC95 bas (%)`,"-",`IC95 haut (%)`,"%]"))) +
+                                       "\n",`Prév. (%)`,"% [",`IC95 bas (%)`,"-",`IC95 haut (%)`,"%]",
+                                       "\n",Methode))) +
             geom_col(position="dodge", width=0.72, alpha=0.88) +
             geom_errorbar(aes(ymin=`IC95 bas (%)`, ymax=`IC95 haut (%)`),
                           position=position_dodge(0.72), width=0.22, color="gray30", linewidth=0.7) +

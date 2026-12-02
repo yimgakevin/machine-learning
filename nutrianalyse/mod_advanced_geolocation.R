@@ -10,6 +10,16 @@ library(leaflet)
 library(sf)
 library(plotly)
 
+# ── Traçabilité des coordonnées simulées ────────────────────────────────────
+geo_is_simulated <- function(d) {
+  ".geo_simule" %in% names(d) && any(d$.geo_simule, na.rm = TRUE)
+}
+geo_sf <- function(d) {
+  d$simule <- geo_is_simulated(d)
+  sf::st_as_sf(d, coords = c(".geo_lon", ".geo_lat"), crs = 4326)
+}
+geo_suffix <- function(d) if (geo_is_simulated(d)) "_SIMULE" else ""
+
 # ══════════════════════════════════════════════════════════════════════════════
 # UI
 # ══════════════════════════════════════════════════════════════════════════════
@@ -48,11 +58,9 @@ advancedGeolocationUI <- function(id, lang = "fr") {
                        value = 4, min = 2, max = 20, width = "100%"),
           hr(),
 
-          # --- Google API (optionnel) ---
-          textInput(ns("geo_api_key"), tr("geo_api_key", lang),
-                    placeholder = "AIzaSy...", width = "100%"),
+          # --- Géocodage réel : hors périmètre de l'interface ---
           tags$small(style = "display:block;color:#666;margin:6px 0;",
-                     tr("geo_api_note", lang)),
+                     tr("geo_simulation_note", lang)),
           hr(),
           actionButton(ns("geo_geocode"), tr("geo_btn_run", lang),
                        class = "btn btn-oms btn-block", width = "100%",
@@ -91,6 +99,7 @@ advancedGeolocationUI <- function(id, lang = "fr") {
     fluidRow(
       box(width = 12, status = "success", solidHeader = TRUE,
           title = tags$span(icon("download"), " Exports géospatiaux"),
+          uiOutput(ns("geo_export_note")),
           fluidRow(
             column(3, downloadButton(ns("geo_dl_geojson"), "📍 GeoJSON",
                                      style = "background:#008DC9;color:white;border:none;width:100%;")),
@@ -212,9 +221,12 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
           d <- d |>
             mutate(
               .geo_lat = as.numeric(.data[[input$geo_lat_col]]),
-              .geo_lon = as.numeric(.data[[input$geo_lon_col]])
+              .geo_lon = as.numeric(.data[[input$geo_lon_col]]),
+              .geo_simule = FALSE
             ) |>
-            filter(!is.na(.geo_lat), !is.na(.geo_lon))
+            filter(!is.na(.geo_lat), !is.na(.geo_lon),
+                   .geo_lat >= -90, .geo_lat <= 90,
+                   .geo_lon >= -180, .geo_lon <= 180)
 
         } else if (input$geo_location_source == "address") {
           req(input$geo_address_col, input$geo_address_col != "")
@@ -227,7 +239,8 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
             mutate(
               .geo_lat = runif(n(), -5, 15),
               .geo_lon = runif(n(), -15, 50),
-              .geo_address = as.character(.data[[input$geo_address_col]])
+              .geo_address = as.character(.data[[input$geo_address_col]]),
+              .geo_simule = TRUE
             )
 
         } else {
@@ -240,7 +253,8 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
             mutate(
               .geo_region = as.character(.data[[input$geo_region_col]]),
               .geo_lat = runif(n(), -5, 15),
-              .geo_lon = runif(n(), -15, 50)
+              .geo_lon = runif(n(), -15, 50),
+              .geo_simule = TRUE
             )
         }
 
@@ -318,7 +332,8 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
           popup = ~paste0(
             "<b>Cluster ", .geo_cluster, "</b><br/>",
             "N: ", .geo_cluster_size, "<br/>",
-            indicator_label, ": ", round(.geo_color_val, 2)
+            indicator_label, ": ", round(.geo_color_val, 2),
+            ifelse(.geo_simule, "<br/><i>\u26a0 Coordonn\u00e9es simul\u00e9es</i>", "")
           )
         ) |>
         addLegend(position = "bottomright", pal = pal,
@@ -336,7 +351,8 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
           ~.geo_lon, ~.geo_lat,
           radius = ~sqrt(.geo_cluster_size) * 2,
           color = "red", fillColor = "red", fillOpacity = 0.3,
-          popup = ~paste("Cluster", .geo_cluster, ":", .geo_cluster_size, "obs")
+          popup = ~paste0("Cluster ", .geo_cluster, " : ", .geo_cluster_size, " obs",
+                          ifelse(.geo_simule, "<br/><i>\u26a0 Coordonn\u00e9es simul\u00e9es</i>", ""))
         )
     })
 
@@ -411,6 +427,10 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
         "address"  = "Adresses géocodées (mode démo)",
         "admin"    = "Divisions admin (mode démo)"
       ), "\n")
+      if (geo_is_simulated(d)) {
+        cat("ATTENTION: coordonnées SIMULÉES (mode démo). ",
+            "Ne pas utiliser pour une analyse géographique réelle.\n", sep = "")
+      }
 
       ind_label <- if (input$geo_indicator == "__cluster_size__") "Taille cluster" else input$geo_indicator
       cat("INDICATEUR COLORATION:", ind_label, "\n\n")
@@ -460,22 +480,34 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
     })
 
     # ── Downloads ────────────────────────────────────────────────────────────
+    output$geo_export_note <- renderUI({
+      req(spatial_clusters())
+      if (!geo_is_simulated(spatial_clusters())) return(NULL)
+      tags$div(style = paste0("background:#fff3cd;border-left:4px solid #e88400;",
+                              "padding:8px 12px;border-radius:4px;margin-bottom:8px;",
+                              "font-size:11px;color:#7a4b00;"),
+        icon("triangle-exclamation"),
+        " Coordonn\u00e9es simul\u00e9es (d\u00e9mo) : les fichiers export\u00e9s portent le suffixe ",
+        tags$b("_SIMULE"), " et l'attribut ", tags$code("simule = true"), "."
+      )
+    })
+
     output$geo_dl_geojson <- downloadHandler(
-      filename = function() paste0("geo_enquetes_", Sys.Date(), ".geojson"),
+      filename = function() paste0("geo_enquetes", geo_suffix(spatial_clusters()),
+                                   "_", Sys.Date(), ".geojson"),
       content = function(file) {
         req(spatial_clusters())
-        d <- spatial_clusters() |>
-          st_as_sf(coords = c(".geo_lon", ".geo_lat"), crs = 4326)
+        d <- geo_sf(spatial_clusters())
         sf::write_sf(d, file)
       }
     )
 
     output$geo_dl_shapefile <- downloadHandler(
-      filename = function() paste0("geo_enquetes_", Sys.Date(), ".zip"),
+      filename = function() paste0("geo_enquetes", geo_suffix(spatial_clusters()),
+                                   "_", Sys.Date(), ".zip"),
       content = function(file) {
         req(spatial_clusters())
-        d <- spatial_clusters() |>
-          st_as_sf(coords = c(".geo_lon", ".geo_lat"), crs = 4326)
+        d <- geo_sf(spatial_clusters())
         temp_dir <- tempdir()
         shp_base <- file.path(temp_dir, "enquetes")
         sf::write_sf(d, paste0(shp_base, ".shp"))
@@ -485,24 +517,27 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
     )
 
     output$geo_dl_kml <- downloadHandler(
-      filename = function() paste0("geo_enquetes_", Sys.Date(), ".kml"),
+      filename = function() paste0("geo_enquetes", geo_suffix(spatial_clusters()),
+                                   "_", Sys.Date(), ".kml"),
       content = function(file) {
         req(spatial_clusters())
-        d <- spatial_clusters() |>
-          st_as_sf(coords = c(".geo_lon", ".geo_lat"), crs = 4326)
+        d <- geo_sf(spatial_clusters())
         sf::write_sf(d, file, driver = "KML")
       }
     )
 
     output$geo_dl_clusters <- downloadHandler(
-      filename = function() paste0("geo_clusters_", Sys.Date(), ".csv"),
+      filename = function() paste0("geo_clusters", geo_suffix(spatial_clusters()),
+                                   "_", Sys.Date(), ".csv"),
       content = function(file) {
         req(spatial_clusters())
+        sim <- geo_is_simulated(spatial_clusters())
         d <- spatial_clusters() |>
           select(.geo_cluster, .geo_cluster_lat, .geo_cluster_lon, .geo_cluster_size) |>
           distinct() |>
           rename(cluster = .geo_cluster, lat = .geo_cluster_lat,
-                 lon = .geo_cluster_lon, size = .geo_cluster_size)
+                 lon = .geo_cluster_lon, size = .geo_cluster_size) |>
+          mutate(simule = sim)
         write.csv(d, file, row.names = FALSE)
       }
     )

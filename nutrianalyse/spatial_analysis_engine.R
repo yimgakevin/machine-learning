@@ -48,13 +48,18 @@ calc_lisa <- function(sf_data, col_var, col_id, alpha = 0.05) {
   # LISA (Local Moran's I)
   lisa <- spdep::localmoran(vals_stand, lw, zero.policy = TRUE)
   
-  # Extraire résultats
+  # Extraire résultats — correction de tests multiples (BH) pour éviter les
+  # faux hotspots lorsqu'on teste toutes les zones simultanément.
+  p_raw <- lisa[, 5]
+  p_adj <- stats::p.adjust(p_raw, method = "BH")
   results <- tibble::tibble(
     id = ids,
     value = vals,
     Ii = lisa[, 1],          # Local Moran's I
-    p_value = lisa[, 5],     # p-value
-    significant = lisa[, 5] < alpha
+    p_value = p_raw,         # p-value brute
+    p_adj = p_adj,           # p-value ajustée BH
+    significant_raw = p_raw < alpha,
+    significant = p_adj < alpha
   )
   
   # Classifie r LISA
@@ -89,11 +94,13 @@ calc_lisa <- function(sf_data, col_var, col_id, alpha = 0.05) {
   # Le rendu cartographique attend un objet sf enrichi, pas seulement le tibble.
   sf_out <- sf_data
   idx <- match(as.character(sf_out[[col_id]]), as.character(results$id))
-  sf_out$Ii          <- results$Ii[idx]
-  sf_out$p_value     <- results$p_value[idx]
-  sf_out$significant <- results$significant[idx]
-  sf_out$lisa_class  <- results$lisa_class[idx]
-  sf_out$lisa_color  <- results$lisa_color[idx]
+  sf_out$Ii              <- results$Ii[idx]
+  sf_out$p_value         <- results$p_value[idx]
+  sf_out$p_adj           <- results$p_adj[idx]
+  sf_out$significant_raw <- results$significant_raw[idx]
+  sf_out$significant     <- results$significant[idx]
+  sf_out$lisa_class      <- results$lisa_class[idx]
+  sf_out$lisa_color      <- results$lisa_color[idx]
 
   list(sf_data = sf_out, sf_full = sf_full, results = results, classification = "lisa")
 }

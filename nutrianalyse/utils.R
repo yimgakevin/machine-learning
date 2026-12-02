@@ -2104,19 +2104,137 @@ wilson_ci <- function(k, n, conf = 0.95, n_eff = n) {
   }
 }
 
-calc_prev_wilson <- function(data, var, label=NULL) {
-  x  <- sum(data[[var]], na.rm=TRUE)
-  n  <- sum(!is.na(data[[var]]))
-  if (n == 0) return(NULL)
-  ic <- wilson_ci(x, n)
-  pct <- round(100 * x / n, 1)
+# ── PLAN DE SONDAGE (SOCLE UNIQUE) ──────────────────────────────────────────
+# Construit un objet survey::svydesign à partir de colonnes nommées.
+# Retourne NULL si survey est absent, si les données sont insuffisantes ou si
+# le design est invalide. Les PSU orphelines sont ajustées.
+survey_design <- function(d, cluster = NULL, strata = NULL, weights = NULL) {
+  if (!requireNamespace("survey", quietly = TRUE)) return(NULL)
+  d2 <- as.data.frame(d)
+  if (nrow(d2) < 5) return(NULL)
+  ok <- rep(TRUE, nrow(d2))
+  if (!is.null(cluster) && cluster %in% names(d2)) ok <- ok & !is.na(d2[[cluster]])
+  if (!is.null(strata) && strata %in% names(d2)) ok <- ok & !is.na(d2[[strata]])
+  d2 <- d2[ok, , drop = FALSE]
+  if (nrow(d2) < 5) return(NULL)
+  d2$.psu <- if (!is.null(cluster) && cluster %in% names(d2))
+    as.factor(d2[[cluster]]) else factor(rep(1L, nrow(d2)))
+  if (!is.null(strata) && strata %in% names(d2)) d2$.strata <- as.factor(d2[[strata]])
+  d2$.w <- if (!is.null(weights) && weights %in% names(d2)) {
+    w <- suppressWarnings(as.numeric(d2[[weights]]))
+    w[!is.finite(w) | w <= 0] <- 1
+    w
+  } else rep(1, nrow(d2))
+  old <- options(survey.lonely.psu = "adjust")
+  on.exit(options(old), add = TRUE)
+  tryCatch({
+    if (!is.null(strata) && strata %in% names(d2)) {
+      survey::svydesign(ids = ~.psu, strata = ~.strata, weights = ~.w,
+                        data = d2, nest = TRUE)
+    } else {
+      survey::svydesign(ids = ~.psu, weights = ~.w, data = d2)
+    }
+  }, error = function(e) {
+    nutri_log_error("utils.R:survey_design", e)
+    NULL
+  })
+}
+
+# Conversion binaire robuste (0/1, TRUE/FALSE, oui/non).
+survey_to_binary <- function(x) {
+  if (is.logical(x)) return(as.integer(x))
+  if (is.numeric(x)) {
+    u <- unique(stats::na.omit(x))
+    if (length(u) > 0 && all(u %in% c(0, 1))) return(as.integer(x))
+    return(rep(NA_integer_, length(x)))
+  }
+  v <- tolower(trimws(as.character(x)))
+  out <- rep(NA_integer_, length(v))
+  out[v %in% c("oui", "yes", "1", "true", "vrai", "positif", "positive", "pos")] <- 1L
+  out[v %in% c("non", "no", "0", "false", "faux", "négatif", "negatif", "negative", "neg")] <- 0L
+  out
+}
+
+# Prévalence + IC (design-based si un plan est fourni, Wilson sinon).
+# Colonnes : Indicateur, N, Cas, Prév. (%), IC bas (%), IC haut (%), DEFF, Methode.
+survey_prev <- function(d, var, label = var, cluster = NULL, strata = NULL,
+                        weights = NULL, level = 0.95) {
+  empty <- tibble::tibble(
+    Indicateur = label, N = 0L, Cas = 0L, `Prév. (%)` = NA_real_,
+    `IC bas (%)` = NA_real_, `IC haut (%)` = NA_real_,
+    DEFF = NA_real_, Methode = "Non calculable"
+  )
+  if (is.null(var) || !var %in% names(d)) return(empty)
+  d2 <- as.data.frame(d)
+  d2$.y <- survey_to_binary(d2[[var]])
+  d2 <- d2[!is.na(d2$.y), , drop = FALSE]
+  if (nrow(d2) == 0) return(empty)
+
+  use_design <- !is.null(cluster) || !is.null(strata) || !is.null(weights)
+  if (use_design) {
+    old_opts <- options(survey.lonely.psu = "adjust")
+    on.exit(options(old_opts), add = TRUE)
+    des <- survey_design(d2, cluster, strata, weights)
+    if (!is.null(des)) {
+      est <- tryCatch({
+        n <- nrow(des$variables)
+        k <- sum(des$variables$.y == 1)
+        m <- survey::svymean(~.y, des, na.rm = TRUE)
+        p <- as.numeric(stats::coef(m))[1]
+        se <- as.numeric(survey::SE(m))[1]
+        ci <- tryCatch(
+          as.numeric(stats::confint(survey::svyciprop(~.y, des, method = "logit"))),
+          error = function(e) c(NA_real_, NA_real_)
+        )
+        if (length(ci) < 2 || any(!is.finite(ci))) {
+          ci <- c(max(0, p - 1.96 * se), min(1, p + 1.96 * se))
+        }
+        deff <- if (is.finite(se) && se > 0 && p > 0 && p < 1) {
+          se^2 / (p * (1 - p) / n)
+        } else NA_real_
+        tibble::tibble(
+          Indicateur = label, N = n, Cas = k,
+          `Prév. (%)` = round(p * 100, 2),
+          `IC bas (%)` = round(max(0, ci[1]) * 100, 1),
+          `IC haut (%)` = round(min(1, ci[2]) * 100, 1),
+          DEFF = round(deff, 2),
+          Methode = "Design-based (svyciprop logit)"
+        )
+      }, error = function(e) {
+        nutri_log_error("utils.R:survey_prev", e)
+        NULL
+      })
+      if (!is.null(est)) return(est)
+    }
+  }
+
+  n <- nrow(d2)
+  k <- sum(d2$.y == 1)
+  ic <- wilson_bounds(k, n, conf = level)
   tibble::tibble(
-    Indicateur      = if(is.null(label)) var else label,
-    N               = n,
-    Cas             = x,
+    Indicateur = label, N = n, Cas = k,
+    `Prév. (%)` = round(k / n * 100, 2),
+    `IC bas (%)` = round(unname(ic[1, "lower"]) * 100, 1),
+    `IC haut (%)` = round(unname(ic[1, "upper"]) * 100, 1),
+    DEFF = NA_real_, Methode = "Wilson"
+  )
+}
+
+calc_prev_wilson <- function(data, var, label = NULL, cluster = NULL,
+                             strata = NULL, weights = NULL) {
+  res <- survey_prev(data, var, if (is.null(label)) var else label,
+                     cluster = cluster, strata = strata, weights = weights)
+  if (is.null(res) || nrow(res) == 0 || is.na(res$N[1]) || res$N[1] == 0) return(NULL)
+  pct <- res$`Prév. (%)`[1]
+  tibble::tibble(
+    Indicateur      = res$Indicateur[1],
+    N               = res$N[1],
+    Cas             = res$Cas[1],
     `Prév. (%)`     = pct,
-    `IC95 bas (%)`  = round(ic["lower"], 1),
-    `IC95 haut (%)` = round(ic["upper"], 1),
+    `IC95 bas (%)`  = res$`IC bas (%)`[1],
+    `IC95 haut (%)` = res$`IC haut (%)`[1],
+    DEFF            = res$DEFF[1],
+    Methode         = res$Methode[1],
     Sévérité        = alerte_label(pct)
   )
 }

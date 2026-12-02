@@ -80,14 +80,15 @@ mod_anemie_server <- function(id, df_f) {
         col_smoker = g("anem_smoke"), col_pregnant = g("anem_preg"), population = input$anem_pop)
       anem_res(result)
 
+      da <- expert_design_args(input, "anem")
+
       cls <- result$classification
       d2 <- as.data.frame(d)
-      d2$.anemie_tot <- as.integer(cls %in% c("Légère", "Modérée", "Sévère"))
-      d2$.anemie_leg <- as.integer(cls == "Légère")
-      d2$.anemie_mod <- as.integer(cls == "Modérée")
-      d2$.anemie_sev <- as.integer(cls == "Sévère")
+      d2$.anemie_tot <- ifelse(is.na(cls), NA_integer_, as.integer(cls %in% c("Légère", "Modérée", "Sévère")))
+      d2$.anemie_leg <- ifelse(is.na(cls), NA_integer_, as.integer(cls == "Légère"))
+      d2$.anemie_mod <- ifelse(is.na(cls), NA_integer_, as.integer(cls == "Modérée"))
+      d2$.anemie_sev <- ifelse(is.na(cls), NA_integer_, as.integer(cls == "Sévère"))
 
-      da <- expert_design_args(input, "anem")
       strat <- g("anem_strat")
       vars <- c(`Anémie totale` = ".anemie_tot", `Anémie légère` = ".anemie_leg",
                 `Anémie modérée` = ".anemie_mod", `Anémie sévère` = ".anemie_sev")

@@ -42,7 +42,7 @@ Un socle partagé, `mod_expert_helpers.R`, fournit les briques communes :
 
 | Brique | Fonctions |
 |---|---|
-| IC & design | `expert_wilson()` (délègue à `wilson_bounds()`), `expert_design()`, `expert_prev()`, `expert_prev_by()`, `expert_rate()`, `expert_rate_by()` |
+| IC & design | `survey_design()` et `survey_prev()` (`utils.R`) comme socle unique ; `expert_wilson()` (délègue à `wilson_bounds()`), `expert_design()`, `expert_prev()`, `expert_prev_by()`, `expert_rate()`, `expert_rate_by()` délèguent à ce socle |
 | Qualité | `expert_quality()`, `expert_num_summary()`, `expert_uni_table()` |
 | Inférence | `expert_strat_test()`, `expert_effect_sizes()`, `expert_multi_tests()`, `expert_adjust_p()` |
 | Clustering | `expert_ari()`, `expert_bootstrap_stability()` |
@@ -182,7 +182,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (91 tests)
+Rscript tools/run_tests.R      # suite testthat (97 tests)
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
 
@@ -192,7 +192,7 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 91 tests, 0 échec ;
+- testthat : 97 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue ces vérifications sur

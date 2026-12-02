@@ -455,7 +455,9 @@ dashboardExecServer <- function(id, df_f, map_cols, mapped_data,
 
       res <- d |>
         dplyr::group_by(.data[[grp_col]]) |>
-        dplyr::group_modify(~purrr::map_dfr(inds, function(v) calc_prev_wilson(.x, v, v))) |>
+        dplyr::group_modify(~purrr::map_dfr(inds, function(v)
+          calc_prev_wilson(.x, v, v, cluster = m$cluster, strata = m$strate,
+                           weights = m$poids_echantillon))) |>
         dplyr::ungroup()
 
       pal <- c(GAM="#c9161d", SAM="#880000", Stunting="#008DC9", Underweight="#7c3aed",
@@ -464,7 +466,8 @@ dashboardExecServer <- function(id, df_f, map_cols, mapped_data,
       p <- ggplot(res, aes(x = .data[[grp_col]], y = `Prév. (%)`,
                             fill = Indicateur,
                             text = paste0(.data[[grp_col]], " — ", Indicateur,
-                                          "\n", `Prév. (%)`, "% [", `IC95 bas (%)`, "-", `IC95 haut (%)`, "%]"))) +
+                                          "\n", `Prév. (%)`, "% [", `IC95 bas (%)`, "-", `IC95 haut (%)`, "%]",
+                                          "\n", Methode))) +
         geom_col(position = "dodge", width = 0.7, alpha = 0.9) +
         geom_errorbar(aes(ymin = `IC95 bas (%)`, ymax = `IC95 haut (%)`),
                       position = position_dodge(0.7), width = 0.2, color = "gray40", linewidth = 0.6) +

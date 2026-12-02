@@ -52,6 +52,10 @@ predictifUI <- function(id, lang = "fr") {
           tags$div(style = "font-size:10px;color:#666;margin-bottom:4px;",
             "Variables explicatives \u00e0 inclure dans le mod\u00e8le."),
           uiOutput(ns("sel_predictors")),
+          uiOutput(ns("sel_group")),
+          tags$div(style = "font-size:10px;color:#666;margin:-4px 0 8px;line-height:1.4;",
+            "Optionnel : CV groupé par grappe/PSU pour éviter les fuites entre ",
+            "observations d'une même enquête."),
           hr(),
 
           tags$div(class = "section-header", "3. Mod\u00e8les"),
@@ -398,6 +402,14 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
                          selected = head(preds, min(8, length(preds))))
     })
 
+    output$sel_group <- renderUI({
+      req(input$outcome)
+      cols <- setdiff(vars_all(), c(input$outcome, input$predictors))
+      selectInput(ns("group"), "Grappes / PSU (CV groupé)",
+                  choices = c("\u2014 Aucune \u2014" = "", stats::setNames(cols, cols)),
+                  selected = "", width = "100%")
+    })
+
     output$models_ui <- renderUI({
       req(input$outcome)
       avail <- c(
@@ -486,7 +498,8 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             predictors = input$predictors,
             k_folds    = input$k_folds,
             models     = input$models,
-            train_pct  = input$train_pct / 100
+            train_pct  = input$train_pct / 100,
+            group      = if (is.null(input$group) || !nzchar(input$group)) NULL else input$group
           )
           incProgress(0.8, detail = paste0(length(res$results), " mod\u00e8les entra\u00een\u00e9s"))
           pipeline_res(res)
@@ -517,10 +530,15 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       tags$div(style = "font-size:11px;color:#666;margin-top:8px;background:#f8f9fa;padding:8px;border-radius:4px;",
         tags$b(type_lbl), tags$br(),
         paste0(r$n_train, " train | ", r$n_test, " test | ", r$k_folds, " folds"),
+        if (isTRUE(r$grouped_cv))
+          tags$span(style = "color:#1565c0;",
+                    tags$br(), paste0("CV group\u00e9 : ", r$n_groups, " grappes")),
         tags$br(),
         paste0(length(r$results), " mod\u00e8le(s) : ", paste(names(r$results), collapse = ", ")),
         if (r$is_binary && r$imbalance_ratio > 2)
-          tags$span(style = "color:#e88400;", tags$br(), "\u26a0 ROSE appliqu\u00e9")
+          if (isTRUE(r$balancing_skipped))
+            tags$span(style = "color:#666;", tags$br(), "ROSE non appliqu\u00e9 (CV group\u00e9)")
+          else tags$span(style = "color:#e88400;", tags$br(), "\u26a0 ROSE appliqu\u00e9")
       )
     })
 
@@ -1213,7 +1231,8 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         tryCatch({
           sr <- run_pipeline_seeds(d, input$outcome, input$predictors,
             k_folds = input$k_folds, models = input$models,
-            train_pct = input$train_pct / 100, n_seeds = n_s)
+            train_pct = input$train_pct / 100, n_seeds = n_s,
+            group = if (is.null(input$group) || !nzchar(input$group)) NULL else input$group)
           req(!is.null(sr))
           seeds_res(sr)
           incProgress(0.9)

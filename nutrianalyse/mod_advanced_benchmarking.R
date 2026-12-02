@@ -75,7 +75,11 @@ advancedBenchmarkingUI <- function(id, lang = "fr") {
     fluidRow(
       box(width = 6, status = "info", solidHeader = TRUE,
           title = tr("bench_gap_title", lang),
-          plotlyOutput(ns("bench_gap_plot"), height = "400px")
+          plotlyOutput(ns("bench_gap_plot"), height = "400px"),
+          tags$p(style = "font-size:10px;color:#777;margin:6px 0 0;line-height:1.4;",
+                 "Comparaison descriptive non pond\u00e9r\u00e9e. Les p-values ",
+                 "(test de Welch) supposent des observations ind\u00e9pendantes et ",
+                 "ne tiennent pas compte du plan de sondage.")
       ),
       box(width = 6, status = "info", solidHeader = TRUE,
           title = tr("bench_percentile_title", lang),
@@ -325,25 +329,90 @@ advancedBenchmarkingServer <- function(id, data_reactive, lang = reactive("fr"))
 
       common <- intersect(names(your_vals), names(ref_vals))
       common <- intersect(common, inds)
+      d <- data_reactive(); req(d)
 
-      tibble(
-        indicateur  = common,
-        votre_valeur = as.numeric(your_vals[1, common]),
-        reference    = as.numeric(ref_vals[1, common]),
-        ecart        = as.numeric(your_vals[1, common]) - as.numeric(ref_vals[1, common])
-      )
+      use_internal <- identical(input$bench_ref_source, "internal")
+      ref_level    <- input$bench_ref_level %||% "__global__"
+      grp_col      <- input$bench_group_col
+      do_test      <- identical(input$bench_agg_fn %||% "mean", "mean")
+
+      rows <- lapply(common, function(ind) {
+        yv   <- as.numeric(your_vals[1, ind])
+        rv   <- as.numeric(ref_vals[1, ind])
+        diff <- yv - rv
+        lo <- hi <- pval <- NA_real_
+        methode <- "Descriptif (non pond\u00e9r\u00e9)"
+
+        y_raw <- if (ind %in% names(d)) suppressWarnings(as.numeric(d[[ind]])) else NULL
+        r_raw <- NULL
+        if (use_internal) {
+          if (!is.null(grp_col) && nzchar(grp_col) && grp_col %in% names(d) &&
+              !identical(ref_level, "__global__")) {
+            in_ref <- as.character(d[[grp_col]]) == ref_level
+            y_raw <- suppressWarnings(as.numeric(d[[ind]][!in_ref]))
+            r_raw <- suppressWarnings(as.numeric(d[[ind]][in_ref]))
+            if (!is.null(y_raw) && length(y_raw) > 0) yv <- mean(y_raw, na.rm = TRUE)
+            if (!is.null(r_raw) && length(r_raw) > 0) rv <- mean(r_raw, na.rm = TRUE)
+          } else {
+            # Référence = moyenne globale de la même enquête : aucun test indépendant.
+            y_raw <- NULL
+          }
+        } else {
+          ref <- uploaded_ref()
+          if (!is.null(ref) && ind %in% names(ref))
+            r_raw <- suppressWarnings(as.numeric(ref[[ind]]))
+        }
+
+        if (do_test && !is.null(y_raw) && !is.null(r_raw) &&
+            sum(is.finite(y_raw)) >= 2 && sum(is.finite(r_raw)) >= 2) {
+          tt <- tryCatch(stats::t.test(y_raw, r_raw, conf.level = 0.95),
+                         error = function(e) {
+                           nutri_log_error("mod_advanced_benchmarking.R:t.test", e)
+                           NULL
+                         })
+          if (!is.null(tt)) {
+            yv <- mean(y_raw, na.rm = TRUE)
+            rv <- mean(r_raw, na.rm = TRUE)
+            diff <- yv - rv
+            lo <- as.numeric(tt$conf.int[1])
+            hi <- as.numeric(tt$conf.int[2])
+            pval <- as.numeric(tt$p.value)
+            methode <- "Welch (moyenne brute, non pond\u00e9r\u00e9e)"
+          }
+        }
+
+        tibble(
+          indicateur = ind, votre_valeur = yv, reference = rv,
+          ecart = diff, `IC bas` = lo, `IC haut` = hi,
+          `p-value` = pval, Methode = methode
+        )
+      })
+
+      bind_rows(rows)
     })
 
     output$bench_gap_plot <- renderPlotly({
       req(gap_data_reactive())
       gd <- gap_data_reactive()
 
+      gd <- gd |>
+        mutate(
+          lab = ifelse(is.na(`p-value`), sprintf("%.2f", ecart),
+                       sprintf("%.2f%s", ecart,
+                               ifelse(`p-value` < 0.05, " *", " ns"))),
+          fill_grp = ifelse(ecart > 0, "Sup\u00e9rieur", "Inf\u00e9rieur")
+        )
+
       p <- ggplot(gd, aes(x = reorder(indicateur, abs(ecart)), y = ecart,
-                           fill = ifelse(ecart > 0, "Supérieur", "Inférieur"))) +
+                           fill = fill_grp)) +
         geom_col(alpha = 0.8) +
-        geom_text(aes(label = round(ecart, 2)), vjust = -0.5, size = 3) +
-        scale_fill_manual(values = c("Supérieur" = "#4dac26", "Inférieur" = "#c9161d")) +
-        labs(title = "Écarts vs référence", x = NULL, y = "Différence", fill = "") +
+        geom_errorbar(aes(ymin = `IC bas`, ymax = `IC haut`), width = 0.18,
+                      na.rm = TRUE, color = "gray30") +
+        geom_text(aes(label = lab), vjust = -0.5, size = 3) +
+        scale_fill_manual(values = c("Sup\u00e9rieur" = "#4dac26",
+                                     "Inf\u00e9rieur" = "#c9161d")) +
+        labs(title = "Écarts vs référence", x = NULL, y = "Différence", fill = "",
+             caption = "* p < 0,05 (Welch) ; ns = non significatif") +
         theme_minimal() +
         theme(axis.text.x = element_text(angle = 45, hjust = 1))
 

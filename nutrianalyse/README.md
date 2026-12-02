@@ -260,7 +260,13 @@ $$
 
 - **Estimation design-based** via le package `survey` (`svydesign`,
   `svymean`, `svyciprop`) lorsque les variables de grappe, strate et poids sont
-  disponibles ;
+  disponibles ; le socle est centralisé dans `survey_design()` et
+  `survey_prev()` (`utils.R`), utilisé par les modules experts, l'accueil et le
+  tableau de bord exécutif. La méthode retenue (`Wilson` ou `Design-based`) est
+  affichée dans les infobulles ;
+- **Anémie** : prévalences totale et sévère accompagnées d'un IC 95 % Wilson
+  dans les cartes de synthèse, et d'estimations design-based dans la table
+  experte ;
 - **DEFF** (design effect) calculé comme le rapport de la variance design à la
   variance d'un échantillonnage aléatoire simple de même taille ;
 - **Stratification** : résultats par strate, avec contrôle des effectifs et
@@ -349,8 +355,12 @@ Le module `mod_predictif.R` entraîne et compare plusieurs familles de modèles 
 - export du modèle en `.rds` et **scoring** d'un jeu de données.
 
 La séparation entraînement/test et la validation croisée sont explicites dans
-l'interface ; les résultats doivent être interprétés avec les précautions
-habituelles (surapprentissage, fuite de données, déséquilibre de classes).
+l'interface. Lorsqu'une colonne de grappe/PSU est sélectionnée, le split
+entraînement/test et les folds sont **groupés** : aucune grappe n'apparaît à la
+fois dans l'entraînement et dans la validation. L'équilibrage synthétique ROSE
+est alors désactivé pour ne pas casser l'alignement des grappes. Les résultats
+doivent être interprétés avec les précautions habituelles (surapprentissage,
+fuite de données, déséquilibre de classes).
 
 ### 4.8 Analyses temporelles et spatiales
 
@@ -364,7 +374,15 @@ habituelles (surapprentissage, fuite de données, déséquilibre de classes).
   prévisions avec IC 95 % ;
 - **cartographie** : choroplèthes GADM, cercles proportionnels, heatmaps,
   classification de Jenks, **LISA** (local indicators of spatial association)
-  si `spdep` est disponible, clustering spatial k-means et priorisation.
+  si `spdep` est disponible, clustering spatial k-means et priorisation. Les
+  tests locaux LISA et Getis-Ord Gi* sont corrigés pour les tests multiples
+  (Benjamini-Hochberg) : les tables affichent la p-value brute et la p-value
+  ajustée ;
+- **géolocalisation** : les coordonnées saisies sont vérifiées (latitude
+  −90…90, longitude −180…180). Le géocodage d'adresses et les centroïdes
+  administratifs restent en mode démonstration : les points sont marqués
+  `.geo_simule`, les exports portent le suffixe `_SIMULE` et l'attribut
+  `simule = true`, et un avertissement apparaît dans la carte et le rapport.
 
 ### 4.9 Petits effectifs et confidentialité
 
@@ -402,7 +420,7 @@ nutrianalyse/
 ├── mod_*.R                    # modules Shiny namespacés (UI + serveur)
 ├── module_*.R                 # moteurs métier et helpers experts
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 91 tests unitaires et d'intégration
+├── tests/testthat/            # 97 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── renv.lock                  # environnement R verrouillé (R 4.5.2)
 ├── DESCRIPTION                # métadonnées du projet
@@ -757,7 +775,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (91 tests)
+Rscript tools/run_tests.R             # suite testthat (97 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
@@ -768,7 +786,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **91 tests, 0 échec** ;
+- `testthat` : **97 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
@@ -778,7 +796,7 @@ clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
 
 ### 9.2 Suite `testthat`
 
-Les 91 tests couvrent notamment :
+Les 97 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
@@ -791,6 +809,7 @@ Les 91 tests couvrent notamment :
 | `test-epidemio.R` | Mesures épidémiologiques |
 | `test-error_log.R` | Journalisation par session, valeurs de repli, isolation multi-utilisateurs |
 | `test-logging_coverage.R` | Garde-fou statique : tout `tryCatch` d'un moteur instrumenté journalise son erreur |
+| `test-lot1_fiabilite.R` | IC design-based, IC anémie, CV groupé sans fuite, correction BH LISA/Gi*, marquage des coordonnées simulées |
 | `test-expert_helpers.R` | IC, design, qualité, effets, exports |
 | `test-explor.R` | Statistiques exploratoires |
 | `test-measures.R` | Indicateurs et mesures |

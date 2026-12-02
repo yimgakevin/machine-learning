@@ -79,6 +79,23 @@ calc_anemia_prevalence <- function(d, col_hb, col_altitude = NULL,
 
     total_anemia_pct <- round(sum(pct[c("Légère", "Modérée", "Sévère")]), 1)
 
+    # IC 95 % de Wilson, cohérent avec le pourcentage non pondéré affiché.
+    # Les estimations design-based sont fournies séparément par la table experte.
+    d_prev <- as.data.frame(d)
+    d_prev$.anemie_tot <- ifelse(is.na(classification), NA_integer_,
+                                 as.integer(classification %in% c("Légère", "Modérée", "Sévère")))
+    d_prev$.anemie_sev <- ifelse(is.na(classification), NA_integer_,
+                                 as.integer(classification == "Sévère"))
+    prev_tbl <- dplyr::bind_rows(
+      survey_prev(d_prev, ".anemie_tot", "Anémie totale"),
+      survey_prev(d_prev, ".anemie_sev", "Anémie sévère")
+    )
+    total_anemia_ci <- c(lower = unname(prev_tbl$`IC bas (%)`[1]),
+                         upper = unname(prev_tbl$`IC haut (%)`[1]))
+    prev_method <- prev_tbl$Methode[1]
+    # Aligner le pourcentage affiché sur l'estimation utilisée pour l'IC.
+    if (is.finite(prev_tbl$`Prév. (%)`[1])) total_anemia_pct <- unname(prev_tbl$`Prév. (%)`[1])
+
     # Sévérité santé publique
     pub_severity <- dplyr::case_when(
       total_anemia_pct < 5   ~ "Pas de problème",
@@ -105,6 +122,9 @@ calc_anemia_prevalence <- function(d, col_hb, col_altitude = NULL,
       sd_hb         = round(sd(hb_adj, na.rm = TRUE), 1),
       median_hb     = round(median(hb_adj, na.rm = TRUE), 1),
       total_anemia  = total_anemia_pct,
+      total_anemia_ci = total_anemia_ci,
+      prev          = prev_tbl,
+      method        = prev_method,
       pub_severity  = pub_severity,
       population    = thresholds$label,
       thresholds    = thresholds
@@ -167,6 +187,13 @@ render_anemia_kpi <- function(anemia_res) {
     "Pas de problème" = "#27ae60", "Léger" = "#f39c12",
     "Modéré" = "#e67e22", "Sévère" = "#e74c3c", "#95a5a6")
 
+  ci_txt <- if (!is.null(anemia_res$total_anemia_ci) &&
+                all(is.finite(anemia_res$total_anemia_ci))) {
+    sprintf("IC95 Wilson : %.1f\u2013%.1f %%",
+            anemia_res$total_anemia_ci["lower"],
+            anemia_res$total_anemia_ci["upper"])
+  } else ""
+
   cards <- sprintf(
     '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;">
      <div style="width:220px;padding:14px;background:#3498db;color:white;border-radius:10px;text-align:center;">
@@ -176,7 +203,8 @@ render_anemia_kpi <- function(anemia_res) {
      <div style="width:220px;padding:14px;background:%s;color:white;border-radius:10px;text-align:center;">
        <div style="font-size:12px;">Anémie totale</div>
        <div style="font-size:30px;font-weight:bold;">%s%%</div>
-       <div style="font-size:11px;">Sévérité SP: %s</div></div>
+       <div style="font-size:11px;">Sévérité SP: %s</div>
+       <div style="font-size:11px;">%s</div></div>
      <div style="width:220px;padding:14px;background:#e74c3c;color:white;border-radius:10px;text-align:center;">
        <div style="font-size:12px;">Anémie sévère</div>
        <div style="font-size:30px;font-weight:bold;">%s%%</div>
@@ -184,6 +212,7 @@ render_anemia_kpi <- function(anemia_res) {
     </div>',
     anemia_res$mean_hb, anemia_res$sd_hb, anemia_res$n_valid,
     pub_col, anemia_res$total_anemia, anemia_res$pub_severity,
+    ci_txt,
     anemia_res$summary$Pct[anemia_res$summary$Catégorie == "Sévère"],
     anemia_res$thresholds$severe
   )

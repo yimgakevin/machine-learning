@@ -8,17 +8,7 @@ EXPERT_HAS_SURVEY <- requireNamespace("survey", quietly = TRUE)
 # ── 1. Conversion binaire robuste ───────────────────────────────────────────
 # Retourne un vecteur entier 0/1, NA quand la modalité n'est pas interprétable.
 expert_to_binary <- function(x) {
-  if (is.logical(x)) return(as.integer(x))
-  if (is.numeric(x)) {
-    u <- unique(stats::na.omit(x))
-    if (length(u) > 0 && all(u %in% c(0, 1))) return(as.integer(x))
-    return(rep(NA_integer_, length(x)))
-  }
-  v <- tolower(trimws(as.character(x)))
-  out <- rep(NA_integer_, length(v))
-  out[v %in% c("oui", "yes", "1", "true", "vrai", "positif", "positive", "pos")] <- 1L
-  out[v %in% c("non", "no", "0", "false", "faux", "négatif", "negatif", "negative", "neg")] <- 0L
-  out
+  survey_to_binary(x)
 }
 
 # ── 2. IC Wilson vectorisé ──────────────────────────────────────────────────
@@ -31,80 +21,14 @@ expert_wilson <- function(k, n, level = 0.95) {
 # Construit un svydesign sur des colonnes temporaires (.psu/.strata/.w) pour
 # rester robuste aux noms de colonnes non syntaxiques.
 expert_design <- function(d, cluster = NULL, strata = NULL, weights = NULL) {
-  if (!EXPERT_HAS_SURVEY) return(NULL)
-  d2 <- as.data.frame(d)
-  if (nrow(d2) < 5) return(NULL)
-  ok <- rep(TRUE, nrow(d2))
-  if (!is.null(cluster) && cluster %in% names(d2)) ok <- ok & !is.na(d2[[cluster]])
-  if (!is.null(strata) && strata %in% names(d2)) ok <- ok & !is.na(d2[[strata]])
-  d2 <- d2[ok, , drop = FALSE]
-  if (nrow(d2) < 5) return(NULL)
-  d2$.psu <- if (!is.null(cluster) && cluster %in% names(d2))
-    as.factor(d2[[cluster]]) else factor(rep(1L, nrow(d2)))
-  if (!is.null(strata) && strata %in% names(d2)) d2$.strata <- as.factor(d2[[strata]])
-  d2$.w <- if (!is.null(weights) && weights %in% names(d2)) {
-    w <- suppressWarnings(as.numeric(d2[[weights]]))
-    w[!is.finite(w) | w <= 0] <- 1
-    w
-  } else rep(1, nrow(d2))
-  old <- options(survey.lonely.psu = "adjust")
-  on.exit(options(old), add = TRUE)
-  tryCatch({
-    if (!is.null(strata) && strata %in% names(d2)) {
-      survey::svydesign(ids = ~.psu, strata = ~.strata, weights = ~.w,
-                        data = d2, nest = TRUE)
-    } else {
-      survey::svydesign(ids = ~.psu, weights = ~.w, data = d2)
-    }
-  }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_design", e); NULL })
+  survey_design(d, cluster = cluster, strata = strata, weights = weights)
 }
 
 # ── 4. Prévalence + IC (design-based si demandé, Wilson sinon) ──────────────
 expert_prev <- function(d, var, label = var, cluster = NULL, strata = NULL,
                         weights = NULL, level = 0.95) {
-  empty <- tibble::tibble(
-    Indicateur = label, N = 0L, Cas = 0L, `Prév. (%)` = NA_real_,
-    `IC bas (%)` = NA_real_, `IC haut (%)` = NA_real_,
-    DEFF = NA_real_, Methode = "Non calculable"
-  )
-  if (is.null(var) || !var %in% names(d)) return(empty)
-  d2 <- as.data.frame(d)
-  d2$.y <- expert_to_binary(d2[[var]])
-  d2 <- d2[!is.na(d2$.y), , drop = FALSE]
-  n <- nrow(d2); k <- sum(d2$.y == 1)
-  if (n == 0) return(empty)
-  use_design <- !is.null(cluster) || !is.null(strata) || !is.null(weights)
-  if (use_design) {
-    des <- expert_design(d2, cluster, strata, weights)
-    if (!is.null(des)) {
-      est <- tryCatch({
-        m <- survey::svymean(~.y, des, na.rm = TRUE)
-        p <- as.numeric(stats::coef(m))[1]
-        se <- as.numeric(survey::SE(m))[1]
-        ci <- tryCatch(as.numeric(stats::confint(
-          survey::svyciprop(~.y, des, method = "logit"))),
-          error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_prev", e); c(max(0, p - 1.96 * se), min(1, p + 1.96 * se)) })
-        if (length(ci) < 2 || any(!is.finite(ci))) ci <- c(max(0, p - 1.96 * se), min(1, p + 1.96 * se))
-        deff <- if (is.finite(se) && se > 0 && p > 0 && p < 1) se^2 / (p * (1 - p) / n) else NA_real_
-        tibble::tibble(
-          Indicateur = label, N = n, Cas = k,
-          `Prév. (%)` = round(p * 100, 2),
-          `IC bas (%)` = round(max(0, ci[1]) * 100, 1),
-          `IC haut (%)` = round(min(1, ci[2]) * 100, 1),
-          DEFF = round(deff, 2), Methode = "Design-based"
-        )
-      }, error = function(e) { nutri_log_error("mod_expert_helpers.R:expert_prev", e); NULL })
-      if (!is.null(est)) return(est)
-    }
-  }
-  ic <- expert_wilson(k, n, level)
-  tibble::tibble(
-    Indicateur = label, N = n, Cas = k,
-    `Prév. (%)` = round(k / n * 100, 2),
-    `IC bas (%)` = round(ic[1, "lower"] * 100, 1),
-    `IC haut (%)` = round(ic[1, "upper"] * 100, 1),
-    DEFF = NA_real_, Methode = "Wilson"
-  )
+  survey_prev(d, var, label = label, cluster = cluster, strata = strata,
+              weights = weights, level = level)
 }
 
 # Prévalences pour plusieurs indicateurs (vecteur nommé var → label)
