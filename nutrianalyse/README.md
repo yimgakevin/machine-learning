@@ -171,7 +171,7 @@ la prédiction, puis le niveau expert, la recherche avancée et les connecteurs.
 | **Épidémiologie** | Tableau 2×2, RR, OR, PAF, multi-exposition, Cochran-Armitage, stratification, Mantel-Haenszel, forest plot |
 | **Analyse de survie** | Kaplan-Meier, log-rank, Cox multivariable, test PH, table de vie, survie médiane, comparaisons multiples |
 | **Tests Temporels** | Comparaison de proportions entre vagues (chi²/z/Fisher, taille d'effet) et 7 techniques expertes : moyennes continues, différence-in-differences, tendances multi-vagues, CUSUM, bootstrap percentile/BCa, heatmap temporelle, trajectoires par zone |
-| **Prévisions temporelles** | ARIMA/SARIMA (`auto.arima`), lissage ETS, test ADF, intervalles de confiance à 95 % |
+| **Prévisions temporelles** | ARIMA/SARIMA (`auto.arima`), lissage ETS, test ADF, intervalles de confiance à 95 %, backtest holdout (MAE, RMSE, MAPE) |
 | **Cartographie** | GADM L1/L2/L3, choroplèthe, cercles proportionnels, GPS, heatmap, Jenks, LISA, clustering spatial, priorisation, couverture mondiale (~180 pays) |
 | **Rapport exportable** | Word OMS, PDF, Excel multi-feuilles, HTML, sections configurables, graphiques et interprétations |
 | **Dashboard exécutif** | KPI OMS, alertes, synthèse décisionnelle de style Power BI |
@@ -371,7 +371,8 @@ fuite de données, déséquilibre de classes).
   **bootstrap** des différences inter-vagues, **heatmaps** et **trajectoires**
   par zone ;
 - **ARIMA/SARIMA** via `auto.arima`, **ETS**, test ADF de stationnarité,
-  prévisions avec IC 95 % ;
+  prévisions avec IC 95 %, **backtest holdout** des dernières périodes
+  (MAE, RMSE, MAPE) pour mesurer l'erreur hors échantillon ;
 - **cartographie** : choroplèthes GADM, cercles proportionnels, heatmaps,
   classification de Jenks, **LISA** (local indicators of spatial association)
   si `spdep` est disponible, clustering spatial k-means et priorisation. Les
@@ -426,7 +427,7 @@ nutrianalyse/
 ├── audit_store.R              # journal persistant JSONL et chaîne SHA-256
 ├── geocode_client.R           # client Nominatim opt-in, cache et limite de débit
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 106 tests unitaires et d'intégration
+├── tests/testthat/            # 126 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── logs/                      # journal d'audit local (ignoré par Git)
 ├── cache/                     # cache de géocodage local (ignoré par Git)
@@ -822,7 +823,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (106 tests)
+Rscript tools/run_tests.R             # suite testthat (126 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
@@ -833,20 +834,23 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **106 tests, 0 échec** ;
+- `testthat` : **126 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
 Des vérifications ciblées existent pour chaque module :
 `tools/check_mod_<nom>.R` (import, accueil, explor, uni/biv, infer, rdim,
 clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
+`tools/check_all_modules.R` les enchaîne tous en isolation ; la CI l'exécute
+après la suite `testthat`.
 
 ### 9.2 Suite `testthat`
 
-Les 106 tests couvrent notamment :
+Les 126 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
+| `test-accueil_helpers.R` | Tri des rounds, agrégation temporelle avec IC, palette des séries |
 | `test-agreger_geo.R` | Agrégation géographique |
 | `test-app-structure.R` | Structure de l'application et contrats de modules |
 | `test-architecture.R` | Garde-fous : Wilson unique, tables LMS uniques, point d'entrée unique, délégation UI → moteurs |
@@ -860,9 +864,12 @@ Les 106 tests couvrent notamment :
 | `test-lot2_securite.R` | Rédaction des secrets, normalisation HTTPS, garde-fou SQL, confirmations, chaîne d'audit SHA-256, cache géocodage, limite de lot |
 | `test-expert_helpers.R` | IC, design, qualité, effets, exports |
 | `test-explor.R` | Statistiques exploratoires |
+| `test-forecasting_helpers.R` | Parsing de dates, backtest holdout MAE/RMSE/MAPE |
 | `test-measures.R` | Indicateurs et mesures |
+| `test-nlp_helpers.R` | Nettoyage de texte, sentiment, fréquences et bigrammes |
 | `test-predictif.R` | Modélisation prédictive |
-| `test-qualite_smart.R` | Flags et plausibilité SMART |
+| `test-qualite_smart.R` | Flags et plausibilité SMART, age heaping, SD par équipe |
+| `test-rdim_helpers.R` | Bâton brisé, extraction variables/individus, AFC |
 | `test-rapport.R` | Génération de rapports |
 | `test-secu_alimentaire.R` | FCS, HHS, rCSI, HDDS (structure) |
 | `test-secu_alimentaire_numeric.R` | Valeurs de référence FCS, HDDS, HHS |
@@ -887,7 +894,7 @@ Le workflow se trouve à la racine du monorepo :
 | Dépendances | `check_dependencies.R` : tout package utilisé doit être déclaré |
 | Sécurité | scan des clés `AIzaSy…` dans les fichiers versionnés |
 | Application | `check_app.R`, `check_server.R` |
-| Tests | `run_tests.R`, `check_expert_modules.R` |
+| Tests | `run_tests.R`, `check_expert_modules.R`, `check_all_modules.R` |
 | Portée | `push` et `pull_request`, avec annulation des runs obsolètes |
 
 Le badge CI en tête de ce README reflète l'état du workflow sur `main`.

@@ -228,121 +228,13 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   # RÉDUCTION DE DIMENSION — Kaiser + FactoInvestigate + Couleurs
   # ══════════════════════════════════════════════════════════════════
 
-  # ── Helper : critère bâton brisé (Broken Stick) ──────────────────
-  broken_stick <- function(n_vars) {
-    rev(cumsum(rev(1 / seq_len(n_vars)))) / n_vars * 100
-  }
-
-  # ── Helper robuste : extraction var/ind selon la méthode ─────────
-  # Gère PCA, MCA, FAMD, CA sans "indice hors limites"
-  get_var_info <- function(r, method) {
-    tryCatch({
-      if (method == "famd") {
-        # FAMD : combiner quanti.var et quali.var AVEC marqueur de type
-        qn <- r$quanti.var
-        ql <- r$quali.var
-        if (is.null(qn) && is.null(ql)) return(NULL)
-        nc <- if (!is.null(qn)) min(ncol(qn$coord), 10)
-              else min(ncol(ql$coord), 10)
-        
-        combine_typed <- function(a, b) {
-          if (is.null(a) && is.null(b)) return(NULL)
-          da <- if (!is.null(a)) {
-            d <- as.data.frame(a[, 1:nc, drop=FALSE])
-            d$.var_type <- "quanti"
-            d
-          }
-          db <- if (!is.null(b)) {
-            d <- as.data.frame(b[, 1:nc, drop=FALSE])
-            d$.var_type <- "quali"
-            d
-          }
-          if (is.null(da)) return(db)
-          if (is.null(db)) return(da)
-          rbind(da, db)
-        }
-        
-        return(list(
-          coord   = combine_typed(qn$coord,   ql$coord),
-          cos2    = combine_typed(qn$cos2,    ql$cos2),
-          contrib = combine_typed(qn$contrib, ql$contrib),
-          # Accès séparé pour le cercle de corrélations
-          quanti_coord  = if (!is.null(qn)) as.data.frame(qn$coord[, 1:nc, drop=FALSE]),
-          quali_coord   = if (!is.null(ql)) as.data.frame(ql$coord[, 1:nc, drop=FALSE]),
-          quanti_cos2   = if (!is.null(qn)) as.data.frame(qn$cos2[, 1:nc, drop=FALSE]),
-          quali_cos2    = if (!is.null(ql)) as.data.frame(ql$cos2[, 1:nc, drop=FALSE]),
-          quanti_contrib = if (!is.null(qn)) as.data.frame(qn$contrib[, 1:nc, drop=FALSE]),
-          quali_contrib  = if (!is.null(ql)) as.data.frame(ql$contrib[, 1:nc, drop=FALSE])
-        ))
-      }
-      obj <- switch(method,
-        pca  = r$var,
-        mca  = r$var,
-        ca   = r$col,
-        r$var
-      )
-      if (is.null(obj)) return(NULL)
-      nc <- min(ncol(obj$coord), 10)
-      list(
-        coord   = as.data.frame(obj$coord[, 1:nc, drop=FALSE]),
-        cos2    = as.data.frame(obj$cos2[,  1:nc, drop=FALSE]),
-        contrib = as.data.frame(obj$contrib[,1:nc, drop=FALSE])
-      )
-    }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
-  }
-
-  get_ind_info <- function(r, method) {
-    tryCatch({
-      obj <- switch(method,
-        pca  = r$ind,
-        mca  = r$ind,
-        famd = r$ind,
-        ca   = r$row,   # lignes AFC
-        r$ind
-      )
-      if (is.null(obj)) return(NULL)
-      nc <- min(ncol(obj$coord), 10)
-      list(
-        coord = as.data.frame(obj$coord[, 1:nc, drop=FALSE]),
-        cos2  = as.data.frame(obj$cos2[,  1:nc, drop=FALSE])
-      )
-    }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
-  }
-
-  # Pour AFC : lignes et colonnes ensemble
-  get_ca_both <- function(r) {
-    tryCatch({
-      nc_r <- min(ncol(r$row$coord), 2)
-      nc_c <- min(ncol(r$col$coord), 2)
-      rows <- as.data.frame(r$row$coord[, 1:nc_r, drop=FALSE])
-      cols <- as.data.frame(r$col$coord[, 1:nc_c, drop=FALSE])
-      names(rows)[1:2] <- c("Dim.1","Dim.2")
-      names(cols)[1:2] <- c("Dim.1","Dim.2")
-      rows$Label <- rownames(rows); rows$Type <- "Ligne"
-      cols$Label <- rownames(cols); cols$Type <- "Colonne"
-      bind_rows(rows, cols)
-    }, error = function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
-  }
+  # ── Helpers : voir mod_rdim_helpers.R (bâton brisé, var/ind, AFC) ───────────
 
   # ── Stockage des ggplots pour téléchargement ─────────────────────
   rdim_gg <- reactiveValues(
     scree=NULL, circle=NULL, biplot=NULL,
     contrib=NULL, cos2=NULL, heatmap=NULL
   )
-
-  # ── Helper : test de permutation (FactoInvestigate-style) ────────
-  perm_test_pca <- function(data_scaled, n_perm = 200) {
-    real_eig <- prcomp(data_scaled, center=FALSE, scale.=FALSE)$sdev^2
-    n         <- min(length(real_eig), ncol(data_scaled))
-    perm_mat  <- replicate(n_perm, {
-      d_perm <- apply(data_scaled, 2, sample)
-      prcomp(d_perm, center=FALSE, scale.=FALSE)$sdev^2[1:n]
-    })
-    if (!is.matrix(perm_mat)) perm_mat <- matrix(perm_mat, nrow=n)
-    p_vals <- sapply(seq_len(n), function(i) mean(perm_mat[i,] >= real_eig[i]))
-    list(real_eig=real_eig[1:n], p_vals=p_vals,
-         sig_axes=which(p_vals < 0.05))
-  }
 
   # ── UI dynamiques de la section rdim ─────────────────────────────
   output$rdim_vars_ui <- renderUI({
@@ -582,7 +474,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       Kaiser      = ifelse(eig[,1] > 1, "Retenu (λ > 1)", "Rejeté (λ ≤ 1)")
     )
     # Bâton brisé pour superposition
-    bs <- broken_stick(nrow(df_eig))
+    bs <- rdim_broken_stick(nrow(df_eig))
     df_eig$BatonBrise <- round(bs, 2)
 
     p <- ggplot(df_eig, aes(
@@ -845,7 +737,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   # ── 6. Heatmap (factoextra n'a pas d'équivalent → corrplot-style) ─
   output$rdim_heatmap_fviz <- renderPlot({
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
-    vi <- get_var_info(r, method)
+    vi <- rdim_var_info(r, method)
     req(!is.null(vi))
     contrib <- vi$contrib
     if (".var_type" %in% names(contrib)) contrib <- contrib[, names(contrib) != ".var_type", drop = FALSE]
@@ -913,7 +805,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
 
       # ── Pour l'AFC : afficher biplot lignes + colonnes ────────────
       if (method == "ca") {
-        df_ca <- get_ca_both(r)
+        df_ca <- rdim_ca_both(r)
         req(!is.null(df_ca))
         eig <- get_eigenvalue(r)
         pct1 <- round(eig[1,2],1)
@@ -937,7 +829,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       }
 
       # ── PCA / MCA / FAMD ──────────────────────────────────────────
-      vi <- get_var_info(r, method)
+      vi <- rdim_var_info(r, method)
       req(!is.null(vi))
       eig <- get_eigenvalue(r)
       
@@ -1142,7 +1034,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   output$rdim_biplot <- renderPlotly({
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
     tryCatch({
-      ii  <- get_ind_info(r, method)
+      ii  <- rdim_ind_info(r, method)
       req(!is.null(ii))
       n_ax <- min(2, ncol(ii$coord))
       validate(need(n_ax >= 2, "Au moins 2 dimensions nécessaires pour la carte des individus. Augmentez le nombre de dimensions à garder."))
@@ -1222,7 +1114,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
     tryCatch({
       dim_sel <- as.integer(input$rdim_contrib_dim %||% 1)
-      vi      <- get_var_info(r, method)
+      vi      <- rdim_var_info(r, method)
       req(!is.null(vi))
       contrib  <- vi$contrib
       # Retirer la colonne .var_type si présente (FAMD)
@@ -1276,7 +1168,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   output$rdim_cos2 <- renderPlotly({
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
     tryCatch({
-      vi    <- get_var_info(r, method)
+      vi    <- rdim_var_info(r, method)
       req(!is.null(vi))
       cos2  <- vi$cos2
       # Retirer la colonne .var_type si présente (FAMD)
@@ -1344,7 +1236,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
   output$rdim_heatmap_contrib <- renderPlotly({
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
     tryCatch({
-      vi      <- get_var_info(r, method)
+      vi      <- rdim_var_info(r, method)
       req(!is.null(vi))
       contrib  <- vi$contrib
       # Retirer la colonne .var_type si présente (FAMD)
@@ -1396,7 +1288,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       Variance_cum=round(eig[,3],2),
       Kaiser=ifelse(eig[,1]>1,"Retenu (λ > 1)","Rejeté (λ ≤ 1)")
     )
-    bs <- broken_stick(nrow(df_eig)); df_eig$BatonBrise <- round(bs,2)
+    bs <- rdim_broken_stick(nrow(df_eig)); df_eig$BatonBrise <- round(bs,2)
     rdim_gg$scree <- ggplot(df_eig,aes(x=Dim,y=Variance_pct,fill=Kaiser)) +
       geom_col(alpha=.88,width=.72) +
       geom_line(aes(y=BatonBrise,group=1),color="#9B59B6",linewidth=1.1,linetype="dotted") +
@@ -1423,7 +1315,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
     cum_kaiser<- round(var_cum[n_kaiser], 1)
 
     # ─ Bâton brisé
-    bs        <- broken_stick(n_vars)
+    bs        <- rdim_broken_stick(n_vars)
     n_bs      <- max(1, sum(var_pct > bs))
     cum_bs    <- round(var_cum[n_bs], 1)
 
@@ -1544,7 +1436,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
 
       # ── Description textuelle des axes (style FactoInvestigate) ───
       {
-        vi <- get_var_info(rdim_res()$res, method)
+        vi <- rdim_var_info(rdim_res()$res, method)
         # Retirer .var_type si présente (FAMD)
         if (!is.null(vi)) {
           if (".var_type" %in% names(vi$contrib)) vi$contrib <- vi$contrib[, names(vi$contrib) != ".var_type", drop=FALSE]

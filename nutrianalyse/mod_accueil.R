@@ -1222,12 +1222,6 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
         }
       )
 
-      # ── Analyse temporelle : helper tri intelligent des rounds ──────────────────
-      sort_rounds <- function(rounds) {
-        nums <- suppressWarnings(as.numeric(gsub("[^0-9\\.]+", "", rounds)))
-        if (all(!is.na(nums))) rounds[order(nums)] else sort(unique(rounds))
-      }
-
       # ── Analyse temporelle : UI section (conditionnel) ──────────────────────────
       output$accueil_temporal_row <- renderUI({
         d  <- mapped_data(); req(d)
@@ -1289,7 +1283,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
             " Donn\u00e9es non filtr\u00e9es par round \u2014 tous les rounds disponibles sont affich\u00e9s.",
             " Moyenne \u00b1 IC 95% (m\u00e9thode normale). ",
             tags$b(paste0(length(rounds), " rounds d\u00e9tect\u00e9s : ",
-                          paste(sort_rounds(rounds), collapse = " \u2192 ")))
+                          paste(accueil_sort_rounds(rounds), collapse = " \u2192 ")))
           ),
           fluidRow(
             if (has_fcs)
@@ -1313,34 +1307,10 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
       })
 
       # ── Helper : agréger un score par round (et optionnel groupe) ────────────────
-      temporal_agg <- function(d, sv_col, score_col, grp_col = NULL) {
-        grp_vars <- c(sv_col, if (!is.null(grp_col)) grp_col)
-        res <- d |>
-          filter(!is.na(.data[[score_col]]), !is.na(.data[[sv_col]])) |>
-          mutate(.round_chr = as.character(.data[[sv_col]])) |>
-          group_by(across(all_of(c(".round_chr", if (!is.null(grp_col)) grp_col)))) |>
-          summarise(
-            mean_val = mean(.data[[score_col]], na.rm = TRUE),
-            sd_val   = sd(.data[[score_col]],   na.rm = TRUE),
-            n        = sum(!is.na(.data[[score_col]])),
-            .groups  = "drop"
-          ) |>
-          mutate(
-            ci_lo = mean_val - 1.96 * sd_val / sqrt(pmax(n, 1)),
-            ci_hi = mean_val + 1.96 * sd_val / sqrt(pmax(n, 1))
-          )
-        # Tri intelligent des rounds
-        ordered_rounds <- sort_rounds(unique(res$.round_chr))
-        res$.round_chr <- factor(res$.round_chr, levels = ordered_rounds)
-        res
-      }
+      # (accueil_temporal_agg() est défini dans mod_accueil_helpers.R)
 
       # ── Palette pour lignes multiples ────────────────────────────────────────────
-      temporal_pal <- function(n) {
-        if (n == 1) return(c("#0077B6"))
-        colorRampPalette(c("#0077B6", "#00838F", "#D98B14",
-                           "#BF3636", "#6B3FA0", "#0B3954", "#D4A843"))(n)
-      }
+      # (accueil_temporal_palette() est défini dans mod_accueil_helpers.R)
 
       # ── Analyse temporelle FCS ────────────────────────────────────────────────────
       output$accueil_fcs_temporal <- renderPlotly({
@@ -1353,11 +1323,11 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
                        input$temporal_grp_var %in% names(d))
           input$temporal_grp_var else NULL
 
-        res <- temporal_agg(d, sv_col, ".fcs", grp_col)
+        res <- accueil_temporal_agg(d, sv_col, ".fcs", grp_col)
         req(nrow(res) >= 1)
 
         n_grp  <- if (!is.null(grp_col)) length(unique(res[[grp_col]])) else 1
-        pal    <- setNames(temporal_pal(n_grp),
+        pal    <- setNames(accueil_temporal_palette(n_grp),
                            if (!is.null(grp_col)) unique(as.character(res[[grp_col]])) else "global")
         grp_aes <- if (!is.null(grp_col)) grp_col else NULL
 
@@ -1428,11 +1398,11 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
                        input$temporal_grp_var %in% names(d))
           input$temporal_grp_var else NULL
 
-        res <- temporal_agg(d, sv_col, ".rcsi", grp_col)
+        res <- accueil_temporal_agg(d, sv_col, ".rcsi", grp_col)
         req(nrow(res) >= 1)
 
         n_grp <- if (!is.null(grp_col)) length(unique(res[[grp_col]])) else 1
-        pal   <- setNames(temporal_pal(n_grp),
+        pal   <- setNames(accueil_temporal_palette(n_grp),
                           if (!is.null(grp_col)) unique(as.character(res[[grp_col]])) else "global")
 
         tooltip_txt <- if (!is.null(grp_col)) {
@@ -1496,7 +1466,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
 
           rows <- list()
           if (".fcs" %in% names(d)) {
-            tmp <- temporal_agg(d, sv_col, ".fcs", grp_col) |>
+            tmp <- accueil_temporal_agg(d, sv_col, ".fcs", grp_col) |>
               mutate(indicateur = "FCS",
                      round = as.character(.round_chr)) |>
               select(indicateur, round,
@@ -1508,7 +1478,7 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
             rows <- c(rows, list(tmp))
           }
           if (".rcsi" %in% names(d)) {
-            tmp <- temporal_agg(d, sv_col, ".rcsi", grp_col) |>
+            tmp <- accueil_temporal_agg(d, sv_col, ".rcsi", grp_col) |>
               mutate(indicateur = "rCSI",
                      round = as.character(.round_chr)) |>
               select(indicateur, round,

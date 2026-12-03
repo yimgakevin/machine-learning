@@ -93,6 +93,10 @@ source("audit_store.R")
 source("geocode_client.R")
 source("rdim_validator.R")
 source("module_rdim_expert.R")
+source("mod_accueil_helpers.R")
+source("mod_rdim_helpers.R")
+source("mod_advanced_nlp_helpers.R")
+source("mod_advanced_forecasting_helpers.R")
 
 # ── Couche 2 : Modules de données & analyses spécialisées ────────────────────
 source("inferentiel_v4.R")

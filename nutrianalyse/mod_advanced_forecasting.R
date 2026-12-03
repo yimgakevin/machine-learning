@@ -72,6 +72,15 @@ advancedForecastingUI <- function(id, lang = "fr") {
       )
     ),
     fluidRow(
+      box(width = 12, status = "info", solidHeader = TRUE,
+          title = tags$span(icon("vial"), " ", tr("fore_backtest_title", lang)),
+          fluidRow(
+            column(5, DTOutput(ns("fc_backtest_table"))),
+            column(7, uiOutput(ns("fc_backtest_note")))
+          )
+      )
+    ),
+    fluidRow(
       box(width = 6, status = "warning", solidHeader = TRUE,
           title = tr("fore_acf_title", lang),
           plotOutput(ns("fc_acf_plot"), height = "350px")
@@ -108,16 +117,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
     ns <- session$ns
 
     # ── Parsing de dates tolérant (ISO, FR, US, année seule) ────────────────
-    .as_date_flex <- function(x) {
-      if (inherits(x, "Date")) return(x)
-      if (inherits(x, "POSIXct")) return(as.Date(x))
-      out <- suppressWarnings(lubridate::parse_date_time(
-        as.character(x),
-        orders = c("ymd", "dmy", "mdy", "Ymd", "dmY", "mdY",
-                   "Y-m-d", "d/m/Y", "m/d/Y", "Y/m/d", "Ym", "Y")
-      ))
-      as.Date(out)
-    }
+    .as_date_flex <- forecast_as_date_flex
 
     # ── Détection dynamique des colonnes ────────────────────────────────────
     date_cols <- reactive({
@@ -258,6 +258,14 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
           return(NULL)
         }
 
+        # Backtest holdout : erreur hors échantillon sur les dernières périodes.
+        backtest <- forecast_backtest(
+          d$value,
+          method = input$fc_method,
+          horizon = min(input$fc_horizon, nrow(d) - 4L),
+          frequency = freq
+        )
+
         list(
           data = d,
           model = model_fit,
@@ -267,7 +275,8 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
           h = input$fc_horizon,
           var_name = input$value_col,
           agg_fn = input$agg_fn,
-          temporal = input$fc_temporal
+          temporal = input$fc_temporal,
+          backtest = backtest
         )
       })
     })
@@ -379,6 +388,37 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
 
       cat("\nNOMBRE DE PÉRIODES:", nrow(res$data), "\n")
       cat("HORIZON PRÉVISIONS:", res$h, "périodes\n")
+    })
+
+    # ── Backtest holdout ────────────────────────────────────────────────────
+    output$fc_backtest_table <- renderDT({
+      req(forecast_result())
+      bt <- forecast_result()$backtest
+      datatable(forecast_accuracy_table(bt), rownames = FALSE,
+                options = list(dom = "t", pageLength = 10),
+                class = "compact stripe hover")
+    })
+
+    output$fc_backtest_note <- renderUI({
+      req(forecast_result())
+      bt <- forecast_result()$backtest
+      if (is.null(bt) || !isTRUE(bt$ok)) {
+        return(tags$div(class = "alert alert-warning",
+                        bt$message %||% tr("fore_backtest_unavailable", lang())))
+      }
+      tags$div(
+        tags$p(style = "font-size:12px;color:#555;line-height:1.5;",
+               tr("fore_backtest_note", lang())),
+        tags$p(style = "font-size:12px;",
+               tags$b("MAE : "), round(bt$mae, 2), " · ",
+               tags$b("RMSE : "), round(bt$rmse, 2), " · ",
+               tags$b("MAPE : "),
+               if (is.na(bt$mape)) "NA" else paste0(round(bt$mape, 1), " %")),
+        tags$p(style = "font-size:11px;color:#888;",
+               paste0(bt$n_train, " période(s) d'entraînement · ",
+                      bt$horizon, " période(s) testée(s) · méthode ",
+                      toupper(bt$method)))
+      )
     })
 
     # ── ACF/PACF ────────────────────────────────────────────────────────────

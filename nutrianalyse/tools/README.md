@@ -7,6 +7,7 @@
 | `check_app.R` | Charge le setup, construit l'UI et définit `server()` sans lancer l'app. |
 | `check_server.R` | Exécute `server()` dans une session mock `shiny::testServer`. |
 | `check_expert_modules.R` | Exécute les onglets experts des 10 modules remontés sur un jeu synthétique. |
+| `check_all_modules.R` | Lance les 22 `tools/check_mod_*.R` en isolation (un processus R par module). |
 | `benchmark_expert.R` | Micro-benchmark des helpers experts (IC, design, qualité, tests, bootstrap). |
 | `run_tests.R` | Lance la suite `tests/testthat`. |
 | `manage_users.R` | Gère `config/users.rds` : `list`, `add`, `passwd`, `remove`. |
@@ -18,10 +19,46 @@ Tous se lancent depuis la racine du projet :
 Rscript tools/check_app.R
 Rscript tools/check_server.R
 Rscript tools/check_expert_modules.R
+Rscript tools/check_all_modules.R
 Rscript tools/benchmark_expert.R
 Rscript tools/run_tests.R
 Rscript tools/launch_test.R
 ```
+
+## Vérification des modules en isolation
+
+Chaque `check_mod_<module>.R` charge le module seul, construit son UI et
+exécute ses sorties principales sur un jeu synthétique. Ils servent de filet de
+sécurité lors d'un refactor : une erreur d'UI ou de serveur est signalée sans
+attendre le lancement complet de l'application.
+
+`check_all_modules.R` les enchaîne tous et retourne un code de sortie non nul
+au premier échec. La CI exécute ce script après les tests unitaires.
+
+| Script | Module vérifié |
+|---|---|
+| `check_mod_about.R` | À propos |
+| `check_mod_accueil.R` | Accueil / tableau de bord |
+| `check_mod_anemie.R` | Anémie |
+| `check_mod_clust.R` | Clustering |
+| `check_mod_descoms.R` | Statistiques descriptives |
+| `check_mod_dplyr.R` | Exploration dplyr |
+| `check_mod_explor.R` | Exploration |
+| `check_mod_handicap.R` | Handicap (Washington Group) |
+| `check_mod_import.R` | Import de données |
+| `check_mod_infer.R` | Inférence |
+| `check_mod_iycf.R` | IYCF |
+| `check_mod_menage.R` | Ménage / protection |
+| `check_mod_mortalite.R` | Mortalité |
+| `check_mod_oms.R` | Z-scores OMS |
+| `check_mod_paludisme.R` | Paludisme |
+| `check_mod_prevalence.R` | Prévalence |
+| `check_mod_qualite.R` | Qualité des données |
+| `check_mod_rdim.R` | Réduction de dimension |
+| `check_mod_secu_alim.R` | Sécurité alimentaire |
+| `check_mod_uni_biv.R` | Uni/bivarié |
+| `check_mod_wash.R` | WASH |
+| `check_mod_zscore.R` | Z-scores |
 
 ## Historique du refactor
 

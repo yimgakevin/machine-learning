@@ -147,44 +147,14 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
 
         if (length(texts) == 0) return(NULL)
 
-        incProgress(0.2)
-
-        # Lowercase
-        if (input$nlp_lowercase) {
-          texts <- tolower(texts)
-        }
-
-        incProgress(0.4)
-
-        # Remove punctuation
-        if (input$nlp_remove_punct) {
-          texts <- gsub("[[:punct:]]", " ", texts)
-        }
-
-        incProgress(0.6)
-
-        # Remove stopwords
-        if (input$nlp_remove_stopwords) {
-          # French stopwords
-          fr_stops <- tm::stopwords("french")
-          texts <- sapply(texts, function(t) {
-            words <- unlist(strsplit(t, " "))
-            words <- words[!words %in% fr_stops & nchar(words) > 2]
-            paste(words, collapse = " ")
-          }, USE.NAMES = FALSE)
-        }
-
-        incProgress(0.8)
-
-        # Stemming
-        if (input$nlp_stem) {
-          texts <- sapply(texts, function(t) {
-            words <- unlist(strsplit(t, " "))
-            words <- tm::stemDocument(words, language = "french")
-            paste(words, collapse = " ")
-          }, USE.NAMES = FALSE)
-        }
-
+        incProgress(0.5)
+        texts <- nlp_clean_texts(
+          texts,
+          lowercase = input$nlp_lowercase,
+          remove_punct = input$nlp_remove_punct,
+          remove_stopwords = input$nlp_remove_stopwords,
+          stem = input$nlp_stem
+        )
         incProgress(1.0)
         texts
       })
@@ -205,13 +175,7 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
         tibble(
           text = texts,
           sentiment_score = sentiments$sentiment,
-          sentiment_category = case_when(
-            sentiments$sentiment < -0.5 ~ "Très négatif",
-            sentiments$sentiment < -0.1 ~ "Négatif",
-            sentiments$sentiment < 0.1 ~ "Neutre",
-            sentiments$sentiment < 0.5 ~ "Positif",
-            TRUE ~ "Très positif"
-          ),
+          sentiment_category = nlp_sentiment_categories(sentiments$sentiment),
           word_count = sapply(strsplit(texts, " "), length)
         )
       })
@@ -357,11 +321,10 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
       if (input$nlp_analysis != "wordcloud") return(NULL)
 
       texts <- texts_clean()
-      words <- unlist(strsplit(paste(texts, collapse = " "), " "))
-      word_freq <- table(words)
-      word_freq <- sort(word_freq, decreasing = TRUE)[1:100]
+      freq <- nlp_word_frequencies(texts, top_n = 100)
+      req(nrow(freq) > 0)
 
-      wordcloud::wordcloud(names(word_freq), as.numeric(word_freq),
+      wordcloud::wordcloud(freq$word, freq$freq,
                            scale = c(4, 0.5),
                            colors = RColorBrewer::brewer.pal(8, "Dark2"),
                            random.order = FALSE)
@@ -374,11 +337,10 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
       if (input$nlp_analysis != "frequency") return(NULL)
 
       texts <- texts_clean()
-      words <- unlist(strsplit(paste(texts, collapse = " "), " "))
-      word_freq <- sort(table(words), decreasing = TRUE)[1:20]
+      freq <- nlp_word_frequencies(texts, top_n = 20)
+      req(nrow(freq) > 0)
 
-      p <- ggplot(data.frame(word = names(word_freq),
-                            freq = as.numeric(word_freq)),
+      p <- ggplot(freq,
                  aes(x = reorder(word, freq), y = freq, fill = freq)) +
         geom_bar(stat = "identity", alpha = 0.7) +
         coord_flip() +
@@ -398,21 +360,10 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
       if (input$nlp_analysis != "ngrams") return(NULL)
 
       texts <- texts_clean()
-      
-      # Bigrammes
-      bigrams <- NULL
-      for (text in texts) {
-        words <- unlist(strsplit(text, " "))
-        if (length(words) >= 2) {
-          bigrams <- c(bigrams,
-                      paste(words[-length(words)], words[-1], sep = " "))
-        }
-      }
+      freq <- nlp_bigrams(texts, top_n = 15)
+      req(nrow(freq) > 0)
 
-      bigram_freq <- sort(table(bigrams), decreasing = TRUE)[1:15]
-
-      p <- ggplot(data.frame(bigram = names(bigram_freq),
-                            freq = as.numeric(bigram_freq)),
+      p <- ggplot(freq,
                  aes(x = reorder(bigram, freq), y = freq, fill = freq)) +
         geom_bar(stat = "identity", alpha = 0.7) +
         coord_flip() +
