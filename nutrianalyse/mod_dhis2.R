@@ -67,10 +67,11 @@ dhis2UI <- function(id, lang="fr") {
                 status="primary", solidHeader=TRUE, width=12,
 
               textInput(ns("dhis2_url"), tr("dhis2_url_label", l),
-                value="https://play.dhis2.org/40/api",
-                placeholder="https://instance.dhis2.org/api"),
-              textInput(ns("dhis2_user"), tr("dhis2_user_label", l), value="admin"),
-              passwordInput(ns("dhis2_pass"), tr("dhis2_pass_label", l), value="district"),
+                value="",
+                placeholder="https://play.dhis2.org/40/api"),
+              textInput(ns("dhis2_user"), tr("dhis2_user_label", l), value=""),
+              passwordInput(ns("dhis2_pass"), tr("dhis2_pass_label", l), value=""),
+              tags$small(class="text-muted", tr("dhis2_credentials_hint", l)),
               selectInput(ns("dhis2_api_ver"), tr("dhis2_api_ver", l),
                 choices=c("Auto-detect"="auto","40","39","38","37","36")),
 
@@ -310,10 +311,15 @@ dhis2UI <- function(id, lang="fr") {
 # SERVER
 # =============================================================================
 dhis2Server <- function(id, mapped_data=reactive(NULL),
-                         set_mapped_data=NULL, lang=reactive("fr")) {
+                         set_mapped_data=NULL, lang=reactive("fr"),
+                         audit_log=NULL) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     l  <- lang
+
+    audit <- function(action, details) {
+      connector_audit(audit_log, action, "DHIS2", details)
+    }
 
     # ── State ────────────────────────────────────────────────────────────────
     dhis2_creds   <- reactiveVal(NULL)   # list(url, user, pass)
@@ -338,7 +344,12 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
 
     # ── Connexion ─────────────────────────────────────────────────────────
     observeEvent(input$btn_dhis2_connect, {
-      url  <- clean_url(input$dhis2_url)
+      norm <- tryCatch(connector_normalize_url(input$dhis2_url), error = function(e) NULL)
+      if (is.null(norm)) {
+        showNotification(tr("dhis2_url_required", l()), type = "warning")
+        return()
+      }
+      url  <- clean_url(norm$url)
       user <- input$dhis2_user
       pass <- input$dhis2_pass
       withProgress(message=tr("dhis2_connecting", l()), value=0.5, {
@@ -346,6 +357,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
           info <- .dhis2_get(url, "/system/info", user, pass)
           dhis2_creds(list(url=url, user=user, pass=pass))
           dhis2_info(info)
+          audit("connector_connect", paste0("URL=", url, "; utilisateur=", user))
           showNotification(paste0(tr("dhis2_connected_ok", l()), " — ", info$instanceName %||% "DHIS2"),
                            type="message", duration=4)
           # Charger les datasets et programmes en arrière-plan
@@ -356,11 +368,16 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
             pr <- .dhis2_get(url, "/programs", user, pass,
                              params=list(fields="id,displayName,programType", paging="false"))
             programs_list(pr$programs)
-          }, error=function(e) NULL)
+          }, error=function(e) {
+            nutri_log_error("mod_dhis2.R:chargement_metadonnees", e)
+            NULL
+          })
         }, error=function(e) {
           dhis2_creds(NULL)
           dhis2_info(NULL)
-          showNotification(paste0(tr("dhis2_conn_error", l()), ": ", conditionMessage(e)),
+          msg <- nutri_redact_secrets(conditionMessage(e))
+          audit("connector_connect_error", msg)
+          showNotification(paste0(tr("dhis2_conn_error", l()), ": ", msg),
                            type="error", duration=8)
         })
       })
@@ -368,6 +385,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
 
     observeEvent(input$btn_dhis2_disc, {
       dhis2_creds(NULL); dhis2_info(NULL)
+      audit("connector_disconnect", "Déconnexion DHIS2.")
       showNotification(tr("dhis2_disconnected", l()), type="warning", duration=3)
     })
 
@@ -625,6 +643,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
       req(!is.null(df))
       if (!is.null(set_mapped_data)) {
         set_mapped_data(df)
+        audit("connector_import", paste0("DHIS2 analytics: ", nrow(df), " lignes x ", ncol(df), " colonnes"))
         showNotification(sprintf(tr("db_imported_ok", l()), nrow(df), ncol(df)),
                          type="message", duration=5)
       }
@@ -695,6 +714,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
       df <- dvs_result(); req(!is.null(df) && nrow(df)>0)
       if (!is.null(set_mapped_data)) {
         set_mapped_data(df)
+        audit("connector_import", paste0("DHIS2: ", nrow(df), " lignes x ", ncol(df), " colonnes"))
         showNotification(sprintf(tr("db_imported_ok", l()), nrow(df), ncol(df)), type="message", duration=5)
       }
     })
@@ -784,6 +804,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
       df <- tracker_res(); req(!is.null(df) && nrow(df)>0)
       if (!is.null(set_mapped_data)) {
         set_mapped_data(df)
+        audit("connector_import", paste0("DHIS2: ", nrow(df), " lignes x ", ncol(df), " colonnes"))
         showNotification(sprintf(tr("db_imported_ok", l()), nrow(df), ncol(df)), type="message", duration=5)
       }
     })

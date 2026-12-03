@@ -16,6 +16,9 @@ geo_is_simulated <- function(d) {
 }
 geo_sf <- function(d) {
   d$simule <- geo_is_simulated(d)
+  if (".geo_provider" %in% names(d)) {
+    d$source_coordonnees <- as.character(d$.geo_provider)
+  }
   sf::st_as_sf(d, coords = c(".geo_lon", ".geo_lat"), crs = 4326)
 }
 geo_suffix <- function(d) if (geo_is_simulated(d)) "_SIMULE" else ""
@@ -58,7 +61,7 @@ advancedGeolocationUI <- function(id, lang = "fr") {
                        value = 4, min = 2, max = 20, width = "100%"),
           hr(),
 
-          # --- Géocodage réel : hors périmètre de l'interface ---
+          # --- Mode de géocodage ---
           tags$small(style = "display:block;color:#666;margin:6px 0;",
                      tr("geo_simulation_note", lang)),
           hr(),
@@ -125,9 +128,14 @@ advancedGeolocationUI <- function(id, lang = "fr") {
 # SERVER
 # ══════════════════════════════════════════════════════════════════════════════
 
-advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) {
+advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr"),
+                                       audit_log = NULL) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    audit <- function(action, details) {
+      connector_audit(audit_log, action, "Géolocalisation", details)
+    }
 
     # ── Helpers : détecter colonnes par type / regex ─────────────────────────
     detect_cols <- function(d, pattern) {
@@ -173,10 +181,15 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
       d <- data_reactive(); req(d)
       vn <- names(d)
       addr_guess <- detect_cols(d, "address|adresse|lieu|location|village|localite")
-      selectInput(ns("geo_address_col"), "Colonne adresse :",
-                  choices = c("— Sélectionner —" = "", vn),
-                  selected = if (length(addr_guess) > 0) addr_guess[1] else "",
-                  width = "100%")
+      tagList(
+        selectInput(ns("geo_address_col"), "Colonne adresse :",
+                    choices = c("— Sélectionner —" = "", vn),
+                    selected = if (length(addr_guess) > 0) addr_guess[1] else "",
+                    width = "100%"),
+        checkboxInput(ns("geo_real_geocode"), tr("geo_real_toggle", lang), value = FALSE),
+        tags$small(style = "display:block;color:#666;margin:-4px 0 8px;line-height:1.4;",
+                   tr("geo_real_note", lang))
+      )
     })
 
     output$geo_region_ui <- renderUI({
@@ -222,7 +235,9 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
             mutate(
               .geo_lat = as.numeric(.data[[input$geo_lat_col]]),
               .geo_lon = as.numeric(.data[[input$geo_lon_col]]),
-              .geo_simule = FALSE
+              .geo_simule = FALSE,
+              .geo_provider = "coordinates",
+              .geo_geocode_status = "explicit"
             ) |>
             filter(!is.na(.geo_lat), !is.na(.geo_lon),
                    .geo_lat >= -90, .geo_lat <= 90,
@@ -230,23 +245,57 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
 
         } else if (input$geo_location_source == "address") {
           req(input$geo_address_col, input$geo_address_col != "")
-          # Géocodage réel nécessiterait une API ; ici on prévient l'utilisateur
-          showNotification(
-            "Le géocodage d'adresses nécessite une clé Google API valide. Mode démo activé.",
-            type = "warning", duration = 8
-          )
-          d <- d |>
-            mutate(
-              .geo_lat = runif(n(), -5, 15),
-              .geo_lon = runif(n(), -15, 50),
-              .geo_address = as.character(.data[[input$geo_address_col]]),
-              .geo_simule = TRUE
+          adresses <- as.character(d[[input$geo_address_col]])
+
+          if (isTRUE(input$geo_real_geocode)) {
+            showNotification(tr("geo_real_running", lang()), type = "message",
+                             duration = NULL, id = "notif_geo_real")
+            geo <- geocode_nominatim(adresses)
+            removeNotification("notif_geo_real")
+
+            d <- d |>
+              mutate(
+                .geo_lat = geo$lat,
+                .geo_lon = geo$lon,
+                .geo_address = adresses,
+                .geo_simule = FALSE,
+                .geo_provider = "nominatim",
+                .geo_geocode_status = geo$status
+              )
+
+            n_ok <- sum(!is.na(d$.geo_lat))
+            n_echecs <- nrow(d) - n_ok
+            audit("geocode_real", paste0(
+              "provider=nominatim; ok=", n_ok, "; echecs=", n_echecs,
+              "; cache=", sum(geo$from_cache, na.rm = TRUE)
+            ))
+
+            validate(need(n_ok > 0, tr("geo_real_none", lang())))
+            if (n_echecs > 0) {
+              showNotification(sprintf(tr("geo_real_partial", lang()), n_echecs),
+                               type = "warning", duration = 8)
+            }
+            d <- d |> filter(!is.na(.geo_lat), !is.na(.geo_lon))
+          } else {
+            showNotification(
+              tr("geo_simulation_notif", lang()),
+              type = "warning", duration = 8
             )
+            d <- d |>
+              mutate(
+                .geo_lat = runif(n(), -5, 15),
+                .geo_lon = runif(n(), -15, 50),
+                .geo_address = adresses,
+                .geo_simule = TRUE,
+                .geo_provider = "simulation",
+                .geo_geocode_status = "simulated"
+              )
+          }
 
         } else {
           req(input$geo_region_col, input$geo_region_col != "")
           showNotification(
-            "Centroïdes admin simulés. Connectez une API ou un fichier shapefile pour la vraie géolocalisation.",
+            tr("geo_admin_simulation_notif", lang()),
             type = "warning", duration = 8
           )
           d <- d |>
@@ -254,7 +303,9 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
               .geo_region = as.character(.data[[input$geo_region_col]]),
               .geo_lat = runif(n(), -5, 15),
               .geo_lon = runif(n(), -15, 50),
-              .geo_simule = TRUE
+              .geo_simule = TRUE,
+              .geo_provider = "simulation_admin",
+              .geo_geocode_status = "simulated"
             )
         }
 
@@ -422,11 +473,15 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr")) 
       cat("RAPPORT D'ANALYSE SPATIALE\n")
       cat("═══════════════════════════════════════════════════════════\n\n")
 
-      cat("SOURCE:", switch(input$geo_location_source,
+      source_geo <- switch(input$geo_location_source,
         "explicit" = "Colonnes latitude / longitude",
-        "address"  = "Adresses géocodées (mode démo)",
+        "address"  = if (".geo_provider" %in% names(d) &&
+                         identical(d$.geo_provider[1], "nominatim"))
+                       "Adresses géocodées (Nominatim / OpenStreetMap)"
+                     else "Adresses géocodées (mode démo)",
         "admin"    = "Divisions admin (mode démo)"
-      ), "\n")
+      )
+      cat("SOURCE:", source_geo, "\n")
       if (geo_is_simulated(d)) {
         cat("ATTENTION: coordonnées SIMULÉES (mode démo). ",
             "Ne pas utiliser pour une analyse géographique réelle.\n", sep = "")

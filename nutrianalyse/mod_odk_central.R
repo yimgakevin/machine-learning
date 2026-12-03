@@ -107,7 +107,7 @@ odkCentralUI <- function(id, lang="fr") {
 
               textInput(ns("odk_url"), tr("odk_url_label", l),
                         placeholder="https://odk.mondomaine.org",
-                        value="https://sandbox.central.getodk.org"),
+                        value=""),
               textInput(ns("odk_email"), tr("odk_email", l), placeholder="admin@exemple.org"),
               passwordInput(ns("odk_pass"), tr("odk_pass", l)),
               fluidRow(
@@ -294,10 +294,15 @@ odkCentralUI <- function(id, lang="fr") {
 # SERVER
 # =============================================================================
 odkCentralServer <- function(id, mapped_data=reactive(NULL),
-                               set_mapped_data=NULL, lang=reactive("fr")) {
+                               set_mapped_data=NULL, lang=reactive("fr"),
+                               audit_log=NULL) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     l  <- lang
+
+    audit <- function(action, details) {
+      connector_audit(audit_log, action, "ODK/Kobo", details)
+    }
 
     # ── State ────────────────────────────────────────────────────────────────
     odk_token      <- reactiveVal(NULL)
@@ -313,7 +318,12 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
 
     # ── ODK Central : Connexion ───────────────────────────────────────────
     observeEvent(input$btn_odk_connect, {
-      url  <- sub("/+$","",trimws(input$odk_url))
+      norm <- tryCatch(connector_normalize_url(input$odk_url), error = function(e) NULL)
+      if (is.null(norm)) {
+        showNotification(tr("odk_url_required", l()), type = "warning")
+        return()
+      }
+      url  <- sub("/+$","",norm$url)
       mail <- input$odk_email
       pw   <- input$odk_pass
       withProgress(message=tr("odk_connecting", l()), value=0.5, {
@@ -327,11 +337,14 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
           # Charger les projets
           proj <- .odk_get(url, "/v1/projects", token=token)
           odk_projects(proj)
+          audit("connector_connect", paste0("ODK Central URL=", url, "; compte=", mail))
           showNotification(paste0(tr("odk_connected_ok", l()), " — ", length(proj), " ", tr("odk_projects", l())),
                            type="message", duration=4)
         }, error=function(e) {
           odk_token(NULL)
-          showNotification(paste0(tr("odk_conn_error", l()), ": ", conditionMessage(e)),
+          msg <- nutri_redact_secrets(conditionMessage(e))
+          audit("connector_connect_error", msg)
+          showNotification(paste0(tr("odk_conn_error", l()), ": ", msg),
                            type="error", duration=8)
         })
       })
@@ -340,9 +353,14 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
     observeEvent(input$btn_odk_disc, {
       cr <- odk_token()
       if (!is.null(cr)) {
-        tryCatch(.odk_post(cr$url, "/v1/sessions/current", list(), token=cr$token), error=function(e) NULL)
+        tryCatch(.odk_post(cr$url, "/v1/sessions/current", list(), token=cr$token),
+                 error=function(e) {
+                   nutri_log_error("mod_odk_central.R:odk_disconnect", e)
+                   NULL
+                 })
       }
       odk_token(NULL); odk_projects(NULL); odk_forms_data(NULL); selected_form(NULL)
+      audit("connector_disconnect", "Déconnexion ODK Central.")
       showNotification(tr("odk_disconnected", l()), type="warning", duration=3)
     })
 
@@ -514,15 +532,22 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
       }
       if (!is.null(set_mapped_data)) {
         set_mapped_data(df)
+        audit("connector_import", paste0(nrow(df), " lignes x ", ncol(df), " colonnes"))
         showNotification(sprintf(tr("db_imported_ok", l()), nrow(df), ncol(df)), type="message", duration=5)
       }
     })
 
     # ── KoboToolbox : Connexion ───────────────────────────────────────────
     observeEvent(input$btn_kobo_connect, {
-      url <- if (input$kobo_server == "custom") trimws(input$kobo_custom_url) else input$kobo_server
       token <- trimws(input$kobo_token)
       if (!nzchar(token)) { showNotification(tr("kobo_token_required", l()), type="warning"); return() }
+      raw <- if (input$kobo_server == "custom") trimws(input$kobo_custom_url) else input$kobo_server
+      norm <- tryCatch(connector_normalize_url(raw), error = function(e) NULL)
+      if (is.null(norm)) {
+        showNotification(tr("odk_url_required", l()), type = "warning")
+        return()
+      }
+      url <- norm$url
       withProgress(message=tr("odk_connecting", l()), value=0.5, {
         tryCatch({
           info <- .odk_get(url, "/api/v2/me/", token=token)
@@ -531,11 +556,14 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
           assets <- .odk_get(url, "/api/v2/assets/",
                              token=token, params=list(limit=200, format="json"))
           kobo_assets(assets$results %||% assets)
+          audit("connector_connect", paste0("KoboToolbox URL=", url, "; compte=", info$username %||% "?"))
           showNotification(paste0(tr("kobo_connected_ok", l()), " — ", info$username %||% "?"),
                            type="message", duration=4)
         }, error=function(e) {
           kobo_creds(NULL)
-          showNotification(paste0(tr("odk_conn_error", l()), ": ", conditionMessage(e)),
+          msg <- nutri_redact_secrets(conditionMessage(e))
+          audit("connector_connect_error", msg)
+          showNotification(paste0(tr("odk_conn_error", l()), ": ", msg),
                            type="error", duration=8)
         })
       })
@@ -543,6 +571,7 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
 
     observeEvent(input$btn_kobo_disc, {
       kobo_creds(NULL); kobo_assets(NULL); selected_asset(NULL); kobo_data(NULL)
+      audit("connector_disconnect", "Déconnexion KoboToolbox.")
       showNotification(tr("odk_disconnected", l()), type="warning", duration=3)
     })
 
@@ -692,6 +721,7 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
       }
       if (!is.null(set_mapped_data)) {
         set_mapped_data(df)
+        audit("connector_import", paste0(nrow(df), " lignes x ", ncol(df), " colonnes"))
         showNotification(sprintf(tr("db_imported_ok", l()), nrow(df), ncol(df)), type="message", duration=5)
       }
     })

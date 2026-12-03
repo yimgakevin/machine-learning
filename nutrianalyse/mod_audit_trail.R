@@ -31,7 +31,7 @@ auditTrailUI <- function(id, lang = "fr") {
                            style="background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white;font-size:11px;padding:6px 14px;border-radius:16px;margin-right:6px;"),
             downloadButton(ns("audit_export_json"), "Exporter JSON",
                            style="background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white;font-size:11px;padding:6px 14px;border-radius:16px;margin-right:6px;"),
-            actionButton(ns("audit_clear"), "Vider le journal",
+            actionButton(ns("audit_clear"), "Vider la session",
                          icon=icon("trash"),
                          style="background:rgba(201,22,29,.3);border:1px solid rgba(255,255,255,.3);color:white;font-size:11px;padding:6px 14px;border-radius:16px;")
           )
@@ -95,6 +95,25 @@ auditTrailUI <- function(id, lang = "fr") {
         tags$br()
       ),
 
+      tabPanel(title=tagList(icon("database"), " Journal Persistant"),
+        fluidRow(
+          column(8, uiOutput(ns("audit_store_status"))),
+          column(4, style="text-align:right;padding-top:8px;",
+            actionButton(ns("audit_store_refresh"), "Rafraîchir",
+                         icon=icon("rotate"), class="btn-sm btn-outline-primary"),
+            downloadButton(ns("audit_store_export_csv"), "CSV",
+                           class="btn-sm btn-outline-success"),
+            downloadButton(ns("audit_store_export_json"), "JSON",
+                           class="btn-sm btn-outline-success")
+          )
+        ),
+        tags$br(),
+        DTOutput(ns("audit_store_table")),
+        tags$small(style="display:block;color:#666;margin-top:8px;",
+          "Journal append-only : chaque entrée contient le hash de la précédente. ",
+          "La vérification de la chaîne détecte toute modification ou suppression.")
+      ),
+
       tabPanel(title=tagList(icon("stream"), " Timeline"),
         uiOutput(ns("audit_timeline"))
       ),
@@ -133,6 +152,86 @@ auditTrailServer <- function(id, df_f, mapped_data, audit_log_rv, lang = reactiv
     ns <- session$ns
 
     session_start <- Sys.time()
+
+    # ── Journal persistant (JSON Lines + chaîne SHA-256) ───────────────────
+    store_path <- audit_default_path()
+    store_entries <- reactiveVal(audit_tail(store_path, 500))
+    store_verif <- reactiveVal(audit_verify(store_path))
+
+    refresh_store <- function() {
+      store_entries(audit_tail(store_path, 500))
+      store_verif(audit_verify(store_path))
+    }
+
+    observeEvent(audit_log_rv(), refresh_store(), ignoreInit = FALSE)
+    observeEvent(input$audit_store_refresh, refresh_store())
+
+    output$audit_store_status <- renderUI({
+      v <- store_verif()
+      n <- nrow(store_entries())
+      classe <- if (isTRUE(v$ok)) "alert alert-success" else "alert alert-danger"
+      icone <- if (isTRUE(v$ok)) "shield-halved" else "triangle-exclamation"
+      tags$div(class = classe, style = "padding:10px 14px;",
+        icon(icone), " ",
+        tags$b(if (isTRUE(v$ok)) "Chaîne d'audit valide" else "Intégrité compromise"),
+        " — ", v$message,
+        tags$br(),
+        tags$code(style = "font-size:11px;", store_path),
+        tags$span(style = "margin-left:10px;color:#555;",
+                  paste0(n, " entrée(s) affichée(s)"))
+      )
+    })
+
+    output$audit_store_table <- renderDT({
+      df <- store_entries()
+      if (nrow(df) == 0) {
+        return(datatable(
+          data.frame(Message = "Aucune entrée persistante"),
+          rownames = FALSE, options = list(dom = "t")
+        ))
+      }
+      df2 <- data.frame(
+        Horodatage = df$timestamp,
+        Utilisateur = df$user,
+        Session = substr(df$session_id, 1, 8),
+        Module = df$module,
+        Action = df$action,
+        Details = df$details,
+        Hash = substr(df$hash, 1, 12),
+        stringsAsFactors = FALSE
+      )
+      datatable(df2, rownames = FALSE, filter = "top",
+                options = list(pageLength = 25, dom = "frtip", scrollX = TRUE,
+                               language = list(search = "Rechercher :")),
+                class = "compact stripe hover")
+    })
+
+    output$audit_store_export_csv <- downloadHandler(
+      filename = function() {
+        paste0("Audit_Persistant_", format(Sys.time(), "%Y%m%d_%H%M"), ".csv")
+      },
+      content = function(file) {
+        df <- audit_read(store_path)
+        if (nrow(df) == 0) {
+          write.csv(data.frame(Message = "Journal vide"), file, row.names = FALSE)
+          return()
+        }
+        write.csv(df, file, row.names = FALSE, fileEncoding = "UTF-8")
+      }
+    )
+
+    output$audit_store_export_json <- downloadHandler(
+      filename = function() {
+        paste0("Audit_Persistant_", format(Sys.time(), "%Y%m%d_%H%M"), ".jsonl")
+      },
+      content = function(file) {
+        if (!file.exists(store_path)) {
+          writeLines("", file)
+          return()
+        }
+        file.copy(store_path, file, overwrite = TRUE)
+      }
+    )
 
     # ── Réactifs auxiliaires ──────────────────────────────────────────
 
@@ -472,8 +571,8 @@ auditTrailServer <- function(id, df_f, mapped_data, audit_log_rv, lang = reactiv
     observeEvent(input$audit_clear, {
       showModal(modalDialog(
         title = "Confirmer la suppression",
-        tags$p("Êtes-vous sûr de vouloir vider le journal d'audit ?"),
-        tags$p(style="color:#c9161d;font-weight:600;", "Cette action est irréversible."),
+        tags$p("Êtes-vous sûr de vouloir vider le journal de cette session ?"),
+        tags$p(style="color:#c9161d;font-weight:600;", "Le journal persistant sur disque n'est pas supprimé."),
         footer = tagList(
           modalButton("Annuler"),
           actionButton(ns("confirm_clear"), "Supprimer", class="btn-danger")

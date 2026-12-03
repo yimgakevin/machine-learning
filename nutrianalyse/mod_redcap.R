@@ -279,10 +279,15 @@ redcapUI <- function(id, lang="fr") {
 # SERVER
 # =============================================================================
 redcapServer <- function(id, mapped_data=reactive(NULL),
-                          set_mapped_data=NULL, lang=reactive("fr")) {
+                          set_mapped_data=NULL, lang=reactive("fr"),
+                          audit_log=NULL) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     l  <- lang
+
+    audit <- function(action, details) {
+      connector_audit(audit_log, action, "REDCap", details)
+    }
 
     # ── State ────────────────────────────────────────────────────────────────
     rc_creds      <- reactiveVal(NULL)   # list(url, token)
@@ -295,12 +300,12 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
 
     # ── Connexion ──────────────────────────────────────────────────────────
     observeEvent(input$btn_rc_connect, {
-      url   <- trimws(input$rc_url)
+      norm  <- tryCatch(connector_normalize_url(input$rc_url), error = function(e) NULL)
+      url   <- if (is.null(norm)) "" else norm$url
       token <- trimws(input$rc_token)
       if (!nzchar(url) || !nzchar(token)) {
         showNotification(tr("rc_credentials_required", l()), type="warning"); return()
       }
-      if (!grepl("^https?://", url)) url <- paste0("https://", url)
       if (!grepl("/api/?$", url)) url <- paste0(sub("/+$","",url), "/api/")
 
       withProgress(message=tr("rc_connecting", l()), value=0.5, {
@@ -308,6 +313,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
           info <- .redcap_api(url, token, "project")
           rc_creds(list(url=url, token=token))
           rc_project(info)
+          audit("connector_connect", paste0("REDCap URL=", url))
           showNotification(paste0(tr("rc_connected_ok", l()), " — ", info$project_title %||% "REDCap"),
                            type="message", duration=4)
           # Charger instruments et events en arrière plan
@@ -318,11 +324,19 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
             tryCatch({
               evts <- .redcap_api(url, token, "event")
               rc_events(evts)
-            }, error=function(e) rc_events(NULL))
-          }, error=function(e) NULL)
+            }, error=function(e) {
+              nutri_log_error("mod_redcap.R:chargement_events", e)
+              rc_events(NULL)
+            })
+          }, error=function(e) {
+            nutri_log_error("mod_redcap.R:chargement_instruments", e)
+            NULL
+          })
         }, error=function(e) {
           rc_creds(NULL); rc_project(NULL)
-          showNotification(paste0(tr("rc_conn_error", l()), ": ", conditionMessage(e)),
+          msg <- nutri_redact_secrets(conditionMessage(e))
+          audit("connector_connect_error", msg)
+          showNotification(paste0(tr("rc_conn_error", l()), ": ", msg),
                            type="error", duration=8)
         })
       })
@@ -331,6 +345,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
     observeEvent(input$btn_rc_disc, {
       rc_creds(NULL); rc_project(NULL); rc_instruments(NULL)
       rc_events(NULL); rc_fields(NULL); rc_data(NULL)
+      audit("connector_disconnect", "Déconnexion REDCap.")
       showNotification(tr("odk_disconnected", l()), type="warning", duration=3)
     })
 
@@ -478,6 +493,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
           }
           if (!is.data.frame(df)) df <- as.data.frame(df, stringsAsFactors=FALSE)
           rc_data(df)
+          audit("connector_export", paste0("REDCap records: ", nrow(df), " lignes x ", ncol(df), " colonnes"))
           showNotification(sprintf(tr("rc_export_ok", l()), nrow(df), ncol(df)), type="message", duration=4)
         }, error=function(e) {
           rc_data(NULL)
@@ -538,6 +554,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
       }
       if (!is.null(set_mapped_data)) {
         set_mapped_data(df)
+        audit("connector_import", paste0(nrow(df), " lignes x ", ncol(df), " colonnes"))
         showNotification(sprintf(tr("db_imported_ok", l()), nrow(df), ncol(df)), type="message", duration=5)
       }
     })
@@ -638,12 +655,16 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
             tags$div(class="alert alert-success", icon("check"), " ",
                      sprintf(tr("rc_import_ok", l()), res$count %||% nrow(df)))
           })
+          audit("connector_write", paste0("REDCap import: ", res$count %||% nrow(df), " enregistrements"))
           showNotification(sprintf(tr("rc_import_ok", l()), res$count %||% nrow(df)), type="message", duration=5)
         }, error=function(e) {
+          msg <- nutri_redact_secrets(conditionMessage(e))
+          nutri_log_error("mod_redcap.R:btn_rc_write", e)
           output$rc_import_status_ui <- renderUI({
-            tags$div(class="alert alert-danger", icon("times"), " ", conditionMessage(e))
+            tags$div(class="alert alert-danger", icon("times"), " ", msg)
           })
-          showNotification(conditionMessage(e), type="error", duration=8)
+          audit("connector_write_error", msg)
+          showNotification(msg, type="error", duration=8)
         })
       })
     })

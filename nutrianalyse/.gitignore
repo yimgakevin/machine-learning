@@ -43,6 +43,12 @@ scratch/
 temp/
 tmp/
 
+# Audit persistant & géocodage (données locales, non versionnées)
+logs/
+audit/
+cache/
+*.jsonl
+
 # renv — ne pas versionner la bibliothèque locale (55 Mo), mais garder renv.lock
 renv/library/
 renv/staging/

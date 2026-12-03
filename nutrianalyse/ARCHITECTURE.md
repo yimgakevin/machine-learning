@@ -110,6 +110,24 @@ Le bandeau est masquable (`nutri_clear_errors()`). Les tests `test-error_log.R`
 vérifient l'enregistrement, l'ordre, la borne, le repli et l'isolation entre
 deux sessions Shiny.
 
+## Sécurité des connecteurs et audit persistant
+
+Trois helpers racine portent le durcissement du Lot 2 :
+
+| Fichier | Rôle |
+|---|---|
+| `connector_guard.R` | `nutri_redact_secrets()` masque mots de passe, jetons, clés Google et identifiants d'URL ; `connector_normalize_url()` impose HTTPS (sauf `localhost`) ; `sql_strip_literals()`, `sql_statements()` et `sql_guard()` classent les requêtes et signalent les écritures destructrices ; `connector_audit()` journalise sans jamais faire échouer le connecteur |
+| `audit_store.R` | `audit_append()`, `audit_read()`, `audit_tail()` et `audit_verify()` gèrent un journal JSON Lines append-only ; chaque entrée contient `prev_hash` et `hash` (SHA-256), ce qui rend toute altération détectable |
+| `geocode_client.R` | `geocode_nominatim()` interroge OpenStreetMap avec cache RDS, limite de débit et transport injectable pour les tests ; aucune requête sans activation explicite |
+
+Le journal persistant est écrit par défaut dans `logs/audit.jsonl`
+(`NUTRIANALYSE_AUDIT_FILE` pour le surcharger) ; le cache de géocodage dans
+`cache/geocode_cache.rds` (`NUTRIANALYSE_GEOCODE_CACHE`). Les deux dossiers sont
+ignorés par Git. `mod_database_sql.R` est en lecture seule par défaut et
+demande une confirmation pour toute écriture ; `mod_dhis2.R`,
+`mod_odk_central.R`, `mod_redcap.R` et `mod_advanced_geolocation.R` transmettent
+leurs événements au même journal via `audit_log = add_audit_entry`.
+
 ## Performances
 
 Mesures locales (R 4.5.2, 78 packages) :
@@ -182,7 +200,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (97 tests)
+Rscript tools/run_tests.R      # suite testthat (106 tests)
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
 
@@ -192,7 +210,7 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 97 tests, 0 échec ;
+- testthat : 106 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue ces vérifications sur

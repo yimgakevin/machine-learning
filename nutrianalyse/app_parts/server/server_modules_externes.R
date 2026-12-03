@@ -7,7 +7,8 @@
 
   # Server avancés — initialisés directement (pas dans un observe)
   advancedForecastingServer("forecasting", df_f, map_cols, lang = lang)
-  advancedGeolocationServer("geolocation", df_f, lang = lang)
+  advancedGeolocationServer("geolocation", df_f, lang = lang,
+                            audit_log = add_audit_entry)
   advancedNLPServer("nlp", df_f, lang = lang)
   advancedBenchmarkingServer("benchmarking", df_f, lang = lang)
 
@@ -70,24 +71,28 @@
       databaseSQLServer("db_sql_mod",
         mapped_data = reactive(mapped_data()),
         set_mapped_data = function(df) mapped_data(df),
-        lang = lang)
+        lang = lang,
+        audit_log = add_audit_entry)
 
     if (exists("dhis2Server", mode = "function"))
       dhis2Server("db_dhis2_mod",
         mapped_data = reactive(mapped_data()),
         set_mapped_data = function(df) mapped_data(df),
-        lang = lang)
+        lang = lang,
+        audit_log = add_audit_entry)
 
     if (exists("odkCentralServer", mode = "function"))
       odkCentralServer("db_odk_mod",
         mapped_data = reactive(mapped_data()),
         set_mapped_data = function(df) mapped_data(df),
-        lang = lang)
+        lang = lang,
+        audit_log = add_audit_entry)
 
     if (exists("redcapServer", mode = "function"))
       redcapServer("db_redcap_mod",
         mapped_data = reactive(mapped_data()),
         set_mapped_data = function(df) mapped_data(df),
-        lang = lang)
+        lang = lang,
+        audit_log = add_audit_entry)
   })
 

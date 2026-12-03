@@ -23,3 +23,15 @@ GEMINI_API_KEY=
 
 # Fichier utilisateurs haché, généré par tools/manage_users.R
 # NUTRI_USERS_FILE=config/users.rds
+
+# Journal d'audit persistant (JSON Lines, chaîne SHA-256).
+# Par défaut : logs/audit.jsonl
+# NUTRIANALYSE_AUDIT_FILE=logs/audit.jsonl
+
+# Journal d'erreurs fichier (en plus du journal de session).
+# NUTRIANALYSE_LOG_FILE=logs/analyse.log
+
+# Géocodage réel Nominatim (OpenStreetMap) : cache et contact.
+# Par défaut : cache/geocode_cache.rds
+# NUTRIANALYSE_GEOCODE_CACHE=cache/geocode_cache.rds
+# NUTRIANALYSE_GEOCODE_CONTACT=equipe@exemple.org

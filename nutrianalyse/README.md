@@ -379,10 +379,13 @@ fuite de données, déséquilibre de classes).
   (Benjamini-Hochberg) : les tables affichent la p-value brute et la p-value
   ajustée ;
 - **géolocalisation** : les coordonnées saisies sont vérifiées (latitude
-  −90…90, longitude −180…180). Le géocodage d'adresses et les centroïdes
-  administratifs restent en mode démonstration : les points sont marqués
+  −90…90, longitude −180…180). Par défaut, les adresses et les divisions
+  administratives restent en mode démonstration : les points sont marqués
   `.geo_simule`, les exports portent le suffixe `_SIMULE` et l'attribut
   `simule = true`, et un avertissement apparaît dans la carte et le rapport.
+  Le géocodage réel par adresse est une **option explicite** (Nominatim /
+  OpenStreetMap) : cache local, limite d'une requête par seconde, source
+  affichée dans le rapport et aucun envoi sans consentement.
 
 ### 4.9 Petits effectifs et confidentialité
 
@@ -419,9 +422,14 @@ nutrianalyse/
 │   └── server/                # 20 fichiers server_<domaine>.R, sourcés local = TRUE
 ├── mod_*.R                    # modules Shiny namespacés (UI + serveur)
 ├── module_*.R                 # moteurs métier et helpers experts
+├── connector_guard.R          # rédaction des secrets, HTTPS obligatoire, garde-fou SQL
+├── audit_store.R              # journal persistant JSONL et chaîne SHA-256
+├── geocode_client.R           # client Nominatim opt-in, cache et limite de débit
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 97 tests unitaires et d'intégration
+├── tests/testthat/            # 106 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
+├── logs/                      # journal d'audit local (ignoré par Git)
+├── cache/                     # cache de géocodage local (ignoré par Git)
 ├── renv.lock                  # environnement R verrouillé (R 4.5.2)
 ├── DESCRIPTION                # métadonnées du projet
 ├── .Renviron.example          # modèle de configuration locale (sans secret)
@@ -701,9 +709,23 @@ désactivée que pour un usage interne documenté.
 
 ### 7.5 Audit et traçabilité
 
-L'onglet **Audit Trail** journalise les actions utilisateur avec horodatage. Les
-exports sont datés et les analyses sont reproductibles à partir des données, du
-code et de la version de l'environnement (`renv.lock`).
+Deux journaux complémentaires coexistent :
+
+- **journal de session** : l'onglet **Audit Trail** conserve en mémoire les
+  actions de l'utilisateur avec horodatage (connexion, analyses, exports) ;
+- **journal persistant** : chaque entrée est aussi ajoutée à `logs/audit.jsonl`
+  (JSON Lines, une ligne par événement). Chaque enregistrement contient
+  `prev_hash` et `hash` (SHA-256) : toute modification ou suppression rompt la
+  chaîne et est signalée par l'onglet **Journal Persistant**. Le chemin se
+  surcharge avec `NUTRIANALYSE_AUDIT_FILE`.
+
+L'onglet **Journal Persistant** affiche le chemin actif, le nombre d'entrées, le
+résultat de la vérification d'intégrité, une table filtrable et des exports CSV
+et JSONL. Le journal de session peut être vidé sans toucher au fichier sur
+disque ; le journal persistant est append-only.
+
+Les exports sont datés et les analyses sont reproductibles à partir des données,
+du code et de la version de l'environnement (`renv.lock`).
 
 Les erreurs interceptées par les moteurs ne sont plus silencieuses :
 `nutri_log_error()` les horodate et conserve les 100 dernières entrées de la
@@ -722,7 +744,32 @@ import, etc.). Le test `test-logging_coverage.R` parcourt l'arbre syntaxique de
 ces fichiers et échoue si un `tryCatch` intercepte une erreur sans la
 journaliser.
 
-### 7.6 Checklist avant commit
+### 7.6 Durcissement des connecteurs
+
+Les connecteurs SQL, DHIS2, ODK/Kobo et REDCap partagent les mêmes garde-fous
+(`connector_guard.R`) :
+
+- **HTTPS obligatoire** : les URL sont normalisées ; toute URL `http://` distante
+  est automatiquement réécrite en `https://`, seuls `localhost`, `127.0.0.1`
+  et `::1` peuvent rester en clair ;
+- **secrets rédigés** : mots de passe, jetons et paramètres sensibles sont
+  remplacés par `****` avant tout affichage, journal ou audit ;
+- **SQL en lecture seule par défaut** : seules les requêtes `SELECT`, `WITH`,
+  `SHOW`, `DESCRIBE` et `EXPLAIN` passent. Le mode écriture doit être activé
+  explicitement et chaque requête destructrice (`DROP`, `DELETE`, `UPDATE`,
+  `INSERT`, `ALTER`, `TRUNCATE`) demande une confirmation ;
+- **audit systématique** : connexions, requêtes, erreurs, exports et écritures
+  sont consignés dans le journal persistant, avec le module et l'utilisateur ;
+- **pas d'identifiants de démonstration** : les champs DHIS2 (`admin` /
+  `district`) et l'URL sandbox ODK ne sont plus préremplis.
+
+Le géocodage réel est une option explicite dans **Géolocalisation** : par
+défaut les coordonnées restent simulées. Lorsqu'elle est activée, les adresses
+sont envoyées à Nominatim (OpenStreetMap), avec cache local
+(`cache/geocode_cache.rds`), limite d'une requête par seconde et en-tête de
+contact configurable via `NUTRIANALYSE_GEOCODE_CONTACT`.
+
+### 7.7 Checklist avant commit
 
 ```text
 ☐ .Renviron absent de Git                 → git check-ignore -v .Renviron
@@ -775,7 +822,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (97 tests)
+Rscript tools/run_tests.R             # suite testthat (106 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
@@ -786,7 +833,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **97 tests, 0 échec** ;
+- `testthat` : **106 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
@@ -796,7 +843,7 @@ clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
 
 ### 9.2 Suite `testthat`
 
-Les 97 tests couvrent notamment :
+Les 106 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
@@ -810,6 +857,7 @@ Les 97 tests couvrent notamment :
 | `test-error_log.R` | Journalisation par session, valeurs de repli, isolation multi-utilisateurs |
 | `test-logging_coverage.R` | Garde-fou statique : tout `tryCatch` d'un moteur instrumenté journalise son erreur |
 | `test-lot1_fiabilite.R` | IC design-based, IC anémie, CV groupé sans fuite, correction BH LISA/Gi*, marquage des coordonnées simulées |
+| `test-lot2_securite.R` | Rédaction des secrets, normalisation HTTPS, garde-fou SQL, confirmations, chaîne d'audit SHA-256, cache géocodage, limite de lot |
 | `test-expert_helpers.R` | IC, design, qualité, effets, exports |
 | `test-explor.R` | Statistiques exploratoires |
 | `test-measures.R` | Indicateurs et mesures |

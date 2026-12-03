@@ -255,10 +255,26 @@
   })
 
   # ── Audit Trail — Journal d'analyse horodaté (Expert) ───────────────────
+  # Le journal de session reste en mémoire pour l'UI ; chaque entrée est aussi
+  # ajoutée au journal persistant JSON Lines avec chaîne de hachage SHA-256.
   audit_log_rv <- reactiveVal(list())
+  audit_path <- audit_default_path()
+  session$userData$nutri_audit_user <- "anonyme"
 
   # Fonction pour ajouter une entrée au journal (isolate pour usage hors contexte réactif)
   add_audit_entry <- function(entry) {
+    entry$timestamp  <- entry$timestamp %||% Sys.time()
+    entry$session_id <- entry$session_id %||% session$token
+    entry$user       <- entry$user %||% session$userData$nutri_audit_user %||% "anonyme"
+    entry$app_version <- entry$app_version %||% "2.0"
+    entry$details    <- nutri_redact_secrets(entry$details %||% "")
+
+    tryCatch(
+      audit_append(entry, path = audit_path, user = entry$user,
+                   session_id = entry$session_id),
+      error = function(e) nutri_log_error("server_core.R:add_audit_entry", e)
+    )
+
     current <- isolate(audit_log_rv())
     current[[length(current) + 1]] <- entry
     audit_log_rv(current)
@@ -276,5 +292,39 @@
       ))
       .session_logged(TRUE)
     }
+  })
+
+  # Identifier l'utilisateur authentifié dans le journal persistant
+  observeEvent(credentials(), {
+    if (isTRUE(credentials()$user_auth)) {
+      u <- credentials()$info$user
+      if (!identical(session$userData$nutri_audit_user, u)) {
+        session$userData$nutri_audit_user <- u
+        add_audit_entry(list(
+          timestamp = Sys.time(), action = "login", module = "Système",
+          details = paste0("Connexion: ", u)
+        ))
+      }
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$logout_btn, {
+    add_audit_entry(list(
+      timestamp = Sys.time(), action = "logout", module = "Système",
+      details = paste0("Déconnexion: ", session$userData$nutri_audit_user)
+    ))
+  }, ignoreInit = TRUE)
+
+  session$onSessionEnded(function() {
+    try(
+      audit_append(
+        list(timestamp = Sys.time(), action = "session_end", module = "Système",
+             details = "Session terminée"),
+        path = audit_path,
+        user = session$userData$nutri_audit_user,
+        session_id = session$token
+      ),
+      silent = TRUE
+    )
   })
 
