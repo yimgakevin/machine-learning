@@ -188,9 +188,35 @@ output$epid_multi_vif_table <- renderDT({
   req(epid_multi_res())
   vif_vals <- epid_multi_res()$vif
   req(!is.null(vif_vals))
-  tbl <- tibble::tibble(Variable = names(vif_vals), VIF = round(vif_vals, 3),
-    Diagnostic = dplyr::case_when(vif_vals > 10 ~ "SÉVÈRE", vif_vals > 5 ~ "Modérée",
-                                   vif_vals > 2 ~ "Légère", TRUE ~ "OK"))
+
+  # car::vif() renvoie une matrice GVIF dès qu'un prédicteur est catégoriel.
+  if (is.matrix(vif_vals)) {
+    ajuste <- vif_vals[, "GVIF^(1/(2*Df))"]
+    tbl <- tibble::tibble(
+      Variable = rownames(vif_vals),
+      GVIF = round(vif_vals[, "GVIF"], 3),
+      Df = vif_vals[, "Df"],
+      `GVIF ajusté` = round(ajuste, 3),
+      Diagnostic = dplyr::case_when(
+        ajuste > sqrt(10) ~ "SÉVÈRE",
+        ajuste > sqrt(5)  ~ "Modérée",
+        ajuste > sqrt(2)  ~ "Légère",
+        TRUE ~ "OK"
+      )
+    )
+  } else {
+    tbl <- tibble::tibble(
+      Variable = names(vif_vals),
+      VIF = round(vif_vals, 3),
+      Diagnostic = dplyr::case_when(
+        vif_vals > 10 ~ "SÉVÈRE",
+        vif_vals > 5  ~ "Modérée",
+        vif_vals > 2  ~ "Légère",
+        TRUE ~ "OK"
+      )
+    )
+  }
+
   datatable(tbl, rownames = FALSE, options = list(dom = "t"), class = "compact stripe hover") |>
     formatStyle("Diagnostic",
       color = styleEqual(c("SÉVÈRE","Modérée","Légère","OK"),

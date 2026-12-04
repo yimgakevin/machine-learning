@@ -1,4 +1,4 @@
-# Vérifie le module Épidémiologie en isolation avec des tables 2x2 synthétiques.
+# Vérifie le module Épidémiologie en isolation, y compris les 7 onglets experts.
 args <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args, value = TRUE)
 root <- if (length(file_arg) > 0) dirname(dirname(normalizePath(sub("^--file=", "", file_arg[1])))) else getwd()
@@ -12,7 +12,14 @@ ids <- c(
   "epi-sel_outcome_multi", "epi-sel_var_ord", "epi-sel_outcome_ca",
   "epi-sel_expo_mh", "epi-sel_out_mh", "epi-sel_strata_mh",
   "epi-res_2x2_table", "epi-plot_mesures_2x2", "epi-table_multi",
-  "epi-ca_table", "epi-mh_strata_table"
+  "epi-ca_table", "epi-mh_strata_table",
+  "epi-epid_screen_outcome_ui", "epi-run_screen", "epi-epid_screen_table",
+  "epi-epid_multi_outcome_ui", "epi-run_multi_logistic", "epi-epid_multi_coef_table",
+  "epi-epid_pois_outcome_ui", "epi-run_poisson", "epi-epid_pois_coef_table",
+  "epi-epid_dr_dose_ui", "epi-run_dose_response", "epi-epid_dr_table",
+  "epi-epid_inter_outcome_ui", "epi-run_interaction", "epi-epid_inter_coef_table",
+  "epi-epid_het_expo_ui", "epi-run_heterogeneity", "epi-epid_het_table",
+  "epi-epid_paf_expo_ui", "epi-run_paf_adj", "epi-epid_paf_result"
 )
 for (id in ids) {
   if (!grepl(paste0('id="', id, '"'), html, fixed = TRUE)) {
@@ -34,8 +41,15 @@ d <- data.frame(
   sexe = sexe,
   region = region,
   niveau = sample(1:4, n, replace = TRUE),
+  nb_consult = rpois(n, 2),
+  poids = round(rnorm(n, 12, 2), 1),
   stringsAsFactors = FALSE
 )
+
+verifier <- function(valeur, nom) {
+  if (is.null(valeur)) stop("Sortie vide : ", nom)
+  cat(sprintf("%-26s : %s\n", nom, paste(class(valeur), collapse = "/")))
+}
 
 ok <- tryCatch({
   shiny::testServer(
@@ -66,11 +80,121 @@ ok <- tryCatch({
         run_mh = 1
       )
       session$flushReact()
-      cat("res_2x2_table      :", class(output$res_2x2_table)[1], "\n")
-      cat("plot_mesures_2x2   :", class(output$plot_mesures_2x2)[1], "\n")
-      cat("table_multi        :", class(output$table_multi)[1], "\n")
-      cat("ca_table           :", class(output$ca_table)[1], "\n")
-      cat("mh_strata_table    :", class(output$mh_strata_table)[1], "\n")
+      verifier(output$res_2x2_table, "res_2x2_table")
+      verifier(output$plot_mesures_2x2, "plot_mesures_2x2")
+      verifier(output$table_multi, "table_multi")
+      verifier(output$ca_table, "ca_table")
+      verifier(output$mh_strata_table, "mh_strata_table")
+
+      vider_log <- function() session$userData$nutri_error_log <- list()
+      verifier_log <- function(etape) {
+        errs <- session$userData$nutri_error_log
+        if (length(errs) > 0) {
+          stop(etape, " : ",
+               paste(vapply(errs, `[[`, "", "message"), collapse = " | "))
+        }
+      }
+
+      # 1. Screening logistique univarié
+      vider_log()
+      session$setInputs(
+        epid_screen_outcome = "GAM",
+        epid_screen_vars = c("exposition", "sexe", "region", "niveau"),
+        epid_screen_conf = 0.95,
+        run_screen = 1
+      )
+      session$flushReact()
+      verifier(output$epid_screen_table, "epid_screen_table")
+      verifier(output$epid_screen_forest, "epid_screen_forest")
+      verifier_log("screening logistique")
+
+      # 2. Logistique multivariée
+      vider_log()
+      session$setInputs(
+        epid_multi_outcome = "GAM",
+        epid_multi_pred = c("exposition", "sexe", "region", "niveau"),
+        epid_multi_conf = 0.95,
+        epid_multi_stepwise = FALSE,
+        run_multi_logistic = 1
+      )
+      session$flushReact()
+      verifier(output$epid_multi_coef_table, "epid_multi_coef_table")
+      verifier(output$epid_multi_forest, "epid_multi_forest")
+      verifier(output$epid_multi_roc, "epid_multi_roc")
+      verifier(output$epid_multi_vif_table, "epid_multi_vif_table")
+      verifier(output$epid_multi_diag_table, "epid_multi_diag_table")
+      verifier(output$epid_multi_summary, "epid_multi_summary")
+      verifier(output$epid_multi_diag_interp, "epid_multi_diag_interp")
+      verifier_log("logistique multivariée")
+
+      # 3. Poisson / binomiale négative
+      vider_log()
+      session$setInputs(
+        epid_pois_outcome = "nb_consult",
+        epid_pois_pred = c("exposition", "sexe", "region"),
+        epid_pois_offset = "",
+        epid_pois_type = "poisson",
+        run_poisson = 1
+      )
+      session$flushReact()
+      verifier(output$epid_pois_coef_table, "epid_pois_coef_table")
+      verifier(output$epid_pois_diag, "epid_pois_diag")
+      verifier_log("Poisson")
+
+      # 4. Dose-réponse
+      vider_log()
+      session$setInputs(
+        epid_dr_dose = "niveau",
+        epid_dr_outcome = "GAM",
+        epid_dr_ndoses = 4,
+        run_dose_response = 1
+      )
+      session$flushReact()
+      verifier(output$epid_dr_table, "epid_dr_table")
+      verifier(output$epid_dr_plot, "epid_dr_plot")
+      verifier(output$epid_dr_summary, "epid_dr_summary")
+      verifier_log("dose-réponse")
+
+      # 5. Interaction
+      vider_log()
+      session$setInputs(
+        epid_inter_outcome = "GAM",
+        epid_inter_expo1 = "exposition",
+        epid_inter_expo2 = "sexe",
+        run_interaction = 1
+      )
+      session$flushReact()
+      verifier(output$epid_inter_coef_table, "epid_inter_coef_table")
+      verifier(output$epid_inter_result, "epid_inter_result")
+      verifier(output$epid_inter_plot, "epid_inter_plot")
+      verifier_log("interaction")
+
+      # 6. Hétérogénéité I²
+      vider_log()
+      session$setInputs(
+        epid_het_outcome = "GAM",
+        epid_het_expo = "exposition",
+        epid_het_strata = "region",
+        run_heterogeneity = 1
+      )
+      session$flushReact()
+      verifier(output$epid_het_table, "epid_het_table")
+      verifier(output$epid_het_forest, "epid_het_forest")
+      verifier(output$epid_het_summary, "epid_het_summary")
+      verifier_log("hétérogénéité")
+
+      # 7. PAF ajusté
+      vider_log()
+      session$setInputs(
+        epid_paf_outcome = "GAM",
+        epid_paf_expo = "exposition",
+        epid_paf_conf = c("sexe", "region"),
+        run_paf_adj = 1
+      )
+      session$flushReact()
+      verifier(output$epid_paf_result, "epid_paf_result")
+      verifier(output$epid_paf_details, "epid_paf_details")
+      verifier_log("PAF ajusté")
     }
   )
   TRUE

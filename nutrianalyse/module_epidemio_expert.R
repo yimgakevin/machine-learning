@@ -247,13 +247,16 @@ run_dose_response <- function(df, dose_var, outcome, n_doses = 5,
   df_mod <- df[complete.cases(df[[dose_var]], df[[outcome]]), ]
   if (nrow(df_mod) < 30) return(NULL)
 
-  # Créer des catégories de dose (quintiles)
-  df_mod$dose_cat <- cut(df_mod[[dose_var]],
-                          breaks = quantile(df_mod[[dose_var]],
-                                            probs = seq(0, 1, length.out = n_doses + 1),
-                                            na.rm = TRUE),
-                          include.lowest = TRUE, labels = paste0("Q", 1:n_doses))
-  df_mod$dose_cat <- relevel(df_mod$dose_cat, ref = "Q1")
+  # Créer des catégories de dose (quantiles) en gérant les valeurs discrètes :
+  # quantile() peut renvoyer des bornes dupliquées, que cut() refuse.
+  brks <- unique(quantile(df_mod[[dose_var]],
+                          probs = seq(0, 1, length.out = n_doses + 1),
+                          na.rm = TRUE))
+  if (length(brks) < 2) return(NULL)
+  dose_labels <- paste0("Q", seq_len(length(brks) - 1))
+  df_mod$dose_cat <- cut(df_mod[[dose_var]], breaks = brks,
+                          include.lowest = TRUE, labels = dose_labels)
+  df_mod$dose_cat <- relevel(df_mod$dose_cat, ref = dose_labels[1])
 
   # Modèle par catégories
   formula_cat <- as.formula(paste0("`", outcome, "` ~ dose_cat"))
