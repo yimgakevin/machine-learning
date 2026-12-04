@@ -460,6 +460,13 @@ dashboardExecServer <- function(id, df_f, map_cols, mapped_data,
                            weights = m$poids_echantillon))) |>
         dplyr::ungroup()
 
+      # Certaines colonnes peuvent être présentes sans prévalence calculable
+      # (tout NA, effectif nul, format non binaire) : ne pas faire planter le graphe.
+      if (nrow(res) == 0 || !"Prév. (%)" %in% names(res)) {
+        return(plotly_empty() |>
+                 layout(title = "Aucune prévalence calculable pour les indicateurs disponibles"))
+      }
+
       pal <- c(GAM="#c9161d", SAM="#880000", Stunting="#008DC9", Underweight="#7c3aed",
                MAM="#e88400", MUAC_GAM="#e88400")
 

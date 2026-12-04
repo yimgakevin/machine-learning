@@ -825,6 +825,7 @@ Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
 Rscript tools/run_tests.R             # suite testthat (126 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
+Rscript tools/check_all_modules.R     # 27 modules en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
 Rscript tools/benchmark_expert.R      # micro-benchmarks des helpers experts
 ```
@@ -836,6 +837,7 @@ Résultats attendus :
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `testthat` : **126 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
+- `CHECK_ALL_MODULES_OK` : **27 modules, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
 
 Des vérifications ciblées existent pour chaque module :

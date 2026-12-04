@@ -7,7 +7,7 @@
 | `check_app.R` | Charge le setup, construit l'UI et définit `server()` sans lancer l'app. |
 | `check_server.R` | Exécute `server()` dans une session mock `shiny::testServer`. |
 | `check_expert_modules.R` | Exécute les onglets experts des 10 modules remontés sur un jeu synthétique. |
-| `check_all_modules.R` | Lance les 22 `tools/check_mod_*.R` en isolation (un processus R par module). |
+| `check_all_modules.R` | Lance les 27 `tools/check_mod_*.R` en isolation (un processus R par module). |
 | `benchmark_expert.R` | Micro-benchmark des helpers experts (IC, design, qualité, tests, bootstrap). |
 | `run_tests.R` | Lance la suite `tests/testthat`. |
 | `manage_users.R` | Gère `config/users.rds` : `list`, `add`, `passwd`, `remove`. |
@@ -39,8 +39,13 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 |---|---|
 | `check_mod_about.R` | À propos |
 | `check_mod_accueil.R` | Accueil / tableau de bord |
+| `check_mod_advanced_benchmarking.R` | Benchmarking avancé |
+| `check_mod_advanced_forecasting.R` | Prévisions avancées |
+| `check_mod_advanced_nlp.R` | NLP avancé |
 | `check_mod_anemie.R` | Anémie |
+| `check_mod_audit_trail.R` | Journal d'audit persistant |
 | `check_mod_clust.R` | Clustering |
+| `check_mod_dashboard_exec.R` | Dashboard exécutif |
 | `check_mod_descoms.R` | Statistiques descriptives |
 | `check_mod_dplyr.R` | Exploration dplyr |
 | `check_mod_explor.R` | Exploration |
