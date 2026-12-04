@@ -687,7 +687,7 @@ cd machine-learning
 **yimgakevin** — Data Scientist / Machine Learning & Bio-informatique
 
 [![GitHub](https://img.shields.io/badge/GitHub-yimgakevin-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/yimgakevin)
-[![Email](https://img.shields.io/badge/Email-votre.adresse%40exemple.com-EA4335?style=for-the-badge&logo=gmail&logoColor=white)](mailto:yimgakevin2000@gmail.com)
+[![Email](https://img.shields.io/badge/Email-votre.adresse%40exemple.com-EA4335?style=for-the-badge&logo=gmail&logoColor=white)](yimgakevin2000@gmail.com)
 
 > ⚠️ **Pensez à remplacer l'adresse email ci-dessus par votre vraie adresse** (2 occurrences : le libellé du badge et le lien `mailto:`).
 
