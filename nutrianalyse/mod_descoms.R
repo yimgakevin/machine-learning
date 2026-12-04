@@ -295,19 +295,40 @@ output$desc_norm_qqplot <- renderPlotly({
   d <- df_f()
   req(input$desc_norm_var %in% names(d))
   x <- na.omit(as.numeric(d[[input$desc_norm_var]]))
-  df_qq <- tibble::tibble(val = x)
+  req(length(x) >= 3)
   sw <- tryCatch(shapiro.test(x[1:min(5000, length(x))]), error = function(e) { nutri_log_error("mod_descoms.R:mod_descoms_server", e); NULL })
 
-  p <- ggplot(df_qq, aes(sample = val)) +
-    stat_qq(color = "#3498db", alpha = 0.5, size = 1.5) +
-    stat_qq_line(color = "#e74c3c", linewidth = 0.8) +
-    labs(x = "Quantiles théoriques", y = "Quantiles observés",
-         title = paste0("QQ-plot — ", input$desc_norm_var),
-         subtitle = if (!is.null(sw))
-           paste0("Shapiro-Wilk W=", round(sw$statistic, 4), " p=", round(sw$p.value, 4))
-         else "") +
-    theme_minimal(base_size = 11)
-  ggplotly(p)
+  # QQ-plot plotly natif : ggplotly() ne sait pas convertir stat_qq().
+  n <- length(x)
+  theo <- stats::qnorm((seq_len(n) - 0.5) / n)
+  obs <- sort(x)
+  qq <- tibble::tibble(theo = theo, obs = obs)
+
+  qx <- stats::quantile(theo, c(0.25, 0.75), names = FALSE)
+  qy <- stats::quantile(obs, c(0.25, 0.75), names = FALSE)
+  slope <- if (diff(qx) > 0) diff(qy) / diff(qx) else 1
+  intercept <- qy[1] - slope * qx[1]
+
+  sous_titre <- if (!is.null(sw)) {
+    paste0("<br><sup>Shapiro-Wilk W=", round(sw$statistic, 4),
+           " p=", round(sw$p.value, 4), "</sup>")
+  } else ""
+
+  plotly::plot_ly(
+    qq, x = ~theo, y = ~obs, type = "scatter", mode = "markers",
+    marker = list(color = "#3498db", size = 6, opacity = 0.6),
+    name = "Observé"
+  ) |>
+    plotly::add_lines(
+      x = qx, y = intercept + slope * qx,
+      line = list(color = "#e74c3c", width = 2),
+      name = "Référence"
+    ) |>
+    plotly::layout(
+      title = paste0("QQ-plot — ", input$desc_norm_var, sous_titre),
+      xaxis = list(title = "Quantiles théoriques"),
+      yaxis = list(title = "Quantiles observés")
+    )
 })
 
 # ── A4 : Détection outliers ──────────────────────────────────────────────────
@@ -483,17 +504,13 @@ output$desc_cor_adv_summary <- renderUI({
 output$desc_cor_adv_plot <- renderPlot({
   req(desc_cor_adv_res())
   res <- desc_cor_adv_res()
-  # Masquer les non-significatives
-  sig_mask <- res$pval_adj < 0.05
-  cor_display <- res$cor
-  cor_display[!sig_mask & !diag(nrow(sig_mask))] <- NA
 
   corrplot::corrplot(res$cor, method = "color", type = "upper",
                      addCoef.col = "black", number.cex = 0.65,
                      tl.cex = 0.72, tl.col = "#00426A", tl.srt = 45,
                      col = colorRampPalette(c("#e74c3c", "white", "#2980b9"))(200),
                      p.mat = res$pval_adj, sig.level = 0.05,
-                     insig = "cross", pch.cex = 1.5,
+                     insig = "pch", pch.cex = 1.5,
                      mar = c(0, 0, 2, 0),
                      title = paste0("Corrélation ", res$method, " (× = non sig. après ", res$p_adjust, ")"))
 }, height = 450)

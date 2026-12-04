@@ -7,7 +7,7 @@
 | `check_app.R` | Charge le setup, construit l'UI et définit `server()` sans lancer l'app. |
 | `check_server.R` | Exécute `server()` dans une session mock `shiny::testServer`. |
 | `check_expert_modules.R` | Exécute les onglets experts des 10 modules remontés sur un jeu synthétique. |
-| `check_all_modules.R` | Lance les 38 `tools/check_mod_*.R` en isolation (un processus R par module). |
+| `check_all_modules.R` | Lance les 39 `tools/check_mod_*.R` en isolation (modules, expert temporel et connecteurs). |
 | `benchmark_expert.R` | Micro-benchmark des helpers experts (IC, design, qualité, tests, bootstrap). |
 | `run_tests.R` | Lance la suite `tests/testthat`. |
 | `manage_users.R` | Gère `config/users.rds` : `list`, `add`, `passwd`, `remove`. |
@@ -72,6 +72,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_secu_alim.R` | Sécurité alimentaire |
 | `check_mod_survie.R` | Analyse de survie |
 | `check_mod_temporal_tests.R` | Tests temporels |
+| `check_mod_temporel_expert.R` | Expert temporel (7 techniques) |
 | `check_mod_uni_biv.R` | Uni/bivarié |
 | `check_mod_wash.R` | WASH |
 | `check_mod_zscore.R` | Z-scores |

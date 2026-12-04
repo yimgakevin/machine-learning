@@ -1,4 +1,4 @@
-# Vérifie le module descriptif en isolation avec des données synthétiques.
+# Vérifie le module descriptif en isolation, y compris les 7 onglets experts.
 args <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args, value = TRUE)
 root <- if (length(file_arg) > 0) dirname(dirname(normalizePath(sub("^--file=", "", file_arg[1])))) else getwd()
@@ -11,7 +11,13 @@ ids <- c(
   "descoms-desc_by_ui", "descoms-desc_vars_ui", "descoms-desc_add_p",
   "descoms-dl_gt", "descoms-desc_gt_out", "descoms-desc_corr_plot",
   "descoms-desc_zscore_plot", "descoms-desc_expert_tabs",
-  "descoms-desc_boot_var_ui", "descoms-run_desc_boot", "descoms-desc_boot_table"
+  "descoms-desc_boot_var_ui", "descoms-run_desc_boot", "descoms-desc_boot_table",
+  "descoms-desc_robust_var_ui", "descoms-run_desc_robust", "descoms-desc_robust_table",
+  "descoms-desc_norm_var_ui", "descoms-run_desc_norm", "descoms-desc_norm_table",
+  "descoms-desc_outlier_var_ui", "descoms-run_desc_outlier", "descoms-desc_outlier_table",
+  "descoms-desc_distfit_var_ui", "descoms-run_desc_distfit", "descoms-desc_distfit_table",
+  "descoms-desc_profile_vars_ui", "descoms-run_desc_profile", "descoms-desc_profile_table",
+  "descoms-desc_cor_adv_vars_ui", "descoms-run_desc_cor_adv", "descoms-desc_cor_adv_table"
 )
 for (id in ids) {
   if (!grepl(paste0('id="', id, '"'), html, fixed = TRUE)) {
@@ -32,6 +38,11 @@ d <- data.frame(
   region = rep(c("Nord", "Sud"), length.out = n),
   stringsAsFactors = FALSE
 )
+
+verifier <- function(valeur, nom) {
+  if (is.null(valeur)) stop("Sortie vide : ", nom)
+  cat(sprintf("%-24s : %s\n", nom, paste(class(valeur), collapse = "/")))
+}
 
 ok <- tryCatch({
   shiny::testServer(
@@ -55,11 +66,84 @@ ok <- tryCatch({
         desc_boot_conf = 0.95,
         run_desc_boot = 1
       )
-      cat("desc_gt_out      :", class(output$desc_gt_out)[1], "\n")
-      cat("desc_corr_plot   :", class(output$desc_corr_plot)[1], "\n")
-      cat("desc_zscore_plot :", class(output$desc_zscore_plot)[1], "\n")
-      cat("desc_boot_table  :", class(output$desc_boot_table)[1], "\n")
-      cat("desc_boot_compar :", class(output$desc_boot_comparison)[1], "\n")
+      session$flushReact()
+      verifier(output$desc_gt_out, "desc_gt_out")
+      verifier(output$desc_corr_plot, "desc_corr_plot")
+      verifier(output$desc_zscore_plot, "desc_zscore_plot")
+      verifier(output$desc_boot_table, "desc_boot_table")
+      verifier(output$desc_boot_comparison, "desc_boot_comparison")
+
+      vider_log <- function() session$userData$nutri_error_log <- list()
+      verifier_log <- function(etape) {
+        errs <- session$userData$nutri_error_log
+        if (length(errs) > 0) {
+          stop(etape, " : ",
+               paste(vapply(errs, `[[`, "", "message"), collapse = " | "))
+        }
+      }
+
+      # Robustesse
+      vider_log()
+      session$setInputs(desc_robust_var = "WHZ", run_desc_robust = 1)
+      session$flushReact()
+      verifier(output$desc_robust_table, "desc_robust_table")
+      verifier_log("robustesse")
+
+      # Normalité
+      vider_log()
+      session$setInputs(
+        desc_norm_var = "WHZ",
+        desc_norm_alpha = 0.05,
+        run_desc_norm = 1
+      )
+      session$flushReact()
+      verifier(output$desc_norm_table, "desc_norm_table")
+      verifier(output$desc_norm_qqplot, "desc_norm_qqplot")
+      verifier(output$desc_norm_verdict, "desc_norm_verdict")
+      verifier_log("normalité")
+
+      # Outliers
+      vider_log()
+      session$setInputs(desc_outlier_var = "WHZ", run_desc_outlier = 1)
+      session$flushReact()
+      verifier(output$desc_outlier_table, "desc_outlier_table")
+      verifier(output$desc_outlier_plot, "desc_outlier_plot")
+      verifier_log("outliers")
+
+      # Distributions
+      vider_log()
+      session$setInputs(desc_distfit_var = "WHZ", run_desc_distfit = 1)
+      session$flushReact()
+      verifier(output$desc_distfit_table, "desc_distfit_table")
+      verifier(output$desc_distfit_best, "desc_distfit_best")
+      verifier(output$desc_distfit_plot, "desc_distfit_plot")
+      verifier_log("distributions")
+
+      # Profil par groupe
+      vider_log()
+      session$setInputs(
+        desc_profile_vars = c("WHZ", "HAZ", "age_mois"),
+        desc_profile_grp = "sexe",
+        run_desc_profile = 1
+      )
+      session$flushReact()
+      verifier(output$desc_profile_table, "desc_profile_table")
+      verifier(output$desc_profile_heatmap, "desc_profile_heatmap")
+      verifier_log("profil de groupe")
+
+      # Corrélations avancées
+      vider_log()
+      session$setInputs(
+        desc_cor_adv_vars = c("WHZ", "HAZ", "age_mois"),
+        desc_cor_method = "spearman",
+        desc_cor_padj = "BH",
+        run_desc_cor_adv = 1
+      )
+      session$flushReact()
+      verifier(output$desc_cor_adv_table, "desc_cor_adv_table")
+      verifier(output$desc_cor_adv_summary, "desc_cor_adv_summary")
+      verifier(output$desc_cor_adv_plot, "desc_cor_adv_plot")
+      verifier_log("corrélations avancées")
     }
   )
   TRUE
