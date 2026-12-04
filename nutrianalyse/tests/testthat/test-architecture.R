@@ -63,3 +63,10 @@ test_that("les modules UI délèguent aux moteurs métier", {
   expect_match(textes[["mod_secu_alim.R"]], "calc_hhs\\(")
   expect_match(textes[["mod_secu_alim.R"]], "calc_hdds\\(")
 })
+
+test_that("validate() est toujours appelé via shiny:: (jsonlite masque validate)", {
+  # jsonlite est attaché après shiny : un appel nu à validate() exécute
+  # jsonlite::validate(), qui exige un texte et fait échouer les modules.
+  appels <- contient("(?m)(^|[^:A-Za-z0-9_.])validate\\s*\\(")
+  expect_equal(appels, character(0))
+})

@@ -7,7 +7,7 @@
 | `check_app.R` | Charge le setup, construit l'UI et définit `server()` sans lancer l'app. |
 | `check_server.R` | Exécute `server()` dans une session mock `shiny::testServer`. |
 | `check_expert_modules.R` | Exécute les onglets experts des 10 modules remontés sur un jeu synthétique. |
-| `check_all_modules.R` | Lance les 27 `tools/check_mod_*.R` en isolation (un processus R par module). |
+| `check_all_modules.R` | Lance les 38 `tools/check_mod_*.R` en isolation (un processus R par module). |
 | `benchmark_expert.R` | Micro-benchmark des helpers experts (IC, design, qualité, tests, bootstrap). |
 | `run_tests.R` | Lance la suite `tests/testthat`. |
 | `manage_users.R` | Gère `config/users.rds` : `list`, `add`, `passwd`, `remove`. |
@@ -41,13 +41,17 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_accueil.R` | Accueil / tableau de bord |
 | `check_mod_advanced_benchmarking.R` | Benchmarking avancé |
 | `check_mod_advanced_forecasting.R` | Prévisions avancées |
+| `check_mod_advanced_geolocation.R` | Géolocalisation avancée |
 | `check_mod_advanced_nlp.R` | NLP avancé |
 | `check_mod_anemie.R` | Anémie |
 | `check_mod_audit_trail.R` | Journal d'audit persistant |
 | `check_mod_clust.R` | Clustering |
 | `check_mod_dashboard_exec.R` | Dashboard exécutif |
+| `check_mod_database_sql.R` | Connecteur SQL |
 | `check_mod_descoms.R` | Statistiques descriptives |
+| `check_mod_dhis2.R` | Connecteur DHIS2 |
 | `check_mod_dplyr.R` | Exploration dplyr |
+| `check_mod_epidemio.R` | Épidémiologie |
 | `check_mod_explor.R` | Exploration |
 | `check_mod_handicap.R` | Handicap (Washington Group) |
 | `check_mod_import.R` | Import de données |
@@ -55,15 +59,26 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_iycf.R` | IYCF |
 | `check_mod_menage.R` | Ménage / protection |
 | `check_mod_mortalite.R` | Mortalité |
+| `check_mod_odk_central.R` | Connecteurs ODK Central / KoboToolbox |
 | `check_mod_oms.R` | Z-scores OMS |
 | `check_mod_paludisme.R` | Paludisme |
+| `check_mod_predictif.R` | Modélisation prédictive |
 | `check_mod_prevalence.R` | Prévalence |
 | `check_mod_qualite.R` | Qualité des données |
+| `check_mod_qualite_auto.R` | Contrôle qualité automatique |
+| `check_mod_rapport.R` | Rapport |
 | `check_mod_rdim.R` | Réduction de dimension |
+| `check_mod_redcap.R` | Connecteur REDCap |
 | `check_mod_secu_alim.R` | Sécurité alimentaire |
+| `check_mod_survie.R` | Analyse de survie |
+| `check_mod_temporal_tests.R` | Tests temporels |
 | `check_mod_uni_biv.R` | Uni/bivarié |
 | `check_mod_wash.R` | WASH |
 | `check_mod_zscore.R` | Z-scores |
+
+Les checks des connecteurs n'utilisent aucun secret réel : SQL s'exécute sur
+une base SQLite temporaire, et DHIS2, ODK/Kobo et REDCap pointent vers un
+endpoint local invalide pour vérifier l'échec propre et l'état non connecté.
 
 ## Historique du refactor
 

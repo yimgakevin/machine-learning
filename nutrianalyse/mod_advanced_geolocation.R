@@ -270,7 +270,7 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr"),
               "; cache=", sum(geo$from_cache, na.rm = TRUE)
             ))
 
-            validate(need(n_ok > 0, tr("geo_real_none", lang())))
+            shiny::validate(shiny::need(n_ok > 0, tr("geo_real_none", lang())))
             if (n_echecs > 0) {
               showNotification(sprintf(tr("geo_real_partial", lang()), n_echecs),
                                type = "warning", duration = 8)
@@ -309,7 +309,7 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr"),
             )
         }
 
-        validate(need(nrow(d) >= 3, "Moins de 3 observations géolocalisables trouvées."))
+        shiny::validate(shiny::need(nrow(d) >= 3, "Moins de 3 observations géolocalisables trouvées."))
         d
       }, error = function(e) {
         nutri_log_error("mod_advanced_geolocation.R:advancedGeolocationServer", e);

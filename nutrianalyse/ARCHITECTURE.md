@@ -200,8 +200,8 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (126 tests)
-Rscript tools/check_all_modules.R  # les 27 check_mod en isolation
+Rscript tools/run_tests.R      # suite testthat (127 tests)
+Rscript tools/check_all_modules.R  # les 38 check_mod en isolation
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
 
@@ -211,9 +211,9 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 126 tests, 0 échec ;
+- testthat : 127 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec ;
-- `CHECK_ALL_MODULES_OK` : 27 modules vérifiés en isolation.
+- `CHECK_ALL_MODULES_OK` : 38 modules vérifiés en isolation.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue ces vérifications sur
 Windows avec R 4.5.2 et l'environnement `renv`, et refuse toute clé `AIzaSy…`

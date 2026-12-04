@@ -846,7 +846,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
         ql_cos2    <- vi$quali_cos2
         ql_contrib <- vi$quali_contrib
         
-        validate(need(
+        shiny::validate(shiny::need(
           (!is.null(qn_coord) && ncol(qn_coord) >= 2) ||
           (!is.null(ql_coord) && ncol(ql_coord) >= 2),
           "Au moins 2 dimensions nécessaires. Augmentez le nombre de dimensions."))
@@ -962,7 +962,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       coord   <- vi$coord
       cos2_df <- vi$cos2
       contrib_df <- vi$contrib
-      validate(need(ncol(coord) >= 2,
+      shiny::validate(shiny::need(ncol(coord) >= 2,
         "Au moins 2 dimensions nécessaires pour le cercle des corrélations. Augmentez le nombre de dimensions à garder."))
 
       ax_x_nm <- names(coord)[min(ax_x, ncol(coord))]
@@ -1037,7 +1037,7 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
       ii  <- rdim_ind_info(r, method)
       req(!is.null(ii))
       n_ax <- min(2, ncol(ii$coord))
-      validate(need(n_ax >= 2, "Au moins 2 dimensions nécessaires pour la carte des individus. Augmentez le nombre de dimensions à garder."))
+      shiny::validate(shiny::need(n_ax >= 2, "Au moins 2 dimensions nécessaires pour la carte des individus. Augmentez le nombre de dimensions à garder."))
       ind_coord <- ii$coord[, 1:n_ax, drop=FALSE]
       names(ind_coord) <- paste0("Dim", seq_len(n_ax))
       ind_coord$Index  <- 1:nrow(ind_coord)

@@ -53,7 +53,7 @@ temp_cont_res <- reactiveVal(NULL)
 observeEvent(input$run_temp_continu, {
   req(current_round_col(), current_r1(), current_r2(), input$temp_cont_vars)
   # [S3] Validation : vagues différentes
-  validate(need(current_r1() != current_r2(), "Veuillez sélectionner deux vagues différentes."))
+  shiny::validate(shiny::need(current_r1() != current_r2(), "Veuillez sélectionner deux vagues différentes."))
   d <- df_f(); req(d)
 
   withProgress(message = "Comparaison des moyennes...", value = 0.3, {
@@ -152,9 +152,9 @@ observeEvent(input$run_did, {
       input$did_outcome, input$did_group_col,
       input$did_treat_label, input$did_control_label)
   # [S3] Validation : vagues et groupes différents
-  validate(
-    need(current_r1() != current_r2(), "Veuillez sélectionner deux vagues différentes."),
-    need(input$did_treat_label != input$did_control_label, "Les groupes traitement et contrôle doivent être différents.")
+  shiny::validate(
+    shiny::need(current_r1() != current_r2(), "Veuillez sélectionner deux vagues différentes."),
+    shiny::need(input$did_treat_label != input$did_control_label, "Les groupes traitement et contrôle doivent être différents.")
   )
   d <- df_f(); req(d)
 
@@ -481,7 +481,7 @@ boot_temp_res <- reactiveVal(NULL)
 
 observeEvent(input$run_boot_temp, {
   req(current_round_col(), current_r1(), current_r2(), input$boot_temp_vars)
-  validate(need(current_r1() != current_r2(), "Veuillez sélectionner deux vagues différentes."))
+  shiny::validate(shiny::need(current_r1() != current_r2(), "Veuillez sélectionner deux vagues différentes."))
   d <- df_f(); req(d)
 
   withProgress(message = "Bootstrap en cours...", value = 0.1, {

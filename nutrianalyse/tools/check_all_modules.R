@@ -1,4 +1,4 @@
-# Vérifie les 27 modules en isolation, un processus R par module.
+# Vérifie les 38 modules en isolation, un processus R par module.
 # Utilisé en local et par la CI pour éviter les régressions d'UI ou de serveur.
 
 root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
