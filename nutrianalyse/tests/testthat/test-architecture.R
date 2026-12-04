@@ -64,6 +64,21 @@ test_that("les modules UI délèguent aux moteurs métier", {
   expect_match(textes[["mod_secu_alim.R"]], "calc_hdds\\(")
 })
 
+test_that("chaque module UI/serveur possède un check_mod en isolation", {
+  modules <- sub("\\.R$", "", list.files(racine, pattern = "^mod_.*\\.R$"))
+  modules <- sub("^mod_", "", modules[!grepl("_helpers$", modules)])
+
+  checks <- sub("\\.R$", "", list.files(file.path(racine, "tools"),
+                                        pattern = "^check_mod_.*\\.R$"))
+  checks <- sub("^check_mod_", "", checks)
+
+  # mod_uni.R et mod_biv.R sont couverts ensemble par check_mod_uni_biv.R.
+  couverts <- modules %in% checks |
+    (modules %in% c("uni", "biv") & "uni_biv" %in% checks)
+
+  expect_equal(modules[!couverts], character(0))
+})
+
 test_that("validate() est toujours appelé via shiny:: (jsonlite masque validate)", {
   # jsonlite est attaché après shiny : un appel nu à validate() exécute
   # jsonlite::validate(), qui exige un texte et fait échouer les modules.
