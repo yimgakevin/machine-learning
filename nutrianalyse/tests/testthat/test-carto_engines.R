@@ -178,3 +178,54 @@ test_that("export_spatial_data écrit un CSV sans géométrie", {
   expect_false("geometry" %in% names(contenu))
   expect_equal(contenu$id, c("A", "B", "C"))
 })
+
+source("../../carto_server_helpers.R", chdir = TRUE)
+source("../../carto_expert_engine.R", chdir = TRUE)
+
+test_that("calc_jenks_breaks produit classes, labels et couleurs", {
+  res <- calc_jenks_breaks(seq(1, 45, by = 4), n_classes = 5)
+
+  expect_length(res$breaks, 6)
+  expect_length(res$labels, 5)
+  expect_length(res$colors, 5)
+  expect_equal(res$style, "jenks")
+  expect_equal(res$n_classes, 5)
+  expect_true(all(grepl("%$", res$labels)))
+  expect_true(all(grepl("^#", res$colors)))
+
+  quant <- calc_jenks_breaks(1:20, n_classes = 4, style = "quantile")
+  expect_length(quant$breaks, 5)
+  expect_equal(quant$style, "quantile")
+
+  vide <- calc_jenks_breaks(NA_real_, n_classes = 5)
+  expect_equal(vide$style, "error")
+  expect_length(vide$colors, 1)
+  expect_equal(vide$labels, "Pas de données")
+})
+
+test_that("fast_agg_by_zone agrège par zone et ignore les zones vides", {
+  d <- data.frame(
+    region = c("A", "A", "B", NA, "", "B"),
+    GAM = c(10, 20, 30, 40, 50, NA)
+  )
+
+  avec_ind <- fast_agg_by_zone(d, "region", "GAM")
+  avec_ind <- avec_ind[order(avec_ind$Zone), ]
+  expect_equal(avec_ind$Zone, c("A", "B"))
+  expect_equal(avec_ind$n, c(2, 2))
+  expect_equal(avec_ind$value, c(15, 30))
+
+  sans_ind <- fast_agg_by_zone(d, "region")
+  sans_ind <- sans_ind[order(sans_ind$Zone), ]
+  expect_equal(sans_ind$n, c(2, 2))
+  expect_false("value" %in% names(sans_ind))
+
+  expect_null(fast_agg_by_zone(d, NULL))
+  expect_null(fast_agg_by_zone(d, "absente"))
+})
+
+test_that("resolve_geo_col retombe sur region", {
+  expect_equal(resolve_geo_col(list(region = "zone")), "zone")
+  expect_equal(resolve_geo_col(list()), "region")
+  expect_equal(resolve_geo_col(NULL), "region")
+})
