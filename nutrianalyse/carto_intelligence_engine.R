@@ -35,7 +35,7 @@ calc_prevalence_ic <- function(successes, total, method = "clopper-pearson") {
   } else if (method == "wilson") {
     # Socle unique défini dans utils.R
     ic <- wilson_ci(successes, total)
-    list(lower = ic[1], upper = ic[2])
+    list(lower = unname(ic[1]), upper = unname(ic[2]))
   } else {
     # Normal approximation
     p <- successes / total

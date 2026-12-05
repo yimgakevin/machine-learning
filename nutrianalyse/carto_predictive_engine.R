@@ -155,7 +155,6 @@ allocate_resources <- function(sf_data, budget_percent = 0.70) {
     as.data.frame() %>%
     select(-geometry) %>%
     filter(!is.na(priority_score)) %>%
-    arrange(desc(priority_score)) %>%
     mutate(
       # Pondérer par accessibilité
       access_weight = case_when(
@@ -165,8 +164,12 @@ allocate_resources <- function(sf_data, budget_percent = 0.70) {
       ),
       
       # Score allocation
-      allocation_score = priority_score * access_weight,
-      
+      allocation_score = priority_score * access_weight
+    ) %>%
+    # Le budget cumulé doit suivre l'ordre réel d'allocation, sinon une zone
+    # moins prioritaire peut être financée avant une zone mieux classée.
+    arrange(desc(allocation_score)) %>%
+    mutate(
       # Calculer budget
       cumsum_score = cumsum(allocation_score),
       total_score = sum(allocation_score),
@@ -222,8 +225,8 @@ calc_performance_trend <- function(values, years) {
   
   list(
     trend = trend,
-    slope = round(slope, 3),
-    pace = round(pace, 3),
+    slope = unname(round(slope, 3)),
+    pace = unname(round(pace, 3)),
     direction = if_else(slope > 0, "↑", "↓")
   )
 }
