@@ -11,7 +11,7 @@ html <- as.character(redcapUI("rc"))
 ids <- c(
   "rc-rc_url", "rc-rc_token", "rc-btn_rc_connect", "rc-rc_status_ui",
   "rc-rc_project_info_ui", "rc-rc_instruments_ui", "rc-rc_data_table",
-  "rc-rc_dl_csv"
+  "rc-btn_rc_export", "rc-rc_n_records", "rc-rc_dl_csv"
 )
 for (id in ids) {
   if (!grepl(paste0('id="', id, '"'), html, fixed = TRUE)) {
@@ -52,6 +52,7 @@ ok <- tryCatch({
   })
 
   # 2. Connexion réussie : toutes les réponses HTTP sont mockées.
+  requete_records <- NULL
   httr2::with_mocked_responses(function(req) {
     contenu <- tryCatch(as.character(req$body$data$content), error = function(e) "")
     if (identical(contenu, "project")) {
@@ -66,6 +67,13 @@ ok <- tryCatch({
     }
     if (identical(contenu, "event")) {
       return(json_response('[{"event_name":"Baseline","unique_event_name":"baseline_arm_1"}]'))
+    }
+    if (identical(contenu, "record")) {
+      requete_records <<- req
+      return(json_response(paste0(
+        '[{"record_id":"1","age":24,"form1_complete":"2"},',
+        '{"record_id":"2","age":31,"form1_complete":"2"}]'
+      )))
     }
     json_response('{"error":"contenu inattendu"}', status = 400)
   }, {
@@ -88,7 +96,25 @@ ok <- tryCatch({
       evenements <- paste(as.character(output$rc_events_ui), collapse = "")
       if (!grepl("Baseline", evenements, fixed = TRUE))
         stop("Événements absents")
-      cat("connexion mockée   : projet, instruments et événements OK\n")
+
+      session$setInputs(rc_export_forms = "form1", btn_rc_export = 1)
+      session$flushReact()
+      if (is.null(rc_data()) || nrow(rc_data()) != 2)
+        stop("Export REDCap vide")
+      if (is.null(requete_records))
+        stop("Requête record non reçue")
+      forms_envoyes <- tryCatch(
+        as.character(requete_records$body$data$forms),
+        error = function(e) ""
+      )
+      if (!identical(forms_envoyes, "form1"))
+        stop("Instrument non transmis à l'export")
+      nb <- paste(as.character(output$rc_n_records), collapse = "")
+      if (!grepl("2", nb, fixed = TRUE))
+        stop("Compteur de lignes absent")
+      tableau <- output$rc_data_table
+      if (is.null(tableau)) stop("Table REDCap vide")
+      cat("connexion mockée   : projet, instruments, événements et export OK\n")
     })
   })
   TRUE

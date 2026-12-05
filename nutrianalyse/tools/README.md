@@ -81,7 +81,7 @@ Les checks des connecteurs n'utilisent aucun secret réel : SQL s'exécute sur
 une base SQLite temporaire, et DHIS2, ODK/Kobo et REDCap vérifient d'abord
 l'échec propre sur un endpoint local invalide, puis un parcours de connexion
 réussi entièrement mocké par `httr2` (statut, métadonnées, org units, data
-elements, analytics, projets, formulaires, instruments). Les tests unitaires `test-connecteurs_http.R` complètent ces
+elements, analytics, projets, formulaires, instruments, export). Les tests unitaires `test-connecteurs_http.R` complètent ces
 checks au niveau des helpers HTTP, sans aucun accès réseau.
 
 ## Historique du refactor
