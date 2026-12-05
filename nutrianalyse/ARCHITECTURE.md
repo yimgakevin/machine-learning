@@ -200,7 +200,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (136 tests)
+Rscript tools/run_tests.R      # suite testthat (143 tests)
 Rscript tools/check_all_modules.R  # les 39 check_mod en isolation
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
@@ -211,7 +211,7 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 136 tests, 0 échec ;
+- testthat : 143 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec ;
 - `CHECK_ALL_MODULES_OK` : 39 checks vérifiés en isolation.
 
