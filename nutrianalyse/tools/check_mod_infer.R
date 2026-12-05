@@ -18,7 +18,8 @@ ids <- c(
   "infer-infer_tost_grp_ui", "infer-run_infer_tost", "infer-infer_tost_result",
   "infer-infer_reg_outcome_ui", "infer-run_infer_reg", "infer-infer_reg_coef_table",
   "infer-infer_repeat_vars_ui", "infer-run_infer_repeat", "infer-infer_repeat_result",
-  "infer-infer_es_x_ui", "infer-run_infer_es", "infer-infer_es_table"
+  "infer-infer_es_x_ui", "infer-run_infer_es", "infer-infer_es_table",
+  "infer-infer_expert_corrections_table", "infer-dl_expert_synthesis"
 )
 for (id in ids) {
   if (!grepl(paste0('id="', id, '"'), html, fixed = TRUE)) {
@@ -163,6 +164,12 @@ ok <- tryCatch({
       verifier(output$infer_es_table, "infer_es_table")
       verifier(output$infer_es_interpretation, "infer_es_interpretation")
       verifier_log("tailles d'effet")
+
+      # Synthèse expert (8e onglet) : agrège fréquentiste, bayésien, puissance, TOST
+      vider_log()
+      verifier(output$infer_expert_summary_table, "infer_expert_summary_table")
+      verifier(output$infer_expert_corrections_table, "infer_expert_corrections_table")
+      verifier_log("synthèse expert")
     }
   )
   TRUE

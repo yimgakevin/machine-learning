@@ -124,7 +124,7 @@ Rscript tools/check_all_modules.R
 Rscript tools/launch_test.R
 ```
 
-Résultats attendus : `CHECK_OK`, `CHECK_SERVER_OK`, 128 tests sans échec,
+Résultats attendus : `CHECK_OK`, `CHECK_SERVER_OK`, 135 tests sans échec,
 `CHECK_EXPERT_MODULES_OK` (10 modules), `CHECK_ALL_MODULES_OK` (39 checks),
 `HTTP_OK`.
 
