@@ -12,7 +12,8 @@ ids <- c(
   "dhis2-dhis2_url", "dhis2-dhis2_user", "dhis2-dhis2_pass",
   "dhis2-btn_dhis2_connect", "dhis2-dhis2_status_ui",
   "dhis2-dhis2_server_info_ui", "dhis2-btn_load_ou", "dhis2-ou_list_ui",
-  "dhis2-analytics_table"
+  "dhis2-btn_search_de", "dhis2-de_list_ui", "dhis2-btn_run_analytics",
+  "dhis2-an_stat_rows", "dhis2-analytics_table", "dhis2-analytics_plot"
 )
 for (id in ids) {
   if (!grepl(paste0('id="', id, '"'), html, fixed = TRUE)) {
@@ -75,6 +76,21 @@ ok <- tryCatch({
         '{"id":"ou2","displayName":"Sud","path":"/root/ou2","level":2}]}'
       )))
     }
+    if (grepl("/dataElements", req$url, fixed = TRUE)) {
+      return(json_response('{"dataElements":[{"id":"de1","displayName":"GAM","shortName":"GAM"}]}'))
+    }
+    if (grepl("/analytics", req$url, fixed = TRUE)) {
+      return(json_response(paste0(
+        '{"headers":[',
+        '{"name":"dx","column":"Data","type":"java.lang.String"},',
+        '{"name":"pe","column":"Period","type":"java.lang.String"},',
+        '{"name":"ou","column":"Organisation unit","type":"java.lang.String"},',
+        '{"name":"value","column":"Value","type":"java.lang.Double"}],',
+        '"rows":[["de1","2024","ou1","12.5"],["de1","2024","ou2","8.0"]],',
+        '"metaData":{"items":{',
+        '"de1":{"name":"GAM"},"ou1":{"name":"Nord"},"ou2":{"name":"Sud"}}}}'
+      )))
+    }
     json_response('{"message":"endpoint inattendu"}', status = 404)
   }, {
     shiny::testServer(dhis2Server, args = args_server, {
@@ -100,7 +116,28 @@ ok <- tryCatch({
       ous <- paste(as.character(output$ou_list_ui), collapse = "")
       if (!grepl("Nord", ous, fixed = TRUE) || !grepl("Sud", ous, fixed = TRUE))
         stop("Organisation units absentes")
-      cat("connexion mockée      : statut, infos et org units OK\n")
+
+      session$setInputs(de_search = "", data_type = "dataElements", btn_search_de = 1)
+      session$flushReact()
+      des <- paste(as.character(output$de_list_ui), collapse = "")
+      if (!grepl("GAM", des, fixed = TRUE))
+        stop("Data elements absents")
+
+      session$setInputs(
+        de_click = "de1",
+        ou_click = "ou1",
+        period_type = "YEARLY",
+        period_year_start = 2024,
+        period_year_end = 2024,
+        btn_run_analytics = 1
+      )
+      session$flushReact()
+      lignes <- paste(as.character(output$an_stat_rows), collapse = "")
+      if (!grepl("2", lignes, fixed = TRUE))
+        stop("Analytics non chargées")
+      tableau <- output$analytics_table
+      if (is.null(tableau)) stop("Table analytics vide")
+      cat("connexion mockée      : statut, infos, org units et analytics OK\n")
     })
   })
   TRUE

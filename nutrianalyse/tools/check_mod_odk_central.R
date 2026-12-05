@@ -11,6 +11,7 @@ html <- as.character(odkCentralUI("odk"))
 ids <- c(
   "odk-odk_url", "odk-odk_email", "odk-odk_pass", "odk-btn_odk_connect",
   "odk-odk_status_ui", "odk-odk_projects_ui",
+  "odk-odk_forms_ui", "odk-odk_form_detail_ui",
   "odk-kobo_server", "odk-kobo_token", "odk-btn_kobo_connect",
   "odk-kobo_status_ui", "odk-kobo_assets_ui"
 )
@@ -70,6 +71,19 @@ ok <- tryCatch({
     if (grepl("/v1/projects$", req$url)) {
       return(json_response('[{"id":1,"name":"Projet Demo"},{"id":2,"name":"Projet Secondaire"}]'))
     }
+    if (grepl("/forms$", req$url)) {
+      return(json_response(paste0(
+        '[{"xmlFormId":"form1","name":"Formulaire Demo","version":"1",',
+        '"state":"open","submissions":12}]'
+      )))
+    }
+    if (grepl("/forms/[^/]+$", req$url)) {
+      return(json_response(paste0(
+        '{"xmlFormId":"form1","name":"Formulaire Demo","version":"1",',
+        '"state":"open","submissions":12,"createdAt":"2026-01-01T00:00:00Z",',
+        '"updatedAt":"2026-01-02T00:00:00Z","publishedAt":"2026-01-03T00:00:00Z"}'
+      )))
+    }
     if (grepl("/api/v2/me/?$", req$url)) {
       return(json_response('{"username":"demo","displayName":"Demo Kobo"}'))
     }
@@ -96,6 +110,18 @@ ok <- tryCatch({
       if (!grepl("Projet Demo", projets, fixed = TRUE))
         stop("Projets ODK absents")
 
+      session$setInputs(odk_project_id = 1, btn_load_forms = 1)
+      session$flushReact()
+      formulaires <- paste(as.character(output$odk_forms_ui), collapse = "")
+      if (!grepl("Formulaire Demo", formulaires, fixed = TRUE))
+        stop("Formulaires ODK absents")
+
+      session$setInputs(odk_form_click = "form1")
+      session$flushReact()
+      detail <- paste(as.character(output$odk_form_detail_ui), collapse = "")
+      if (!grepl("Formulaire Demo", detail, fixed = TRUE))
+        stop("Détail du formulaire ODK absent")
+
       session$setInputs(
         kobo_server = "https://kf.kobotoolbox.org",
         kobo_token = "tok-kobo",
@@ -106,7 +132,7 @@ ok <- tryCatch({
       assets <- paste(as.character(output$kobo_assets_ui), collapse = "")
       if (!grepl("Enquete SMART", assets, fixed = TRUE))
         stop("Assets Kobo absents")
-      cat("connexions mockées : projets ODK et assets Kobo OK\n")
+      cat("connexions mockées : projets, formulaires ODK et assets Kobo OK\n")
     })
   })
   TRUE
