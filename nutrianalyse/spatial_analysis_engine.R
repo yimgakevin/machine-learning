@@ -210,11 +210,16 @@ prepare_radar_data <- function(sf_data, indicators = c("GAM", "HAZ", "WAZ", "MUA
   
   # Si région spécifiée, la comparer
   if (!is.null(region_id)) {
-    region_data <- d %>%
+    region_row <- d %>%
       filter(id == region_id) %>%
-      select(all_of(indicators)) %>%
-      as.numeric()
-    
+      select(all_of(indicators))
+
+    if (nrow(region_row) == 0) {
+      region_data <- rep(NA_real_, length(indicators))
+    } else {
+      region_data <- unlist(region_row[1, , drop = FALSE], use.names = FALSE)
+    }
+
     comparison <- tibble::tibble(
       indicator = names(national_means),
       region = region_data,
@@ -262,8 +267,8 @@ calc_correlation_matrix <- function(sf_data, indicators = c("GAM", "HAZ", "WAZ",
 #' @return matrice distances
 calc_distance_matrix <- function(sf_data) {
   
-  # Centroides
-  centroids <- st_centroid(sf_data)
+  # Centroides (géométrie seule : évite l'avertissement sur les attributs)
+  centroids <- st_centroid(st_geometry(sf_data))
   coords <- st_coordinates(centroids)
   
   # Distance euclidienne
