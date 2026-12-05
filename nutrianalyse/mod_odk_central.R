@@ -60,6 +60,61 @@
   }
 }
 
+# Helpers de normalisation des exports ODK / Kobo
+.odk_body_text <- function(x) {
+  if (is.raw(x)) rawToChar(x) else as.character(x)
+}
+
+# Colonne de revue selon le format : CSV brut, JSON aplati ou CSV standard.
+.odk_review_state <- function(df) {
+  if (is.null(df) || !is.data.frame(df)) return(NULL)
+  for (nm in c("__system/reviewState", "__system.reviewState", "reviewState")) {
+    if (nm %in% names(df)) {
+      v <- df[[nm]]
+      if (is.list(v)) {
+        v <- vapply(v, function(z) {
+          if (is.null(z) || length(z) == 0) NA_character_ else as.character(z)[1]
+        }, character(1))
+      }
+      return(as.character(v))
+    }
+  }
+  NULL
+}
+
+# Colonne de date de soumission selon le format.
+.odk_submission_date <- function(df) {
+  if (is.null(df) || !is.data.frame(df)) return(NULL)
+  for (nm in c("submissionDate", "__system.submissionDate")) {
+    if (nm %in% names(df)) {
+      v <- df[[nm]]
+      if (is.list(v)) {
+        v <- vapply(v, function(z) {
+          if (is.null(z) || length(z) == 0) NA_character_ else as.character(z)[1]
+        }, character(1))
+      }
+      return(as.character(v))
+    }
+  }
+  NULL
+}
+
+# Convertit les colonnes listes (JSON imbriqué) en texte sérialisable.
+.odk_flatten_lists <- function(df) {
+  if (is.null(df) || !is.data.frame(df)) return(df)
+  df[] <- lapply(df, function(col) {
+    if (is.list(col)) {
+      vapply(col, function(z) {
+        if (is.null(z) || length(z) == 0) NA_character_
+        else paste(as.character(unlist(z, use.names = FALSE)), collapse = "; ")
+      }, character(1))
+    } else {
+      col
+    }
+  })
+  df
+}
+
 # =============================================================================
 # UI
 # =============================================================================
@@ -462,30 +517,47 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
       req(!is.null(cr), !is.null(sf))
       pid <- sf$projectId
       fid <- sf$xmlFormId
-      fmt <- input$odk_format
+      fmt <- input$odk_format %||% "csv"
       withProgress(message=tr("odk_downloading", l()), value=0.5, {
         tryCatch({
-          endpoint <- paste0("/v1/projects/", pid, "/forms/", fid, "/submissions.csv")
-          raw <- .odk_get(cr$url, endpoint, token=cr$token, type="csv")
-          # Si CSV direct
-          if (is.character(raw)) {
-            df <- read.csv(textConnection(raw), stringsAsFactors=FALSE, check.names=FALSE)
-          } else {
-            # JSON submissions
-            endpoint_j <- paste0("/v1/projects/", pid, "/forms/", fid, "/submissions")
-            res <- .odk_get(cr$url, endpoint_j, token=cr$token,
+          if (identical(fmt, "json")) {
+            # API JSON native : objets imbriqués aplatis pour l'analyse.
+            endpoint <- paste0("/v1/projects/", pid, "/forms/", fid, "/submissions")
+            res <- .odk_get(cr$url, endpoint, token=cr$token,
                             params=list(`$top`=input$odk_max_subs))
             subs <- res$value %||% res
             if (length(subs)==0) { odk_subs(data.frame()); return() }
             df <- jsonlite::fromJSON(jsonlite::toJSON(subs, auto_unbox=TRUE), flatten=TRUE)
             if (!is.data.frame(df)) df <- as.data.frame(df)
+          } else if (identical(fmt, "zip")) {
+            # Archive CSV+ZIP : décompression dans un dossier temporaire unique.
+            endpoint <- paste0("/v1/projects/", pid, "/forms/", fid, "/submissions.csv.zip")
+            bin <- .odk_get(cr$url, endpoint, token=cr$token, type="csv")
+            zf  <- tempfile(fileext = ".zip")
+            writeBin(bin, zf)
+            exdir <- tempfile("odk_zip_")
+            dir.create(exdir)
+            files <- utils::unzip(zf, exdir = exdir)
+            csv_file <- files[grepl("\\.csv$", files, ignore.case = TRUE)][1]
+            if (is.na(csv_file)) stop("Archive ODK sans fichier CSV")
+            df <- read.csv(csv_file, stringsAsFactors=FALSE, check.names=FALSE)
+          } else {
+            # CSV direct : la réponse HTTP est binaire, conversion explicite.
+            endpoint <- paste0("/v1/projects/", pid, "/forms/", fid, "/submissions.csv")
+            raw <- .odk_get(cr$url, endpoint, token=cr$token, type="csv")
+            df <- read.csv(textConnection(.odk_body_text(raw)),
+                           stringsAsFactors=FALSE, check.names=FALSE)
           }
-          # Filtrage dates
-          if ("submissionDate" %in% names(df)) {
-            df$submissionDate <- as.Date(substr(df$submissionDate, 1, 10))
-            s <- input$odk_filter_date_start; e <- input$odk_filter_date_end
-            if (nzchar(s)) df <- df[!is.na(df$submissionDate) & df$submissionDate >= as.Date(s), , drop=FALSE]
-            if (nzchar(e)) df <- df[!is.na(df$submissionDate) & df$submissionDate <= as.Date(e), , drop=FALSE]
+          # Filtrage dates (colonnes CSV ou JSON aplati)
+          sub_date <- .odk_submission_date(df)
+          if (!is.null(sub_date)) {
+            d <- as.Date(substr(as.character(sub_date), 1, 10))
+            s <- input$odk_filter_date_start %||% ""
+            e <- input$odk_filter_date_end %||% ""
+            keep <- rep(TRUE, nrow(df))
+            if (nzchar(s)) keep <- keep & !is.na(d) & d >= as.Date(s)
+            if (nzchar(e)) keep <- keep & !is.na(d) & d <= as.Date(e)
+            df <- df[keep, , drop=FALSE]
           }
           odk_subs(df)
           showNotification(sprintf(tr("odk_dl_ok", l()), nrow(df)), type="message", duration=4)
@@ -500,18 +572,18 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
     output$odk_n_subs    <- renderUI({ df <- odk_subs(); if(is.null(df)) "—" else format(nrow(df), big.mark=" ") })
     output$odk_n_cols    <- renderUI({ df <- odk_subs(); if(is.null(df)) "—" else ncol(df) })
     output$odk_n_approved <- renderUI({
-      df <- odk_subs()
-      if(is.null(df)||!"__system/reviewState"%in%names(df)) return("—")
-      sum(df[["__system/reviewState"]]=="approved", na.rm=TRUE)
+      rs <- .odk_review_state(odk_subs())
+      if (is.null(rs)) return("—")
+      sum(rs == "approved", na.rm=TRUE)
     })
     output$odk_n_pending <- renderUI({
-      df <- odk_subs()
-      if(is.null(df)||!"__system/reviewState"%in%names(df)) return("—")
-      sum(is.na(df[["__system/reviewState"]]) | df[["__system/reviewState"]]=="", na.rm=TRUE)
+      rs <- .odk_review_state(odk_subs())
+      if (is.null(rs)) return("—")
+      sum(is.na(rs) | rs == "", na.rm=TRUE)
     })
 
     output$odk_subs_table <- DT::renderDataTable({
-      df <- odk_subs(); req(!is.null(df) && nrow(df)>0)
+      df <- .odk_flatten_lists(odk_subs()); req(!is.null(df) && nrow(df)>0)
       # Cacher colonnes système
       show_cols <- names(df)[!grepl("^__",names(df))]
       DT::datatable(df[, show_cols, drop=FALSE],
@@ -522,7 +594,10 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
 
     output$odk_dl_csv <- downloadHandler(
       filename=function() paste0("odk_submissions_", format(Sys.time(),"%Y%m%d_%H%M%S"), ".csv"),
-      content =function(file) { df <- odk_subs(); req(!is.null(df)); write.csv(df, file, row.names=FALSE) }
+      content =function(file) {
+        df <- .odk_flatten_lists(odk_subs()); req(!is.null(df))
+        write.csv(df, file, row.names=FALSE)
+      }
     )
 
     observeEvent(input$btn_odk_import, {
@@ -672,10 +747,11 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
                                      flatten=input$kobo_flat)
             if (!is.data.frame(df)) df <- as.data.frame(df)
           } else {
-            # CSV
+            # CSV : la réponse HTTP est binaire, conversion explicite.
             params$format <- "csv"
             raw_text <- .odk_get(cr$url, endpoint, token=cr$token, params=params, type="text")
-            df <- read.csv(textConnection(raw_text), stringsAsFactors=FALSE, check.names=FALSE)
+            df <- read.csv(textConnection(.odk_body_text(raw_text)),
+                           stringsAsFactors=FALSE, check.names=FALSE)
           }
           kobo_data(df)
           showNotification(sprintf(tr("odk_dl_ok", l()), nrow(df)), type="message", duration=4)
@@ -703,7 +779,7 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
     })
 
     output$kobo_data_table <- DT::renderDataTable({
-      df <- kobo_data(); req(!is.null(df) && nrow(df)>0)
+      df <- .odk_flatten_lists(kobo_data()); req(!is.null(df) && nrow(df)>0)
       DT::datatable(df, options=list(pageLength=15, scrollX=TRUE, scrollY="300px",
                                      dom='Bfrtip', buttons=c('copy','csv','excel')),
                     rownames=FALSE, class="table table-sm table-striped table-hover")
@@ -711,7 +787,10 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
 
     output$kobo_dl_csv <- downloadHandler(
       filename=function() paste0("kobo_data_", format(Sys.time(),"%Y%m%d_%H%M%S"), ".csv"),
-      content =function(file) { df <- kobo_data(); req(!is.null(df)); write.csv(df, file, row.names=FALSE) }
+      content =function(file) {
+        df <- .odk_flatten_lists(kobo_data()); req(!is.null(df))
+        write.csv(df, file, row.names=FALSE)
+      }
     )
 
     observeEvent(input$btn_kobo_import, {

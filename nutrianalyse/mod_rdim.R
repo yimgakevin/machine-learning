@@ -291,8 +291,16 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
 
   output$rdim_contrib_dim_ui <- renderUI({
     req(rdim_res())
-    eig <- tryCatch(get_eigenvalue(rdim_res()$res), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
-    n_dim <- if (!is.null(eig)) nrow(eig) else 5
+    res <- rdim_res()$res
+    method <- rdim_res()$method
+    eig <- tryCatch(get_eigenvalue(res), error=function(e) { nutri_log_error("mod_rdim.R:mod_rdim_server", e); NULL })
+    n_dim <- tryCatch({
+      if (method == "ca") ncol(res$col$cos2) else ncol(res$var$cos2)
+    }, error = function(e) {
+      nutri_log_error("mod_rdim.R:rdim_contrib_dim_ui", e)
+      NULL
+    })
+    if (is.null(n_dim)) n_dim <- if (!is.null(eig)) nrow(eig) else 5
     selectInput(ns("rdim_contrib_dim"),"Dimension :",
                 choices=setNames(1:n_dim, paste0("Dim.",1:n_dim)),
                 selected=1, width="100%")
@@ -721,7 +729,12 @@ mod_rdim_server <- function(id, df_f, vars_cat, vars_num, mapped_data,
     req(rdim_res()); r <- rdim_res()$res; method <- rdim_res()$method
     
     choice <- if (method == "ca") "col" else "var"
-    n_dims <- min(3, nrow(get_eigenvalue(r)))
+    n_dims <- tryCatch({
+      if (method == "ca") min(3, ncol(r$col$cos2)) else min(3, ncol(r$var$cos2))
+    }, error = function(e) {
+      nutri_log_error("mod_rdim.R:rdim_cos2_fviz", e)
+      min(3, nrow(get_eigenvalue(r)))
+    })
     
     p <- fviz_cos2(r, choice = choice, axes = 1:n_dims,
                    fill = "#E67E22", color = "#2C3E50",

@@ -226,6 +226,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
     query_hist   <- reactiveVal(c())    # historique des requêtes
     exec_time_ms <- reactiveVal(NA)
     query_status <- reactiveVal("")
+    query_error  <- reactiveVal(FALSE)  # dernier statut en erreur ?
     pending_sql  <- reactiveVal(NULL)   # requête en attente de confirmation
 
     # ── Connexion ───────────────────────────────────────────────────────────
@@ -280,6 +281,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
           conn_state(con)
           session$userData$nutri_db_con <- con
           query_status(tr("db_connected_ok", l()))
+          query_error(FALSE)
           audit("sql_connect", paste0(
             "type=", toupper(input$db_type),
             "; cible=", if (identical(input$db_type, "sqlite"))
@@ -292,6 +294,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
           session$userData$nutri_db_con <- NULL
           msg <- nutri_redact_secrets(conditionMessage(e))
           query_status(paste0(tr("db_conn_error", l()), ": ", msg))
+          query_error(TRUE)
           audit("sql_connect_error", msg)
           showNotification(paste0(tr("db_conn_error", l()), ": ", msg),
                            type="error", duration=8)
@@ -307,6 +310,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
         conn_state(NULL)
         session$userData$nutri_db_con <- NULL
         query_status(tr("db_disconnected", l()))
+        query_error(FALSE)
         audit("sql_disconnect", "Déconnexion demandée par l'utilisateur.")
         showNotification(tr("db_disconnected", l()), type="warning", duration=3)
       }
@@ -449,6 +453,11 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
       apercu <- nutri_redact_secrets(substr(sql, 1, 300))
 
       if (!garde$ok) {
+        query_result(NULL)
+        exec_time_ms(NA_real_)
+        query_status(paste0(tr("db_blocked", l()), " ",
+                            paste(garde$reasons, collapse = " ")))
+        query_error(TRUE)
         audit("sql_blocked", paste0(
           "type=", garde$type, "; hash=", substr(sql_hash, 1, 12),
           "; motifs=", paste(garde$reasons, collapse = " | ")
@@ -487,6 +496,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
             duree <- round((proc.time()["elapsed"] - t0) * 1000, 1)
             exec_time_ms(duree)
             query_status(tr("db_query_ok", l()))
+            query_error(FALSE)
             audit("sql_query", paste0(
               "type=", garde$type, "; hash=", substr(sql_hash, 1, 12),
               "; lignes=", nrow(res), "; ms=", duree, "; apercu=", apercu
@@ -498,6 +508,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
             duree <- round((proc.time()["elapsed"] - t0) * 1000, 1)
             exec_time_ms(duree)
             query_status(sprintf(tr("db_rows_affected", l()), rows))
+            query_error(FALSE)
             audit("sql_write", paste0(
               "type=", garde$type, "; hash=", substr(sql_hash, 1, 12),
               "; lignes=", rows, "; ms=", duree, "; apercu=", apercu
@@ -509,6 +520,7 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
           nutri_log_error("mod_database_sql.R:run_sql", e)
           query_result(NULL)
           query_status(paste0(tr("db_query_error", l()), ": ", msg))
+          query_error(TRUE)
           audit("sql_error", paste0(
             "type=", garde$type, "; hash=", substr(sql_hash, 1, 12), "; ", msg
           ))
@@ -545,16 +557,15 @@ databaseSQLServer <- function(id, mapped_data = reactive(NULL),
     output$stat_cols   <- renderUI({ df <- query_result(); if(is.null(df)) "—" else ncol(df) })
     output$stat_time   <- renderUI({ t <- exec_time_ms(); if(is.na(t)) "—" else paste0(t, " ms") })
     output$stat_status <- renderUI({
-      s <- query_status()
-      if (grepl("error|erreur", s, ignore.case=TRUE)) icon("times-circle", class="text-danger fa-lg")
-      else if (nzchar(s)) icon("check-circle", class="text-success fa-lg")
+      if (isTRUE(query_error())) icon("times-circle", class="text-danger fa-lg")
+      else if (nzchar(query_status())) icon("check-circle", class="text-success fa-lg")
       else "—"
     })
 
     output$query_message_ui <- renderUI({
       s <- query_status()
       if (!nzchar(s)) return(NULL)
-      cl <- if (grepl("error|erreur", s, ignore.case=TRUE)) "alert alert-danger" else "alert alert-success"
+      cl <- if (isTRUE(query_error())) "alert alert-danger" else "alert alert-success"
       tags$div(class=cl, style="padding:8px; margin-bottom:8px;", s)
     })
 

@@ -137,5 +137,6 @@ Suggests:
     tm,
     topicmodels,
     uwot,
-    wordcloud
+    wordcloud,
+    zip
 Config/testthat/edition: 3

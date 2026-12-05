@@ -23,6 +23,24 @@ geo_sf <- function(d) {
 }
 geo_suffix <- function(d) if (geo_is_simulated(d)) "_SIMULE" else ""
 
+# Noms compatibles Shapefile (limite de 10 caractères, pas de collision).
+geo_sf_shapefile <- function(d) {
+  s <- geo_sf(d)
+  nm <- names(s)
+  nm[nm == ".geo_cluster"]      <- "cluster"
+  nm[nm == ".geo_cluster_lat"]  <- "cl_lat"
+  nm[nm == ".geo_cluster_lon"]  <- "cl_lon"
+  nm[nm == ".geo_cluster_size"] <- "cl_size"
+  nm[nm == ".geo_color_val"]    <- "color_val"
+  nm[nm == ".geo_simule"]       <- "simule_geo"
+  nm[nm == ".geo_provider"]     <- "provider"
+  nm[nm == ".geo_geocode_status"] <- "geo_status"
+  nm[nm == ".geo_region"]       <- "geo_region"
+  nm[nm == ".geo_address"]      <- "geo_addr"
+  names(s) <- nm
+  s
+}
+
 # ══════════════════════════════════════════════════════════════════════════════
 # UI
 # ══════════════════════════════════════════════════════════════════════════════
@@ -186,9 +204,9 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr"),
                     choices = c("— Sélectionner —" = "", vn),
                     selected = if (length(addr_guess) > 0) addr_guess[1] else "",
                     width = "100%"),
-        checkboxInput(ns("geo_real_geocode"), tr("geo_real_toggle", lang), value = FALSE),
+        checkboxInput(ns("geo_real_geocode"), tr("geo_real_toggle", lang()), value = FALSE),
         tags$small(style = "display:block;color:#666;margin:-4px 0 8px;line-height:1.4;",
-                   tr("geo_real_note", lang))
+                   tr("geo_real_note", lang()))
       )
     })
 
@@ -562,12 +580,15 @@ advancedGeolocationServer <- function(id, data_reactive, lang = reactive("fr"),
                                    "_", Sys.Date(), ".zip"),
       content = function(file) {
         req(spatial_clusters())
-        d <- geo_sf(spatial_clusters())
-        temp_dir <- tempdir()
+        d <- geo_sf_shapefile(spatial_clusters())
+        temp_dir <- tempfile("shp_")
+        dir.create(temp_dir)
         shp_base <- file.path(temp_dir, "enquetes")
         sf::write_sf(d, paste0(shp_base, ".shp"))
         zip_files <- list.files(temp_dir, pattern = "^enquetes\\.", full.names = TRUE)
-        utils::zip(file, zip_files, flags = "-j")
+        zip_out <- tempfile(fileext = ".zip")
+        utils::zip(zip_out, zip_files, flags = "-j")
+        file.copy(zip_out, file, overwrite = TRUE)
       }
     )
 

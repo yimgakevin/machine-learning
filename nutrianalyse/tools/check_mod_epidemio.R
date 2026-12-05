@@ -86,6 +86,27 @@ ok <- tryCatch({
       verifier(output$ca_table, "ca_table")
       verifier(output$mh_strata_table, "mh_strata_table")
 
+      # Sélecteurs dynamiques (9)
+      verifier(output$sel_exposition, "sel_exposition")
+      verifier(output$sel_outcome, "sel_outcome")
+      verifier(output$sel_expositions_multi, "sel_expositions_multi")
+      verifier(output$sel_outcome_multi, "sel_outcome_multi")
+      verifier(output$sel_var_ord, "sel_var_ord")
+      verifier(output$sel_outcome_ca, "sel_outcome_ca")
+      verifier(output$sel_expo_mh, "sel_expo_mh")
+      verifier(output$sel_out_mh, "sel_out_mh")
+      verifier(output$sel_strata_mh, "sel_strata_mh")
+
+      # Lectures et graphiques de base
+      verifier(output$res_2x2_html, "res_2x2_html")
+      verifier(output$interpretation_2x2, "interpretation_2x2")
+      verifier(output$forest_or, "forest_or")
+      verifier(output$multi_summary, "multi_summary")
+      verifier(output$ca_result_html, "ca_result_html")
+      verifier(output$ca_trend_plot, "ca_trend_plot")
+      verifier(output$mh_result_html, "mh_result_html")
+      verifier(output$mh_forest, "mh_forest")
+
       vider_log <- function() session$userData$nutri_error_log <- list()
       verifier_log <- function(etape) {
         errs <- session$userData$nutri_error_log
@@ -195,6 +216,34 @@ ok <- tryCatch({
       verifier(output$epid_paf_result, "epid_paf_result")
       verifier(output$epid_paf_details, "epid_paf_details")
       verifier_log("PAF ajusté")
+
+      # Exports réels (downloadHandler -> fichier temporaire)
+      p_csv <- output$dl_csv
+      if (!is.character(p_csv) || !file.exists(p_csv))
+        stop("Export CSV 2x2 absent")
+      csv <- utils::read.csv(p_csv, check.names = FALSE)
+      if (nrow(csv) != 7) stop("Export CSV 2x2 : ", nrow(csv), " lignes")
+
+      p_multi <- output$dl_multi_csv
+      if (!is.character(p_multi) || !file.exists(p_multi))
+        stop("Export CSV multi-exposition absent")
+      multi <- utils::read.csv(p_multi, check.names = FALSE)
+      if (nrow(multi) < 2) stop("Export CSV multi-exposition incomplet")
+
+      p_png <- output$dl_forest_png
+      if (!is.character(p_png) || !file.exists(p_png) || file.info(p_png)$size == 0)
+        stop("Export PNG forest plot absent ou vide")
+
+      p_xlsx <- output$dl_excel
+      if (!is.character(p_xlsx) || !file.exists(p_xlsx))
+        stop("Export Excel absent")
+      sheets <- openxlsx::getSheetNames(p_xlsx)
+      if (!all(c("Tableau 2x2", "Multi-exposition", "Cochran-Armitage",
+                 "Mantel-Haenszel") %in% sheets))
+        stop("Feuilles Excel manquantes : ", paste(sheets, collapse = ", "))
+
+      cat("exports           :", length(sheets), "feuille(s) Excel |",
+          nrow(csv), "mesures 2x2 |", nrow(multi), "expositions\n")
     }
   )
   TRUE

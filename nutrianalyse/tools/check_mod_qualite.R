@@ -1,4 +1,6 @@
-# Vérifie le module qualité SMART en isolation avec des données synthétiques.
+# Vérifie le module qualité SMART en isolation.
+# Couvre les 20 sorties : sélecteurs dynamiques, flags SMART, score de
+# plausibilité, digit preference, age heaping, SD par équipe et complétude.
 args <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args, value = TRUE)
 root <- if (length(file_arg) > 0) dirname(dirname(normalizePath(sub("^--file=", "", file_arg[1])))) else getwd()
@@ -24,7 +26,7 @@ for (id in ids) {
 cat("MOD_QUALITE_UI_OK |", length(ids), "IDs namespacés\n")
 
 set.seed(7)
-n <- 40
+n <- 120
 d <- data.frame(
   WHZ = rnorm(n, -0.4, 1.1),
   HAZ = rnorm(n, -0.7, 1.2),
@@ -37,6 +39,20 @@ d <- data.frame(
   equipe = rep(c("E1", "E2", "E3", "E4"), length.out = n),
   stringsAsFactors = FALSE
 )
+# Valeurs extrêmes pour exercer les flags SMART.
+d$WHZ[1:2] <- c(-7, 8)
+d$HAZ[3] <- 9
+d$MUAC[4] <- 80
+
+expect_out <- function(output, name, classes = NULL) {
+  val <- output[[name]]
+  if (is.null(val)) stop("Sortie vide : ", name)
+  if (!is.null(classes) && !inherits(val, classes)) {
+    stop("Classe inattendue pour ", name, " : ",
+         paste(class(val), collapse = "/"))
+  }
+  invisible(val)
+}
 
 ok <- tryCatch({
   shiny::testServer(
@@ -53,16 +69,47 @@ ok <- tryCatch({
         sq_col_weight = "poids", sq_col_height = "taille", sq_col_team = "equipe",
         sq_dp_var = "MUAC", run_qualite = 1
       )
-      cat("sq_plausibility_html :", class(output$sq_plausibility_html)[1], "\n")
-      cat("sq_flags_table       :", class(output$sq_flags_table)[1], "\n")
-      cat("sq_flags_plot        :", class(output$sq_flags_plot)[1], "\n")
-      cat("sq_dp_table          :", class(output$sq_dp_table)[1], "\n")
-      cat("sq_dp_plot           :", class(output$sq_dp_plot)[1], "\n")
-      cat("sq_age_summary       :", class(output$sq_age_summary)[1], "\n")
-      cat("sq_age_plot          :", class(output$sq_age_plot)[1], "\n")
-      cat("sq_team_table        :", class(output$sq_team_table)[1], "\n")
-      cat("sq_team_plot         :", class(output$sq_team_plot)[1], "\n")
-      cat("sq_completude_table  :", class(output$sq_completude_table)[1], "\n")
+      session$flushReact()
+
+      # Sélecteurs dynamiques (10)
+      for (nm in c(
+        "sq_col_whz_ui", "sq_col_haz_ui", "sq_col_waz_ui", "sq_col_muac_ui",
+        "sq_col_sex_ui", "sq_col_age_ui", "sq_col_weight_ui",
+        "sq_col_height_ui", "sq_col_team_ui", "sq_dp_var_ui"
+      )) expect_out(output, nm)
+
+      # Résultats calculés
+      if (is.null(sq_results$flags)) stop("Flags SMART absents")
+      if (is.null(sq_results$flags_summary)) stop("Synthèse des flags absente")
+      if (is.null(sq_results$plaus)) stop("Score de plausibilité absent")
+      if (is.null(sq_results$age_heap)) stop("Age heaping absent")
+      if (is.null(sq_results$sd_team)) stop("SD par équipe absentes")
+      if (is.null(sq_results$completude)) stop("Complétude absente")
+      if (nrow(sq_results$flags_summary) == 0) stop("Synthèse des flags vide")
+
+      score <- sq_results$plaus$score_global
+      if (!is.numeric(score) || score < 0 || score > 100)
+        stop("Score de plausibilité hors bornes : ", score)
+      if (nrow(sq_results$completude) == 0) stop("Table de complétude vide")
+
+      # Rendu : plausibilité · flags · digit preference
+      expect_out(output, "sq_plausibility_html")
+      expect_out(output, "sq_flags_table", "json")
+      expect_out(output, "sq_flags_plot", "json")
+      expect_out(output, "sq_dp_table", "json")
+      expect_out(output, "sq_dp_plot", "json")
+
+      # Age heaping · équipes · complétude
+      expect_out(output, "sq_age_summary")
+      expect_out(output, "sq_age_plot", "json")
+      expect_out(output, "sq_team_table", "json")
+      expect_out(output, "sq_team_plot", "json")
+      expect_out(output, "sq_completude_table", "json")
+
+      cat("score plausibilité:", round(score, 1), "/100 —", sq_results$plaus$classification %||% "", "\n")
+      cat("flags SMART       :", nrow(sq_results$flags_summary), "indicateurs |",
+          sq_results$plaus$n_criteres, "critères de plausibilité\n")
+      cat("complétude        :", nrow(sq_results$completude), "variables clés\n")
     }
   )
   TRUE
@@ -71,4 +118,8 @@ ok <- tryCatch({
   FALSE
 })
 
-if (ok) cat("CHECK_MOD_QUALITE_OK\n") else quit(status = 1)
+if (ok) {
+  cat("CHECK_MOD_QUALITE_OK | 20 sorties\n")
+} else {
+  quit(status = 1)
+}

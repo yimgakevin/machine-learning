@@ -257,8 +257,8 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
         incProgress(0.3)
 
         # Create DTM
-        corpus <- Corpus(VectorSource(texts))
-        dtm <- DocumentTermMatrix(corpus)
+        corpus <- tm::Corpus(tm::VectorSource(texts))
+        dtm <- tm::DocumentTermMatrix(corpus)
 
         incProgress(0.6)
 
@@ -421,7 +421,7 @@ advancedNLPServer <- function(id, data_reactive, lang = reactive("fr")) {
         cat("ANALYSE SENTIMENTS\n")
         sd <- sentiment_data()
         cat("Score moyen:", round(mean(sd$sentiment_score), 3), "\n")
-        cat("Écart-type:", round(sd(sd$sentiment_score), 3), "\n")
+        cat("Écart-type:", round(stats::sd(sd$sentiment_score), 3), "\n")
         cat("Positive:", round(mean(sd$sentiment_score > 0.1) * 100, 1), "%\n")
         cat("Neutre:", round(mean(abs(sd$sentiment_score) <= 0.1) * 100, 1), "%\n")
         cat("Négatif:", round(mean(sd$sentiment_score < -0.1) * 100, 1), "%\n\n")

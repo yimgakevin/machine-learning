@@ -590,8 +590,8 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
 
     output$an_stat_rows    <- renderUI({ df <- analytics_res(); if(is.null(df)) "—" else format(nrow(df), big.mark=" ") })
     output$an_stat_cols    <- renderUI({ df <- analytics_res(); if(is.null(df)) "—" else ncol(df) })
-    output$an_stat_periods <- renderUI({ df <- analytics_res(); if(is.null(df)||!"period"%in%names(df)) "—" else length(unique(df$period)) })
-    output$an_stat_ous     <- renderUI({ df <- analytics_res(); if(is.null(df)||!"orgUnit"%in%names(df)) "—" else length(unique(df$orgUnit)) })
+    output$an_stat_periods <- renderUI({ df <- analytics_res(); if(is.null(df)||!"pe"%in%names(df)) "—" else length(unique(df$pe)) })
+    output$an_stat_ous     <- renderUI({ df <- analytics_res(); if(is.null(df)||!"ou"%in%names(df)) "—" else length(unique(df$ou)) })
 
     output$analytics_msg_ui <- renderUI({
       df <- analytics_res()
@@ -612,8 +612,8 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
       df <- analytics_res()
       req(!is.null(df), "value" %in% names(df))
       library(ggplot2)
-      if ("period" %in% names(df) && "dx" %in% names(df)) {
-        ggplot(df, aes(x=period, y=as.numeric(value), color=dx, group=dx)) +
+      if ("pe" %in% names(df) && "dx" %in% names(df)) {
+        ggplot(df, aes(x=pe, y=as.numeric(value), color=dx, group=dx)) +
           geom_line(linewidth=1) + geom_point(size=2) +
           labs(x=tr("dhis2_period", l()), y=tr("dhis2_value", l()),
                color=tr("dhis2_indicator", l())) +

@@ -1606,6 +1606,11 @@ mod_secu_alim_server <- function(id, df_f, vars_cat, vars_num) {
       synth <- bind_rows(lapply(names(frames), function(nm) {
         s <- frames[[nm]]
         if (is.null(s) || nrow(s) == 0) return(NULL)
+        s <- as.data.frame(s, stringsAsFactors = FALSE)
+        # Les feuilles ont des colonnes homonymes de types différents
+        # (ex. Phase caractère pour LCSI, entier pour IPC) : tout convertir
+        # en texte évite l'échec de bind_rows sur la synthèse.
+        s[] <- lapply(s, as.character)
         s$Section <- nm
         s
       }))

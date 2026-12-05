@@ -78,11 +78,14 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_zscore.R` | Z-scores |
 
 Les checks des connecteurs n'utilisent aucun secret réel : SQL s'exécute sur
-une base SQLite temporaire, et DHIS2, ODK/Kobo et REDCap vérifient d'abord
-l'échec propre sur un endpoint local invalide, puis un parcours de connexion
-réussi entièrement mocké par `httr2` (statut, métadonnées, org units, data
-elements, analytics, projets, formulaires, instruments, export). Les tests unitaires `test-connecteurs_http.R` complètent ces
-checks au niveau des helpers HTTP, sans aucun accès réseau.
+une base SQLite temporaire (schéma, requêtes, garde lecture seule,
+confirmation d'écriture, historique, export, import et écriture de table), et
+DHIS2, ODK/Kobo et REDCap vérifient d'abord l'échec propre sur un endpoint
+local invalide, puis un parcours complet entièrement mocké par `httr2` :
+analytics, data value sets, tracker et métadonnées DHIS2 ; dictionnaire,
+import et logs REDCap ; téléchargements JSON/CSV/ZIP et imports ODK/Kobo.
+Les tests unitaires `test-connecteurs_http.R` complètent ces checks au niveau
+des helpers HTTP, sans aucun accès réseau.
 
 ## Historique du refactor
 
