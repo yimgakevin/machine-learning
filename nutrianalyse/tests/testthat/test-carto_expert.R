@@ -4,6 +4,7 @@
 source("../../utils.R", chdir = TRUE)
 source("../../module_carto_expert.R", chdir = TRUE)
 suppressPackageStartupMessages(library(plotly))
+suppressPackageStartupMessages(library(leaflet))
 
 test_that("calc_eb_smoothing lisse vers la moyenne globale et gère les totaux nuls", {
   eb <- calc_eb_smoothing(c(10, 20, 30), c(100, 100, 100))
@@ -149,4 +150,36 @@ test_that("les graphiques experts se rendent sans erreur", {
     "plotly"
   )
   expect_s3_class(plot_regional_profile(agg, "Inconnue", "GAM"), "plotly")
+})
+
+test_that("les cartes leaflet Getis-Ord et IPC se rendent", {
+  carre <- function(x0) {
+    sf::st_polygon(list(rbind(
+      c(x0, 0), c(x0 + 1, 0), c(x0 + 1, 1), c(x0, 1), c(x0, 0)
+    )))
+  }
+  grid <- sf::st_sf(
+    id = c("A", "B"),
+    geometry = sf::st_sfc(carre(0), carre(1))
+  )
+
+  gi <- data.frame(
+    id = c("A", "B"),
+    value = c(22, 8),
+    Gi_z = c(2.6, 0.4),
+    p_value = c(0.01, 0.50),
+    p_adj = c(0.02, 0.50),
+    gi_class = c("Hotspot fort", "Non significatif"),
+    gi_color = c("#8b0000", "#cccccc")
+  )
+  expect_s3_class(plot_getis_ord_map(grid, gi, "id"), "leaflet")
+
+  ipc <- calc_ipc_by_zone(
+    data.frame(
+      zone = rep(c("A", "B"), each = 3),
+      FCS_score = c(10, 10, 10, 50, 50, 50)
+    ),
+    "zone"
+  )
+  expect_s3_class(plot_ipc_map(grid, ipc, "id"), "leaflet")
 })
