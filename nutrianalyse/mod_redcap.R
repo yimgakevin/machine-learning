@@ -424,7 +424,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
       if (!is.data.frame(instr)) instr <- as.data.frame(do.call(rbind, instr), stringsAsFactors=FALSE)
       nms <- instr$instrument_label %||% instr$instrument_name
       ids <- instr$instrument_name
-      selectInput(ns("rc_export_forms"), tr("rc_select_instruments", l),
+      selectInput(ns("rc_export_forms"), tr("rc_select_instruments", l()),
                   choices=setNames(ids, nms), multiple=TRUE,
                   selected=NULL)
     })
@@ -435,7 +435,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
       if (!is.data.frame(evts)) evts <- as.data.frame(do.call(rbind, evts), stringsAsFactors=FALSE)
       nms <- evts$event_name %||% evts$unique_event_name
       ids <- evts$unique_event_name
-      selectInput(ns("rc_export_events"), tr("rc_select_events", l),
+      selectInput(ns("rc_export_events"), tr("rc_select_events", l()),
                   choices=setNames(ids, nms), multiple=TRUE, selected=NULL)
     })
 
@@ -446,7 +446,7 @@ redcapServer <- function(id, mapped_data=reactive(NULL),
       if (!is.data.frame(flds)) flds <- as.data.frame(do.call(rbind, flds), stringsAsFactors=FALSE)
       nms <- flds$field_label %||% flds$field_name
       ids <- flds$field_name
-      selectizeInput(ns("rc_selected_fields"), tr("rc_sel_fields_label", l),
+      selectizeInput(ns("rc_selected_fields"), tr("rc_sel_fields_label", l()),
                      choices=setNames(ids, nms), multiple=TRUE, selected=NULL,
                      options=list(maxItems=100, placeholder=tr("rc_fields_placeholder", l())))
     })

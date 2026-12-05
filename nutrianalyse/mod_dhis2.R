@@ -489,7 +489,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
           )
         }),
         br(),
-        actionButton(ns("btn_clear_ous"), tr("dhis2_clear_ous", l),
+        actionButton(ns("btn_clear_ous"), tr("dhis2_clear_ous", l()),
                      class="btn-sm btn-outline-danger mt-1")
       )
     })
@@ -534,7 +534,7 @@ dhis2Server <- function(id, mapped_data=reactive(NULL),
             )
           })
         ),
-        tags$small(class="text-muted", length(items), " ", tr("dhis2_de_found_label", l))
+        tags$small(class="text-muted", length(items), " ", tr("dhis2_de_found_label", l()))
       )
     })
 

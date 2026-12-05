@@ -1,4 +1,4 @@
-# Vérifie le connecteur ODK/Kobo en isolation : UI, état initial et échec propre.
+# Vérifie ODK/Kobo en isolation : UI, échec propre et connexions mockées.
 args <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args, value = TRUE)
 root <- if (length(file_arg) > 0) dirname(dirname(normalizePath(sub("^--file=", "", file_arg[1])))) else getwd()
@@ -22,38 +22,93 @@ for (id in ids) {
 }
 cat("MOD_ODK_CENTRAL_UI_OK |", length(ids), "IDs namespacés\n")
 
+json_response <- function(body, status = 200) {
+  httr2::response(
+    status,
+    body = charToRaw(body),
+    headers = list(`Content-Type` = "application/json")
+  )
+}
+
+args_server <- list(
+  mapped_data = shiny::reactive(NULL),
+  set_mapped_data = NULL,
+  lang = shiny::reactive("fr"),
+  audit_log = NULL
+)
+
 ok <- tryCatch({
-  shiny::testServer(
-    odkCentralServer,
-    args = list(
-      mapped_data = shiny::reactive(NULL),
-      set_mapped_data = NULL,
-      lang = shiny::reactive("fr"),
-      audit_log = NULL
-    ),
-    {
+  # 1. Échec propre : aucun serveur sur le port 9.
+  shiny::testServer(odkCentralServer, args = args_server, {
+    session$setInputs(
+      odk_url = "http://127.0.0.1:9",
+      odk_email = "demo@example.org",
+      odk_pass = "demo",
+      btn_odk_connect = 1
+    )
+    session$flushReact()
+    cat("odk_status_ui   :", class(output$odk_status_ui)[1], "\n")
+    cat("odk_projects_ui :", class(output$odk_projects_ui)[1], "\n")
+    if (!is.null(odk_token())) stop("Connexion ODK invalide acceptée")
+
+    session$setInputs(
+      kobo_server = "http://127.0.0.1:9",
+      kobo_token = "demo",
+      btn_kobo_connect = 1
+    )
+    session$flushReact()
+    cat("kobo_status_ui  :", class(output$kobo_status_ui)[1], "\n")
+    cat("kobo_assets_ui  :", class(output$kobo_assets_ui)[1], "\n")
+    if (!is.null(kobo_creds())) stop("Connexion Kobo invalide acceptée")
+  })
+
+  # 2. Connexions réussies : toutes les réponses HTTP sont mockées.
+  httr2::with_mocked_responses(function(req) {
+    if (grepl("/v1/sessions$", req$url)) {
+      return(json_response('{"token":"tok123","expiresAt":"2026-12-31"}'))
+    }
+    if (grepl("/v1/projects$", req$url)) {
+      return(json_response('[{"id":1,"name":"Projet Demo"},{"id":2,"name":"Projet Secondaire"}]'))
+    }
+    if (grepl("/api/v2/me/?$", req$url)) {
+      return(json_response('{"username":"demo","displayName":"Demo Kobo"}'))
+    }
+    if (grepl("/api/v2/assets/\\?", req$url)) {
+      return(json_response(paste0(
+        '{"results":[{"uid":"abc123","name":"Enquete SMART",',
+        '"has_deployment":true,"deployment__active":true,',
+        '"deployment__submission_count":12,"asset_type":"survey",',
+        '"date_modified":"2026-01-01T10:00:00Z"}]}'
+      )))
+    }
+    json_response('{"message":"endpoint inattendu"}', status = 404)
+  }, {
+    shiny::testServer(odkCentralServer, args = args_server, {
       session$setInputs(
-        odk_url = "http://127.0.0.1:9",
+        odk_url = "https://odk.example.org",
         odk_email = "demo@example.org",
-        odk_pass = "demo",
+        odk_pass = "secret",
         btn_odk_connect = 1
       )
       session$flushReact()
-      cat("odk_status_ui   :", class(output$odk_status_ui)[1], "\n")
-      cat("odk_projects_ui :", class(output$odk_projects_ui)[1], "\n")
-      if (!is.null(odk_token())) stop("Connexion ODK invalide acceptée")
+      if (is.null(odk_token())) stop("Connexion ODK mockée refusée")
+      projets <- paste(as.character(output$odk_projects_ui), collapse = "")
+      if (!grepl("Projet Demo", projets, fixed = TRUE))
+        stop("Projets ODK absents")
 
       session$setInputs(
-        kobo_server = "http://127.0.0.1:9",
-        kobo_token = "demo",
+        kobo_server = "https://kf.kobotoolbox.org",
+        kobo_token = "tok-kobo",
         btn_kobo_connect = 1
       )
       session$flushReact()
-      cat("kobo_status_ui  :", class(output$kobo_status_ui)[1], "\n")
-      cat("kobo_assets_ui  :", class(output$kobo_assets_ui)[1], "\n")
-      if (!is.null(kobo_creds())) stop("Connexion Kobo invalide acceptée")
-    }
-  )
+      if (is.null(kobo_creds())) stop("Connexion Kobo mockée refusée")
+      assets <- paste(as.character(output$kobo_assets_ui), collapse = "")
+      if (!grepl("Enquete SMART", assets, fixed = TRUE))
+        stop("Assets Kobo absents")
+      cat("connexions mockées : projets ODK et assets Kobo OK\n")
+    })
+  })
   TRUE
 }, error = function(e) {
   cat("MOD_ODK_CENTRAL_FAIL:", conditionMessage(e), "\n")

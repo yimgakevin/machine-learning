@@ -85,3 +85,18 @@ test_that("validate() est toujours appelé via shiny:: (jsonlite masque validate
   appels <- contient("(?m)(^|[^:A-Za-z0-9_.])validate\\s*\\(")
   expect_equal(appels, character(0))
 })
+
+test_that("les serveurs modulaires appellent tr() avec l() et non l", {
+  # Dans un serveur, `l <- lang` est une fonction réactive : tr("cle", l)
+  # indexe TRANSLATIONS avec une closure et casse l'UI dès qu'elle s'affiche.
+  mods <- list.files(racine, pattern = "^mod_.*\\.R$")
+  fautifs <- character()
+  for (f in mods) {
+    lignes <- readLines(file.path(racine, f), warn = FALSE, encoding = "UTF-8")
+    debut <- grep("^[A-Za-z0-9_.]+Server\\s*<-\\s*function", lignes)
+    if (length(debut) == 0) next
+    corps <- lignes[seq.int(debut[1], length(lignes))]
+    if (any(grepl("tr\\([^()]*, l\\)", corps))) fautifs <- c(fautifs, f)
+  }
+  expect_equal(fautifs, character(0))
+})

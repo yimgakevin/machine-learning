@@ -384,7 +384,7 @@ odkCentralServer <- function(id, mapped_data=reactive(NULL),
       tagList(
         tags$p(tags$b(tr("odk_select_project", l()))),
         selectInput(ns("odk_project_id"), NULL, choices=setNames(ids, nms)),
-        actionButton(ns("btn_load_forms"), tr("odk_load_forms", l),
+        actionButton(ns("btn_load_forms"), tr("odk_load_forms", l()),
                      icon=icon("sync"), class="btn-sm btn-info btn-block")
       )
     })

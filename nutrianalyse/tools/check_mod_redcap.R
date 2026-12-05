@@ -1,4 +1,4 @@
-# Vérifie le connecteur REDCap en isolation : UI, état initial et échec propre.
+# Vérifie REDCap en isolation : UI, échec propre et connexion mockée.
 args <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args, value = TRUE)
 root <- if (length(file_arg) > 0) dirname(dirname(normalizePath(sub("^--file=", "", file_arg[1])))) else getwd()
@@ -21,28 +21,76 @@ for (id in ids) {
 }
 cat("MOD_REDCAP_UI_OK |", length(ids), "IDs namespacés\n")
 
+json_response <- function(body, status = 200) {
+  httr2::response(
+    status,
+    body = charToRaw(body),
+    headers = list(`Content-Type` = "application/json")
+  )
+}
+
+args_server <- list(
+  mapped_data = shiny::reactive(NULL),
+  set_mapped_data = NULL,
+  lang = shiny::reactive("fr"),
+  audit_log = NULL
+)
+
 ok <- tryCatch({
-  shiny::testServer(
-    redcapServer,
-    args = list(
-      mapped_data = shiny::reactive(NULL),
-      set_mapped_data = NULL,
-      lang = shiny::reactive("fr"),
-      audit_log = NULL
-    ),
-    {
+  # 1. Échec propre : aucun serveur sur le port 9.
+  shiny::testServer(redcapServer, args = args_server, {
+    session$setInputs(
+      rc_url = "http://127.0.0.1:9",
+      rc_token = "demo",
+      btn_rc_connect = 1
+    )
+    session$flushReact()
+    cat("rc_status_ui       :", class(output$rc_status_ui)[1], "\n")
+    cat("rc_project_info_ui :", class(output$rc_project_info_ui)[1], "\n")
+    cat("rc_instruments_ui  :", class(output$rc_instruments_ui)[1], "\n")
+    if (!is.null(rc_creds())) stop("Connexion REDCap invalide acceptée")
+  })
+
+  # 2. Connexion réussie : toutes les réponses HTTP sont mockées.
+  httr2::with_mocked_responses(function(req) {
+    contenu <- tryCatch(as.character(req$body$data$content), error = function(e) "")
+    if (identical(contenu, "project")) {
+      return(json_response(paste0(
+        '{"project_title":"Demo REDCap","project_id":42,',
+        '"is_longitudinal":1,"surveys_enabled":1,',
+        '"purpose":0,"creation_time":"2026-01-01"}'
+      )))
+    }
+    if (identical(contenu, "instrument")) {
+      return(json_response('[{"instrument_name":"form1","instrument_label":"Formulaire 1"}]'))
+    }
+    if (identical(contenu, "event")) {
+      return(json_response('[{"event_name":"Baseline","unique_event_name":"baseline_arm_1"}]'))
+    }
+    json_response('{"error":"contenu inattendu"}', status = 400)
+  }, {
+    shiny::testServer(redcapServer, args = args_server, {
       session$setInputs(
-        rc_url = "http://127.0.0.1:9",
-        rc_token = "demo",
+        rc_url = "https://redcap.example.org",
+        rc_token = "tok123",
         btn_rc_connect = 1
       )
       session$flushReact()
-      cat("rc_status_ui       :", class(output$rc_status_ui)[1], "\n")
-      cat("rc_project_info_ui :", class(output$rc_project_info_ui)[1], "\n")
-      cat("rc_instruments_ui  :", class(output$rc_instruments_ui)[1], "\n")
-      if (!is.null(rc_creds())) stop("Connexion REDCap invalide acceptée")
-    }
-  )
+      if (is.null(rc_creds())) stop("Connexion REDCap mockée refusée")
+      infos <- paste(as.character(output$rc_project_info_ui), collapse = "")
+      if (!grepl("Demo REDCap", infos, fixed = TRUE))
+        stop("Informations projet absentes")
+      if (!grepl("42", infos, fixed = TRUE))
+        stop("Identifiant projet absent")
+      instruments <- paste(as.character(output$rc_instruments_ui), collapse = "")
+      if (!grepl("Formulaire 1", instruments, fixed = TRUE))
+        stop("Instruments absents")
+      evenements <- paste(as.character(output$rc_events_ui), collapse = "")
+      if (!grepl("Baseline", evenements, fixed = TRUE))
+        stop("Événements absents")
+      cat("connexion mockée   : projet, instruments et événements OK\n")
+    })
+  })
   TRUE
 }, error = function(e) {
   cat("MOD_REDCAP_FAIL:", conditionMessage(e), "\n")

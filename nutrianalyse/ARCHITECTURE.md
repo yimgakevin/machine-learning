@@ -200,7 +200,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (135 tests)
+Rscript tools/run_tests.R      # suite testthat (136 tests)
 Rscript tools/check_all_modules.R  # les 39 check_mod en isolation
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
@@ -211,9 +211,19 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 135 tests, 0 échec ;
+- testthat : 136 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec ;
 - `CHECK_ALL_MODULES_OK` : 39 checks vérifiés en isolation.
+
+Les quatre jeux d'onglets experts sont exécutés de bout en bout par leurs
+checks dédiés : descriptif (7 onglets), inférentiel (8 onglets, synthèse
+incluse), épidémiologie (7 onglets) et temporel (7 techniques). Les connecteurs
+DHIS2, ODK Central et REDCap disposent en plus de tests HTTP mockés
+(`test-connecteurs_http.R`) qui vérifient URL, authentification, paramètres,
+corps de requête, parsing et propagation des erreurs sans aucun accès réseau.
+Leurs checks d'isolation vont plus loin : après l'échec propre, ils simulent
+une connexion réussie (statut, métadonnées, org units, projets, instruments)
+et vérifient que les sorties se rendent réellement.
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue ces vérifications sur
 Windows avec R 4.5.2 et l'environnement `renv`, et refuse toute clé `AIzaSy…`
