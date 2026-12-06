@@ -109,6 +109,9 @@ ODK/Kobo (CSV local, colonnes système nettoyées, zéro réseau).
 3 tableaux, rapport texte) et 4 exports réels (comparaison, écarts, rankings,
 HTML) ; il a révélé l'appel `tr(..., lang)` sur un réactif dans le graphique
 des z-scores.
+`check_mod_temporal_tests.R` couvre 14 IDs et 15 sorties : cinq sélecteurs
+dynamiques, statut des vagues, cartes de résultats, tests appariés, forêt,
+taille d'effet et analyse stratifiée par zone.
 
 ## Historique du refactor
 

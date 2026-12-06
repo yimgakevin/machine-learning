@@ -1,4 +1,5 @@
-# Vérifie le module Tests temporels en isolation avec deux vagues synthétiques.
+# Vérifie le module Tests temporels en isolation : deux vagues synthétiques,
+# cinq sélecteurs dynamiques, les tests appariés et l'analyse par zone.
 args <- commandArgs(trailingOnly = FALSE)
 file_arg <- grep("^--file=", args, value = TRUE)
 root <- if (length(file_arg) > 0) dirname(dirname(normalizePath(sub("^--file=", "", file_arg[1])))) else getwd()
@@ -23,6 +24,11 @@ for (id in ids) {
 }
 cat("MOD_TEMPORAL_TESTS_UI_OK |", length(ids), "IDs namespacés\n")
 
+ui_text <- function(x) {
+  if (is.list(x) && !is.null(x$html)) x <- x$html
+  paste(as.character(x), collapse = "")
+}
+
 set.seed(89)
 n <- 120
 round <- rep(c("R1", "R2"), each = 60)
@@ -46,8 +52,49 @@ ok <- tryCatch({
       lang = shiny::reactive("fr")
     ),
     {
+      expect_out <- function(name, classes = NULL) {
+        val <- output[[name]]
+        if (is.null(val)) stop("Sortie vide : ", name)
+        if (!is.null(classes) && !inherits(val, classes)) {
+          stop("Classe inattendue pour ", name, " : ",
+               paste(class(val), collapse = "/"))
+        }
+        invisible(val)
+      }
+
+      # ── Sélecteurs dynamiques ────────────────────────────────────────────
+      vague_ui <- ui_text(expect_out("temporal_vague_col_ui"))
+      if (!grepl('id="proxy1-temporal_vague_col"', vague_ui, fixed = TRUE))
+        stop("Sélecteur de vague non namespacé")
+
+      session$setInputs(temporal_vague_col = "round")
+      session$flushReact()
+
+      r1_ui <- ui_text(expect_out("temporal_r1_ui"))
+      r2_ui <- ui_text(expect_out("temporal_r2_ui"))
+      for (ui in list(r1_ui, r2_ui)) {
+        if (!grepl("R1", ui, fixed = TRUE) || !grepl("R2", ui, fixed = TRUE))
+          stop("Choix de vague incomplet")
+      }
+
+      inds_ui <- ui_text(expect_out("temporal_indicators_ui"))
+      for (motif in c('id="proxy1-temporal_indicators"', "GAM", "SAM")) {
+        if (!grepl(motif, inds_ui, fixed = TRUE))
+          stop("Sélecteur d'indicateurs incomplet : ", motif)
+      }
+
+      zone_ui <- ui_text(expect_out("temporal_zone_col_ui"))
+      if (!grepl('id="proxy1-temporal_zone_col"', zone_ui, fixed = TRUE))
+        stop("Sélecteur de zone non namespacé")
+      if (!grepl("region", zone_ui, fixed = TRUE))
+        stop("Colonne région absente du sélecteur de zone")
+
+      statut <- ui_text(expect_out("temporal_status"))
+      if (!grepl("2 vagues", statut, fixed = TRUE))
+        stop("Statut des vagues incomplet")
+
+      # ── Tests appariés ───────────────────────────────────────────────────
       session$setInputs(
-        temporal_vague_col = "round",
         temporal_r1 = "R1",
         temporal_r2 = "R2",
         temporal_indicators = c("GAM", "SAM"),
@@ -58,11 +105,31 @@ ok <- tryCatch({
         run_temporal_test = 1
       )
       session$flushReact()
-      cat("temporal_results_table :", class(output$temporal_results_table)[1], "\n")
-      cat("temporal_comparison_plot:", class(output$temporal_comparison_plot)[1], "\n")
-      cat("temporal_interpretation:", class(output$temporal_interpretation)[1], "\n")
-      cat("temporal_zone_table    :", class(output$temporal_zone_table)[1], "\n")
-      cat("temporal_zone_plot     :", class(output$temporal_zone_plot)[1], "\n")
+
+      panneau <- ui_text(expect_out("temporal_results_panel"))
+      for (motif in c("GAM", "SAM")) {
+        if (!grepl(motif, panneau, fixed = TRUE))
+          stop("Cartes de résultats incomplètes : ", motif)
+      }
+
+      expect_out("temporal_results_table", "json")
+      interp <- ui_text(expect_out("temporal_interpretation"))
+      if (!grepl("GAM", interp, fixed = TRUE))
+        stop("Interprétation temporelle incomplète")
+
+      expect_out("temporal_comparison_plot", "json")
+      expect_out("temporal_forest_plot", "json")
+      expect_out("temporal_effect_plot", "json")
+
+      # ── Analyse stratifiée par zone ──────────────────────────────────────
+      zone_res <- ui_text(expect_out("temporal_zone_results"))
+      if (!grepl("tests par zone", zone_res, fixed = TRUE))
+        stop("Résumé par zone absent")
+      expect_out("temporal_zone_table", "json")
+      expect_out("temporal_zone_plot", "json")
+
+      cat("vagues          : 2 | indicateurs : GAM, SAM | zones : 3\n")
+      cat("sorties         : 5 sélecteurs, 1 statut, 5 résultats/plots, 3 zones\n")
     }
   )
   TRUE
@@ -71,4 +138,4 @@ ok <- tryCatch({
   FALSE
 })
 
-if (ok) cat("CHECK_MOD_TEMPORAL_TESTS_OK\n") else quit(status = 1)
+if (ok) cat("CHECK_MOD_TEMPORAL_TESTS_OK | 14 IDs UI, 15 sorties\n") else quit(status = 1)
