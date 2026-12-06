@@ -128,6 +128,9 @@ des petits effectifs puis scénario design-based avec DEFF.
 `check_mod_anemie.R` couvre 26 IDs, 19 sorties et 2 exports réels : KPI Hb,
 distribution ajustée, classification OMS à quatre catégories, tests par strate,
 masquage puis scénario design-based.
+`check_mod_handicap.R` couvre 28 IDs, 20 sorties et 2 exports réels : six
+domaines Washington Group, seuil paramétrable, radar, sévérité, tests par
+strate, masquage puis scénario design-based.
 
 ## Historique du refactor
 
