@@ -98,7 +98,8 @@ approfondis couvrent l'ensemble des sorties : `check_mod_menage.R` (44 IDs UI,
 carte de double vulnérabilité avec GADM simulé et le rapport automatique.
 `check_mod_infer.R` couvre 33 IDs, 45 sorties (15 sélecteurs dynamiques, les
 7 onglets experts, la régression et ses diagnostics) et l'export réel de la
-synthèse expert.
+synthèse expert. `check_mod_explor.R` vérifie les 6 sorties, les deux branches
+statistiques et les exports CSV/Excel en excluant les colonnes de travail.
 
 ## Historique du refactor
 
