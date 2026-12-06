@@ -44,10 +44,23 @@ d <- data.frame(
 )
 
 ok <- tryCatch({
+  data_rv <- shiny::reactiveVal(d)
+  # Scénario 2 : 25 observations, donc toutes les strates ont n < 30 et
+  # leurs prévalences sont masquées (NA). Le graphique doit être ignoré sans
+  # faire basculer le document sur le repli d'erreur.
+  d_small <- d[seq_len(25), , drop = FALSE]
+
+  lire_xml_word <- function(path) {
+    exdir <- tempfile()
+    xml_file <- unzip(path, files = "word/document.xml", exdir = exdir)
+    paste(readLines(xml_file[1], warn = FALSE, encoding = "UTF-8"),
+          collapse = "")
+  }
+
   shiny::testServer(
     rapportServer,
     args = list(
-      df_f = shiny::reactive(d),
+      df_f = data_rv,
       map_cols = shiny::reactive(list()),
       mapped_data = shiny::reactive(d),
       lang = shiny::reactive("fr"),
@@ -97,6 +110,11 @@ ok <- tryCatch({
       p_word <- expect_out("dl_word", "character")
       if (!file.exists(p_word) || file.info(p_word)$size == 0)
         stop("Export Word absent")
+      xml_word <- lire_xml_word(p_word)
+      if (grepl("Erreur rencontrée", xml_word, fixed = TRUE))
+        stop("Le Word complet est en réalité le document de repli")
+      if (!grepl("Indicateurs nutritionnels", xml_word, fixed = TRUE))
+        stop("Section des indicateurs absente du Word")
 
       p_pdf <- expect_out("dl_pdf", "character")
       if (!file.exists(p_pdf) || file.info(p_pdf)$size == 0)
@@ -121,6 +139,21 @@ ok <- tryCatch({
       cat("exports         : Word", file.info(p_word)$size, "o | PDF",
           file.info(p_pdf)$size, "o | HTML", file.info(p_html)$size, "o |",
           length(feuilles), "feuilles Excel\n")
+
+      # ── Scénario 2 : prévalences toutes masquées (n = 25 < 30) ───────────
+      data_rv(d_small)
+      session$flushReact()
+      p_word_small <- expect_out("dl_word", "character")
+      if (!file.exists(p_word_small) || file.info(p_word_small)$size < 12000)
+        stop("Word dégradé quand les prévalences sont masquées : ",
+             if (file.exists(p_word_small)) file.info(p_word_small)$size else "absent")
+      xml_small <- lire_xml_word(p_word_small)
+      if (grepl("Erreur rencontrée", xml_small, fixed = TRUE))
+        stop("Le Word masqué est le document de repli")
+      if (!grepl("Indicateurs nutritionnels", xml_small, fixed = TRUE))
+        stop("Section des indicateurs absente du Word masqué")
+      cat("scénario masqué : Word", file.info(p_word_small)$size,
+          "o, sans repli d'erreur\n")
     }
   )
   TRUE
@@ -129,4 +162,4 @@ ok <- tryCatch({
   FALSE
 })
 
-if (ok) cat("CHECK_MOD_RAPPORT_OK | 15 IDs UI, 8 sorties, 4 exports réels\n") else quit(status = 1)
+if (ok) cat("CHECK_MOD_RAPPORT_OK | 15 IDs UI, 8 sorties, 5 exports réels (2 Word)\n") else quit(status = 1)
