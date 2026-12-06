@@ -131,6 +131,9 @@ masquage puis scénario design-based.
 `check_mod_handicap.R` couvre 28 IDs, 20 sorties et 2 exports réels : six
 domaines Washington Group, seuil paramétrable, radar, sévérité, tests par
 strate, masquage puis scénario design-based.
+`check_mod_mortalite.R` couvre 31 IDs, 23 sorties et 2 exports réels : CMR et
+U5MR, causes, pyramide, taux par strate, tests GLM quasi-Poisson, masquage des
+cas 1-4 puis scénario design-based (svyratio).
 
 ## Historique du refactor
 
