@@ -359,11 +359,11 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       df <- dplyr_data(); req(df)
       fns_list <- list()
       if ("n" %in% input$dplyr_sum_fns)
-        fns_list$N <- ~n()
+        fns_list$N <- quote(n())
       for (fn in setdiff(input$dplyr_sum_fns,"n")) {
         for (v in input$dplyr_sum_vars) {
           nm <- paste0(fn,"_",v)
-          fns_list[[nm]] <- eval(parse(text=paste0("~",fn,"(.data[['",v,"']],na.rm=TRUE)")))
+          fns_list[[nm]] <- str2lang(paste0(fn,"(.data[['",v,"']],na.rm=TRUE)"))
         }
       }
       result <- df |>
@@ -649,16 +649,17 @@ mod_dplyr_server <- function(id, df_f, vars_cat, vars_num, gpal, gprimary) {
       fn   <- input$dplyr_across_fn
       cols <- input$dplyr_ac_cols
       fn_expr <- if (startsWith(fn, "~")) eval(parse(text=fn)) else match.fun(fn)
+      fn_label <- if (startsWith(fn, "~")) gsub("[^a-zA-Z0-9]", "", fn) else fn
+      fn_list  <- stats::setNames(list(fn_expr), fn_label)
       result <- if (input$dplyr_across_verb == "mutate") {
-        mutate(df, across(all_of(cols), fn_expr,
-                          .names="{.col}_{gsub('[^a-zA-Z0-9]','',fn)}"))
+        mutate(df, across(all_of(cols), fn_list, .names="{.col}_{.fn}"))
       } else {
         grps <- if (!is.null(input$dplyr_ac_grp) && length(input$dplyr_ac_grp)>0)
           input$dplyr_ac_grp else character(0)
         df |>
           group_by(across(all_of(grps))) |>
-          summarise(across(all_of(cols), fn_expr, na.rm=TRUE,
-                           .names="{.col}_{gsub('[^a-zA-Z0-9]','',fn)}"),
+          summarise(across(all_of(cols), fn_list, na.rm=TRUE,
+                           .names="{.col}_{.fn}"),
                     .groups="drop")
       }
       dplyr_data(result)

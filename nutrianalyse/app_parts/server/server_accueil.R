@@ -10,4 +10,5 @@
     vars_num = vars_num, vars_cat = vars_cat,
     filter_context = filter_context, has_oms = has_oms,
     f_region = accueil_f_region, accueil_click = accueil_prev_click,
+    selected_geo = selected_geo,
     parent_session = session, gpal = gpal, lang = lang)

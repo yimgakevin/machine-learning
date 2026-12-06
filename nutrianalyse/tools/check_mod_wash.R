@@ -10,7 +10,7 @@ html <- as.character(mod_wash_ui("wash"))
 ids <- c(
   "wash-wash_source_ui", "wash-wash_time_ui", "wash-wash_qty_ui", "wash-wash_treat_ui",
   "wash-wash_latrine_ui", "wash-wash_shared_ui", "wash-wash_oda_ui", "wash-wash_hw_ui",
-  "wash-wash_soap_ui", "wash-wash_hwsoap_ui", "wash-run_wash", "wash-wash_tabs",
+  "wash-wash_soap_ui", "wash-wash_hwsoap_ui", "wash-wash_strat_ui", "wash-run_wash", "wash-wash_tabs",
   "wash-wash_kpi", "wash-wash_ladder_plot", "wash-wash_sources_table", "wash-wash_treatment_table"
 )
 for (id in ids) {
@@ -46,6 +46,10 @@ ok <- tryCatch({
       wash_hwsoap = "eau_savon_lavage", run_wash = 1
     )
     cat("wash_source_ui   :", class(output$wash_source_ui)[1], "\n")
+    strat <- paste(as.character(output$wash_strat_ui), collapse = "")
+    if (!grepl(paste0('id="', session$ns("wash_strat"), '"'), strat, fixed = TRUE))
+      stop("Sélecteur de stratification non rendu")
+    cat("wash_strat_ui    : select stratifié rendu\n")
     cat("wash_kpi         :", class(output$wash_kpi)[1], "\n")
     cat("wash_ladder      :", class(output$wash_ladder_plot)[1], "\n")
     cat("wash_sources_tbl :", class(output$wash_sources_table)[1], "\n")

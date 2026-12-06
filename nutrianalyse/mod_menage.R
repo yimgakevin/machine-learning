@@ -75,6 +75,10 @@ mod_menage_server <- function(id, df_f) {
       output$hh_incident_ui      <- renderUI(sens_select_ns(ns, "hh_incident", "Incident protection", "incident_protection", d))
       output$hh_child_labor_ui   <- renderUI(sens_select_ns(ns, "hh_child_labor", "Travail enfant", "travail_enfant", d))
       output$hh_marriage_ui      <- renderUI(sens_select_ns(ns, "hh_marriage", "Mariage précoce", "mariage_precoce", d))
+    }) |> bindEvent(df_f())
+
+    output$hh_strat_ui <- renderUI({
+      d <- df_f(); req(d)
       cats <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) || is.logical(x), logical(1))]
       cats <- setdiff(cats, c("household_id", "child_id", "id_menage"))
       sel <- intersect(c("region", "province", "departement", "dept", "milieu",
@@ -82,7 +86,7 @@ mod_menage_server <- function(id, df_f) {
       selectInput(ns("hh_strat"), "Stratification (optionnelle)",
                   choices = c("— Aucune —" = "", stats::setNames(cats, cats)),
                   selected = if (length(sel) > 0) sel[1] else "")
-    }) |> bindEvent(df_f())
+    })
 
     expert_design_controls_server(input, output, session, "hh", df_f)
 

@@ -60,6 +60,10 @@ mod_wash_server <- function(id, df_f) {
       output$wash_hw_ui      <- renderUI(sens_select_ns(ns, "wash_hw", "Dispositif lavage mains", "handwashing_facility", d))
       output$wash_soap_ui    <- renderUI(sens_select_ns(ns, "wash_soap", "Savon disponible", "soap_available", d))
       output$wash_hwsoap_ui  <- renderUI(sens_select_ns(ns, "wash_hwsoap", "Lavage + savon", "handwash_soap", d))
+    }) |> bindEvent(df_f())
+
+    output$wash_strat_ui <- renderUI({
+      d <- df_f(); req(d)
       cats <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) || is.logical(x), logical(1))]
       cats <- setdiff(cats, c("household_id", "child_id", "id_menage"))
       sel <- intersect(c("region", "province", "departement", "dept", "milieu",
@@ -67,7 +71,7 @@ mod_wash_server <- function(id, df_f) {
       selectInput(ns("wash_strat"), "Stratification (optionnelle)",
                   choices = c("— Aucune —" = "", stats::setNames(cats, cats)),
                   selected = if (length(sel) > 0) sel[1] else "")
-    }) |> bindEvent(df_f())
+    })
 
     expert_design_controls_server(input, output, session, "wash", df_f)
 

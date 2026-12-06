@@ -186,9 +186,15 @@ règle.
 
 `local = TRUE` est essentiel : chaque fichier est évalué **dans** l'environnement
 de `server()`. Les réactifs racine (`df_f`, `map_cols`, `lang`, `mapped_data`,
-`audit_log_rv`, `filter_context`, `zs_data`…) sont ensuite passés explicitement
-aux modules (`mod_<nom>_server(id, ...)`). C'est ce qui permet de découper 527
-`output$` et 76 observers sans réécrire une seule reactive.
+`audit_log_rv`, `filter_context`, `selected_geo`, `zs_data`…) sont ensuite
+passés explicitement aux modules (`mod_<nom>_server(id, ...)`). C'est ce qui
+permet de découper 527 `output$` et 76 observers sans réécrire une seule
+reactive.
+
+Le module Accueil reconstruit ses trois réactifs (`crosstab_data`,
+`dv_map_data`, `rapport_data`) à partir des helpers purs de
+`mod_accueil_helpers.R` ; `selected_geo` lui est passé par
+`server_accueil.R`, car le sélecteur de pays reste un réactif racine.
 
 ### Pourquoi pas un dossier `R/` ?
 Shiny source automatiquement le dossier `R/` d'une application au démarrage.
@@ -200,7 +206,7 @@ doivent **jamais** être chargés globalement. Le nom `app_parts/` évite ce pi�
 ```bash
 Rscript tools/check_app.R      # setup + construction de l'UI + serveur défini
 Rscript tools/check_server.R   # exécution de server() en session mock
-Rscript tools/run_tests.R      # suite testthat (166 tests)
+Rscript tools/run_tests.R      # suite testthat (172 tests)
 Rscript tools/check_all_modules.R  # les 39 check_mod en isolation
 Rscript tools/launch_test.R    # démarrage HTTP réel (port 8765)
 ```
@@ -211,7 +217,7 @@ Résultats obtenus après le découpage :
 - `CHECK_OK` : 78 packages, UI construite, serveur défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/` ;
-- testthat : 166 tests, 0 échec ;
+- testthat : 172 tests, 0 échec ;
 - `CHECK_EXPERT_MODULES_OK` : 10 modules experts, 0 échec ;
 - `CHECK_ALL_MODULES_OK` : 39 checks vérifiés en isolation.
 

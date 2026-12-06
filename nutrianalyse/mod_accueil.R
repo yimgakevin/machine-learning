@@ -169,9 +169,36 @@ mod_accueil_ui <- function(id) {
 
 mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
                                vars_cat, filter_context, has_oms, f_region,
-                               accueil_click, parent_session, gpal, lang) {
+                               accueil_click, selected_geo, parent_session,
+                               gpal, lang) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # ── Réactifs partagés : tableau croisé, carte DV, rapport automatique ────
+    crosstab_data <- shiny::reactive({
+      d <- df_f(); m <- map_cols()
+      shiny::req(d, "rcsi_cat" %in% names(d), "fcs_cat" %in% names(d))
+      grp_col <- if (!is.null(input$crosstab_grp_var) &&
+                     input$crosstab_grp_var != "__none__" &&
+                     input$crosstab_grp_var %in% names(d)) {
+        input$crosstab_grp_var
+      } else NULL
+      accueil_build_crosstab(d, grp_col)
+    })
+
+    dv_map_data <- shiny::reactive({
+      d <- df_f(); m <- map_cols()
+      shiny::req(d, "rcsi_cat" %in% names(d), "fcs_cat" %in% names(d))
+      accueil_build_dv_map(d, m, selected_geo(), lvl_req = input$dv_map_level)
+    })
+
+    rapport_data <- shiny::reactive({
+      d <- df_f(); m <- map_cols()
+      geo  <- selected_geo()
+      pays <- if (!is.null(geo) && !is.null(geo$country_code) &&
+                  nzchar(geo$country_code)) geo$country_name else ""
+      accueil_build_report_data(d, m, pays = pays)
+    })
 
       output$accueil_badge <- renderUI({
         df <- mapped_data()
@@ -2320,7 +2347,8 @@ mod_accueil_server <- function(id, df_f, mapped_data, map_cols, vars_num,
       output$dl_dv_map_csv <- downloadHandler(
         filename = function() {
           geo  <- selected_geo()
-          pays <- if (!is.null(geo) && nzchar(geo$country_code)) geo$country_code else "pays"
+          pays <- if (!is.null(geo) && !is.null(geo$country_code) &&
+                      nzchar(geo$country_code)) geo$country_code else "pays"
           lvl  <- if (is.null(input$dv_map_level)) 1L else as.integer(input$dv_map_level)
           paste0("dv_carte_L", lvl, "_", pays, "_", format(Sys.Date(), "%Y%m%d"), ".csv")
         },

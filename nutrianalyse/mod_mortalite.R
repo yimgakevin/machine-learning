@@ -59,6 +59,10 @@ mod_mortalite_server <- function(id, df_f) {
       output$mort_cause_ui     <- renderUI(sens_select_ns(ns, "mort_cause", "Cause décès", "cause_deces", d))
       output$mort_sex_dec_ui   <- renderUI(sens_select_ns(ns, "mort_sex_dec", "Sexe décédé", "sexe_decede", d))
       output$mort_recall_ui    <- renderUI(sens_select_ns(ns, "mort_recall", "Période rappel (col)", "recall_period", d))
+    }) |> bindEvent(df_f())
+
+    output$mort_strat_ui <- renderUI({
+      d <- df_f(); req(d)
       cats <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) || is.logical(x), logical(1))]
       cats <- setdiff(cats, c("household_id", "child_id", "id_menage"))
       sel <- intersect(c("region", "province", "departement", "dept", "milieu",
@@ -66,7 +70,7 @@ mod_mortalite_server <- function(id, df_f) {
       selectInput(ns("mort_strat"), "Stratification (optionnelle)",
                   choices = c("— Aucune —" = "", stats::setNames(cats, cats)),
                   selected = if (length(sel) > 0) sel[1] else "")
-    }) |> bindEvent(df_f())
+    })
 
     expert_design_controls_server(input, output, session, "mort", df_f)
 

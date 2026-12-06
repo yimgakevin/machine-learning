@@ -427,7 +427,7 @@ nutrianalyse/
 ├── audit_store.R              # journal persistant JSONL et chaîne SHA-256
 ├── geocode_client.R           # client Nominatim opt-in, cache et limite de débit
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 166 tests unitaires et d'intégration
+├── tests/testthat/            # 172 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── logs/                      # journal d'audit local (ignoré par Git)
 ├── cache/                     # cache de géocodage local (ignoré par Git)
@@ -823,7 +823,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (166 tests)
+Rscript tools/run_tests.R             # suite testthat (172 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/check_all_modules.R     # 39 checks en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
@@ -835,7 +835,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **166 tests, 0 échec** ;
+- `testthat` : **172 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `CHECK_ALL_MODULES_OK` : **39 checks, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
@@ -844,15 +844,17 @@ Des vérifications ciblées existent pour chaque module :
 `tools/check_mod_<nom>.R` (import, accueil, explor, uni/biv, infer, rdim,
 clust, qualite, prevalence, secu_alim, OMS, SENS, etc.).
 `tools/check_all_modules.R` les enchaîne tous en isolation ; la CI l'exécute
-après la suite `testthat`.
+après la suite `testthat`. Les checks approfondis couvrent l'ensemble des
+sorties de chaque module — sélecteurs dynamiques, tableaux, graphiques et
+exports réels — y compris le sélecteur de stratification des modules SENS.
 
 ### 9.2 Suite `testthat`
 
-Les 166 tests couvrent notamment :
+Les 172 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
-| `test-accueil_helpers.R` | Tri des rounds, agrégation temporelle avec IC, palette des séries |
+| `test-accueil_helpers.R` | Tri des rounds, agrégation temporelle avec IC, palette, tableau croisé rCSI × FCS, appariement GADM, carte de double vulnérabilité et rapport automatique |
 | `test-agreger_geo.R` | Agrégation géographique |
 | `test-app-structure.R` | Structure de l'application et contrats de modules |
 | `test-architecture.R` | Garde-fous : Wilson unique, tables LMS uniques, point d'entrée unique, délégation UI → moteurs |

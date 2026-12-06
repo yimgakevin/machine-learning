@@ -11,6 +11,7 @@ ids <- c(
   "mortalite-mort_deaths_ui", "mortalite-mort_pop_start_ui", "mortalite-mort_pop_end_ui",
   "mortalite-mort_u5_pop_ui", "mortalite-mort_age_dec_ui", "mortalite-mort_cause_ui",
   "mortalite-mort_sex_dec_ui", "mortalite-mort_recall_ui", "mortalite-mort_recall_days",
+  "mortalite-mort_strat_ui",
   "mortalite-run_mort", "mortalite-mort_tabs", "mortalite-mort_kpi",
   "mortalite-mort_summary_table", "mortalite-mort_cause_plot",
   "mortalite-mort_cause_table", "mortalite-mort_pyramid_plot"
@@ -46,6 +47,10 @@ ok <- tryCatch({
       mort_recall = "recall_period", mort_recall_days = 90, run_mort = 1
     )
     cat("mort_deaths_ui :", class(output$mort_deaths_ui)[1], "\n")
+    strat <- paste(as.character(output$mort_strat_ui), collapse = "")
+    if (!grepl(paste0('id="', session$ns("mort_strat"), '"'), strat, fixed = TRUE))
+      stop("Sélecteur de stratification non rendu")
+    cat("mort_strat_ui  : select stratifié rendu\n")
     cat("mort_kpi       :", class(output$mort_kpi)[1], "\n")
     cat("mort_summary   :", class(output$mort_summary_table)[1], "\n")
     cat("mort_cause_plot:", class(output$mort_cause_plot)[1], "\n")

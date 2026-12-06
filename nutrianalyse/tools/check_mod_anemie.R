@@ -9,6 +9,7 @@ source("app_v2_final.R", local = FALSE)
 html <- as.character(mod_anemie_ui("anemie"))
 ids <- c(
   "anemie-anem_hb_ui", "anemie-anem_alt_ui", "anemie-anem_smoke_ui", "anemie-anem_preg_ui",
+  "anemie-anem_strat_ui",
   "anemie-anem_pop", "anemie-run_anem", "anemie-anem_tabs", "anemie-anem_kpi",
   "anemie-anem_summary_table", "anemie-anem_hb_dist", "anemie-anem_donut"
 )
@@ -37,6 +38,10 @@ ok <- tryCatch({
       anem_preg = "enceinte", anem_pop = "enfant_6_59", run_anem = 1
     )
     cat("anem_hb_ui     :", class(output$anem_hb_ui)[1], "\n")
+    strat <- paste(as.character(output$anem_strat_ui), collapse = "")
+    if (!grepl(paste0('id="', session$ns("anem_strat"), '"'), strat, fixed = TRUE))
+      stop("Sélecteur de stratification non rendu")
+    cat("anem_strat_ui  : select stratifié rendu\n")
     cat("anem_kpi       :", class(output$anem_kpi)[1], "\n")
     cat("anem_summary   :", class(output$anem_summary_table)[1], "\n")
     cat("anem_hb_dist   :", class(output$anem_hb_dist)[1], "\n")

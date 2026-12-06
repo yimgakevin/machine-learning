@@ -20,9 +20,9 @@ ids <- c(
   "zscore-zs_flags_summary", "zscore-zs_flags_table", "zscore-zs_muac_kpi_row",
   "zscore-zs_muac_group_ui", "zscore-zs_muac_by_sex", "zscore-zs_muac_dist",
   "zscore-zs_muac_donut", "zscore-zs_muac_by_group", "zscore-zs_muac_vs_whz_panel",
-  "zscore-zs_muac_table", "zscore-zs_age_indicator", "zscore-zs_age_boxplot",
-  "zscore-zs_age_table", "zscore-zs_dl_rapport", "zscore-zs_dl_rapport_pdf",
-  "zscore-zs_rapport_text"
+  "zscore-zs_muac_table", "zscore-zs_age_indicator",
+  "zscore-zs_age_boxplot", "zscore-zs_age_table", "zscore-zs_dl_rapport",
+  "zscore-zs_dl_rapport_pdf", "zscore-zs_rapport_text"
 )
 for (id in ids) {
   if (!grepl(paste0('id="', id, '"'), html, fixed = TRUE)) {
@@ -65,6 +65,26 @@ ok <- tryCatch({
 
       session$setInputs(run_zscore = 1)
 
+      expect_out <- function(name, classes = NULL) {
+        val <- output[[name]]
+        if (is.null(val)) stop("Sortie vide : ", name)
+        if (!is.null(classes) && !inherits(val, classes)) {
+          stop("Classe inattendue pour ", name, " : ",
+               paste(class(val), collapse = "/"))
+        }
+        invisible(val)
+      }
+
+      # Sélecteur de position de mesure et groupe MUAC.
+      if (!grepl('id="proxy1-zs_col_mesure"',
+                  paste(as.character(output$zs_col_mesure_ui), collapse = ""),
+                  fixed = TRUE))
+        stop("Sélecteur de position de mesure absent")
+      if (!grepl('id="proxy1-zs_muac_group_var"',
+                  paste(as.character(output$zs_muac_group_ui), collapse = ""),
+                  fixed = TRUE))
+        stop("Sélecteur de groupe MUAC absent")
+
       res <- zsd()
       if (is.null(res) || !all(c("WHZ_calc", "HAZ_calc", "WAZ_calc") %in% names(res))) {
         stop("zs_data non alimenté après run_zscore")
@@ -76,30 +96,72 @@ ok <- tryCatch({
       }
       cat("raw_data     : injection OK (n =", nrow(raw()), ")\n")
 
-      cat("resume_table :", class(output$zs_resume_table)[1], "\n")
-      cat("dist_whz     :", class(output$zs_dist_whz)[1], "\n")
-      cat("dist_haz     :", class(output$zs_dist_haz)[1], "\n")
-      cat("dist_waz     :", class(output$zs_dist_waz)[1], "\n")
-      cat("donut_gam    :", class(output$zs_donut_gam)[1], "\n")
-      cat("stacked_bar  :", class(output$zs_stacked_bar)[1], "\n")
-      cat("class_table  :", class(output$zs_class_table)[1], "\n")
-      cat("sex_whz      :", class(output$zs_sex_whz)[1], "\n")
-      cat("sex_table    :", class(output$zs_sex_table)[1], "\n")
-      cat("data_table   :", class(output$zs_data_table)[1], "\n")
-      cat("flags_summary:", class(output$zs_flags_summary)[1], "\n")
-      cat("flags_table  :", class(output$zs_flags_table)[1], "\n")
-      cat("expert_cards :", class(output$zs_expert_cards)[1], "\n")
-      cat("quality_dash :", class(output$zs_quality_expert_dashboard)[1], "\n")
-      cat("quality_dt   :", class(output$zs_quality_criteria_dt)[1], "\n")
-      cat("rapport_text :", class(output$zs_rapport_text)[1], "\n")
-      cat("muac_kpi     :", class(output$zs_muac_kpi_row)[1], "\n")
-      cat("muac_dist    :", class(output$zs_muac_dist)[1], "\n")
-      cat("muac_donut   :", class(output$zs_muac_donut)[1], "\n")
-      cat("muac_by_group:", class(output$zs_muac_by_group)[1], "\n")
-      cat("muac_vs_whz  :", class(output$zs_muac_vs_whz_panel)[1], "\n")
-      cat("muac_table   :", class(output$zs_muac_table)[1], "\n")
-      cat("age_boxplot  :", class(output$zs_age_boxplot)[1], "\n")
-      cat("age_table    :", class(output$zs_age_table)[1], "\n")
+      # ── 6 sorties UI dynamiques ──────────────────────────────────────────
+      ui_out <- c("zs_col_poids_ui", "zs_col_taille_ui", "zs_col_mesure_ui",
+                  "zs_col_age_ui", "zs_col_sexe_ui", "zs_muac_group_ui")
+      for (nm in ui_out) expect_out(nm)
+      if (!grepl('id="proxy1-zs_col_poids"',
+                  paste(as.character(output$zs_col_poids_ui), collapse = ""),
+                  fixed = TRUE))
+        stop("Sélecteur de poids non rendu")
+
+      # ── 8 tableaux DT ────────────────────────────────────────────────────
+      dt_out <- c("zs_resume_table", "zs_class_table", "zs_sex_table",
+                  "zs_data_table", "zs_flags_table", "zs_quality_criteria_dt",
+                  "zs_muac_table", "zs_age_table")
+      for (nm in dt_out) expect_out(nm, "json")
+
+      # ── 18 graphiques Plotly ─────────────────────────────────────────────
+      plot_out <- c("zs_dist_whz", "zs_dist_haz", "zs_dist_waz",
+                    "zs_donut_gam", "zs_donut_retard", "zs_donut_insuf",
+                    "zs_stacked_bar", "zs_sex_whz", "zs_sex_haz", "zs_sex_waz",
+                    "zs_spark_gam", "zs_spark_haz", "zs_spark_waz",
+                    "zs_muac_dist", "zs_muac_donut", "zs_muac_by_group",
+                    "zs_muac_vs_whz_plot", "zs_age_boxplot")
+      for (nm in plot_out) expect_out(nm, "json")
+
+      # ── 6 sorties HTML / cartes / rapports ───────────────────────────────
+      ui_content <- c("zs_flags_summary", "zs_expert_cards",
+                      "zs_quality_expert_dashboard", "zs_rapport_text",
+                      "zs_muac_kpi_row", "zs_muac_vs_whz_panel")
+      for (nm in ui_content) expect_out(nm)
+      if (!grepl("proxy1-zs_muac_vs_whz_plot",
+                 paste(as.character(output$zs_muac_vs_whz_panel), collapse = ""),
+                 fixed = TRUE))
+        stop("Panneau MUAC vs WHZ sans graphique")
+
+      # ── 4 exports réels ─────────────────────────────────────────────────
+      p_csv <- expect_out("zs_dl_data", "character")
+      if (!file.exists(p_csv) || file.info(p_csv)$size == 0)
+        stop("Export CSV Z-scores absent")
+      csv <- utils::read.csv(p_csv, check.names = FALSE)
+      if (nrow(csv) != n || !all(c("WHZ_calc", "HAZ_calc", "WAZ_calc") %in% names(csv)))
+        stop("Export CSV Z-scores incorrect")
+
+      p_xlsx <- expect_out("zs_dl_xlsx", "character")
+      if (!file.exists(p_xlsx) || file.info(p_xlsx)$size == 0)
+        stop("Export Excel Z-scores absent")
+      feuilles <- readxl::excel_sheets(p_xlsx)
+      if (!all(c("Z-scores", "Résumé") %in% feuilles))
+        stop("Feuilles Excel manquantes : ", paste(feuilles, collapse = ", "))
+
+      p_md <- expect_out("zs_dl_rapport", "character")
+      if (!file.exists(p_md) || file.info(p_md)$size == 0)
+        stop("Rapport Markdown absent")
+      md <- paste(readLines(p_md, warn = FALSE), collapse = "\n")
+      if (!grepl("Z-score", md, fixed = TRUE))
+        stop("Rapport Markdown sans contenu Z-scores")
+
+      p_pdf <- expect_out("zs_dl_rapport_pdf", "character")
+      if (!file.exists(p_pdf) || file.info(p_pdf)$size == 0)
+        stop("Rapport PDF (ou repli Markdown) absent")
+
+      cat("sorties UI     :", length(ui_out), "sélecteurs rendus\n")
+      cat("tableaux DT    :", length(dt_out), "tableaux JSON\n")
+      cat("graphiques     :", length(plot_out), "Plotly JSON\n")
+      cat("cartes/rapports:", length(ui_content), "sorties HTML\n")
+      cat("exports        :", nrow(csv), "lignes CSV |", length(feuilles),
+          "feuilles Excel | Markdown | PDF\n")
     }
   )
   TRUE
@@ -108,4 +170,4 @@ ok <- tryCatch({
   FALSE
 })
 
-if (ok) cat("CHECK_MOD_ZSCORE_OK\n") else quit(status = 1)
+if (ok) cat("CHECK_MOD_ZSCORE_OK | 42 sorties, 4 exports réels\n") else quit(status = 1)

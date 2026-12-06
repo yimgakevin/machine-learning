@@ -56,6 +56,10 @@ mod_handicap_server <- function(id, df_f) {
       output$wg_memoire_ui  <- renderUI(sens_select_ns(ns, "wg_memoire", "Cognition", "handicap_memoire", d))
       output$wg_soins_ui    <- renderUI(sens_select_ns(ns, "wg_soins", "Soins personnels", "handicap_soins_personnels", d))
       output$wg_comm_ui     <- renderUI(sens_select_ns(ns, "wg_comm", "Communication", "handicap_communication", d))
+    }) |> bindEvent(df_f())
+
+    output$wg_strat_ui <- renderUI({
+      d <- df_f(); req(d)
       cats <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) || is.logical(x), logical(1))]
       cats <- setdiff(cats, c("household_id", "child_id", "id_menage"))
       sel <- intersect(c("region", "province", "departement", "dept", "sexe",
@@ -63,7 +67,7 @@ mod_handicap_server <- function(id, df_f) {
       selectInput(ns("wg_strat"), "Stratification (optionnelle)",
                   choices = c("— Aucune —" = "", stats::setNames(cats, cats)),
                   selected = if (length(sel) > 0) sel[1] else "")
-    }) |> bindEvent(df_f())
+    })
 
     expert_design_controls_server(input, output, session, "wg", df_f)
 

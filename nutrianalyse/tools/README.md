@@ -38,7 +38,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | Script | Module vérifié |
 |---|---|
 | `check_mod_about.R` | À propos |
-| `check_mod_accueil.R` | Accueil / tableau de bord |
+| `check_mod_accueil.R` | Accueil / tableau de bord (20 IDs, 35 sorties, 7 exports) |
 | `check_mod_advanced_benchmarking.R` | Benchmarking avancé |
 | `check_mod_advanced_forecasting.R` | Prévisions avancées |
 | `check_mod_advanced_geolocation.R` | Géolocalisation avancée |
@@ -86,6 +86,16 @@ analytics, data value sets, tracker et métadonnées DHIS2 ; dictionnaire,
 import et logs REDCap ; téléchargements JSON/CSV/ZIP et imports ODK/Kobo.
 Les tests unitaires `test-connecteurs_http.R` complètent ces checks au niveau
 des helpers HTTP, sans aucun accès réseau.
+
+Les modules SENS disposent en outre d'un sélecteur de stratification rendu par
+un `output$<préfixe>_strat_ui` dédié, vérifié dans chaque check. Les checks
+approfondis couvrent l'ensemble des sorties : `check_mod_menage.R` (44 IDs UI,
+40 sorties, 14 prévalences stratifiées et export Excel), `check_mod_dplyr.R`
+(60 IDs, 26 sorties : tous les verbes, pivots, `across`, 5 graphiques et
+4 exports) et `check_mod_zscore.R` (43 IDs, 42 sorties : 18 graphiques Plotly,
+8 tableaux DT, 6 cartes HTML et 4 exports réels). `check_mod_accueil.R` couvre
+20 IDs, 35 sorties et 7 exports réels, dont le tableau croisé rCSI × FCS, la
+carte de double vulnérabilité avec GADM simulé et le rapport automatique.
 
 ## Historique du refactor
 

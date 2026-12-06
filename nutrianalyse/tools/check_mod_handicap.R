@@ -11,6 +11,7 @@ ids <- c(
   "handicap-wg_voir_ui", "handicap-wg_entendre_ui", "handicap-wg_marcher_ui",
   "handicap-wg_memoire_ui", "handicap-wg_soins_ui", "handicap-wg_comm_ui",
   "handicap-wg_threshold", "handicap-run_wg", "handicap-wg_tabs", "handicap-wg_kpi",
+  "handicap-wg_strat_ui",
   "handicap-wg_domain_table", "handicap-wg_domain_plot", "handicap-wg_severity_plot"
 )
 for (id in ids) {
@@ -42,6 +43,10 @@ ok <- tryCatch({
       wg_threshold = 3, run_wg = 1
     )
     cat("wg_voir_ui     :", class(output$wg_voir_ui)[1], "\n")
+    strat <- paste(as.character(output$wg_strat_ui), collapse = "")
+    if (!grepl(paste0('id="', session$ns("wg_strat"), '"'), strat, fixed = TRUE))
+      stop("Sélecteur de stratification non rendu")
+    cat("wg_strat_ui    : select stratifié rendu\n")
     cat("wg_kpi         :", class(output$wg_kpi)[1], "\n")
     cat("wg_domain_tbl  :", class(output$wg_domain_table)[1], "\n")
     cat("wg_domain_plot :", class(output$wg_domain_plot)[1], "\n")

@@ -56,6 +56,10 @@ mod_anemie_server <- function(id, df_f) {
       output$anem_alt_ui   <- renderUI(sens_select_ns(ns, "anem_alt", "Altitude (m)", "altitude", d))
       output$anem_smoke_ui <- renderUI(sens_select_ns(ns, "anem_smoke", "Fumeur", "fumeur", d))
       output$anem_preg_ui  <- renderUI(sens_select_ns(ns, "anem_preg", "Enceinte", "enceinte", d))
+    }) |> bindEvent(df_f())
+
+    output$anem_strat_ui <- renderUI({
+      d <- df_f(); req(d)
       cats <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) || is.logical(x), logical(1))]
       cats <- setdiff(cats, c("household_id", "child_id", "id_menage"))
       sel <- intersect(c("region", "province", "departement", "dept", "sexe",
@@ -63,7 +67,7 @@ mod_anemie_server <- function(id, df_f) {
       selectInput(ns("anem_strat"), "Stratification (optionnelle)",
                   choices = c("— Aucune —" = "", stats::setNames(cats, cats)),
                   selected = if (length(sel) > 0) sel[1] else "")
-    }) |> bindEvent(df_f())
+    })
 
     expert_design_controls_server(input, output, session, "anem", df_f)
 
