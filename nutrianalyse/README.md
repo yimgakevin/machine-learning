@@ -427,7 +427,7 @@ nutrianalyse/
 ├── audit_store.R              # journal persistant JSONL et chaîne SHA-256
 ├── geocode_client.R           # client Nominatim opt-in, cache et limite de débit
 ├── tools/                     # vérifications, tests, benchmarks, gestion des comptes
-├── tests/testthat/            # 173 tests unitaires et d'intégration
+├── tests/testthat/            # 174 tests unitaires et d'intégration
 ├── DATA/                      # jeux de démonstration synthétiques
 ├── logs/                      # journal d'audit local (ignoré par Git)
 ├── cache/                     # cache de géocodage local (ignoré par Git)
@@ -823,7 +823,7 @@ Rscript tools/check_dependencies.R    # packages utilisés vs DESCRIPTION
 Rscript tools/generate_who_lms.R      # régénère les tables LMS depuis anthro
 Rscript tools/check_app.R             # setup + UI + définition de server()
 Rscript tools/check_server.R          # exécution de server() en session mock
-Rscript tools/run_tests.R             # suite testthat (173 tests)
+Rscript tools/run_tests.R             # suite testthat (174 tests)
 Rscript tools/check_expert_modules.R  # 10 modules experts en isolation
 Rscript tools/check_all_modules.R     # 39 checks en isolation
 Rscript tools/launch_test.R           # démarrage HTTP réel sur le port 8765
@@ -835,7 +835,7 @@ Résultats attendus :
 - `CHECK_DEPS_OK` : tous les packages utilisés sont déclarés dans `DESCRIPTION` ;
 - `CHECK_OK` : 78 packages chargés, UI construite, `server()` défini ;
 - `CHECK_SERVER_OK` : les 20 fichiers serveur se sourcent et s'enregistrent ;
-- `testthat` : **173 tests, 0 échec** ;
+- `testthat` : **174 tests, 0 échec** ;
 - `CHECK_EXPERT_MODULES_OK` : **10 modules, 0 échec** ;
 - `CHECK_ALL_MODULES_OK` : **39 checks, 0 échec** ;
 - `HTTP_OK` : l'application répond sur `http://127.0.0.1:8765/`.
@@ -850,7 +850,7 @@ exports réels — y compris le sélecteur de stratification des modules SENS.
 
 ### 9.2 Suite `testthat`
 
-Les 173 tests couvrent notamment :
+Les 174 tests couvrent notamment :
 
 | Fichier | Domaine |
 |---|---|
@@ -878,7 +878,7 @@ Les 173 tests couvrent notamment :
 | `test-predictif.R` | Modélisation prédictive |
 | `test-qualite_smart.R` | Flags et plausibilité SMART, age heaping, SD par équipe |
 | `test-rdim_helpers.R` | Bâton brisé, extraction variables/individus, AFC |
-| `test-rapport.R` | Génération de rapports |
+| `test-rapport.R` | Interprétation des prévalences et génération Word complète malgré le masquage de `font()` par ggpubr |
 | `test-secu_alimentaire.R` | FCS, HHS, rCSI, HDDS (structure) |
 | `test-secu_alimentaire_numeric.R` | Valeurs de référence FCS, HDDS, HHS |
 | `test-iycf.R` | Indicateurs IYCF/ANJE et bornes d'âge |

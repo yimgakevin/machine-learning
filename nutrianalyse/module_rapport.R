@@ -181,7 +181,7 @@ generate_word_report <- function(d, map_cols_res,
     vars_num <- head(vars_num, 12)
 
     if (length(vars_num) > 0) {
-      tbl_desc <- map_dfr(vars_num, function(v) {
+      tbl_desc <- purrr::map_dfr(vars_num, function(v) {
         x <- na.omit(d[[v]])
         tibble(
           Variable  = v,
@@ -245,7 +245,7 @@ generate_word_report <- function(d, map_cols_res,
       MUAC_SAM="MAS par MUAC (MUAC<115mm)"
     )
 
-    prev_rows <- map_dfr(inds, function(v) {
+    prev_rows <- purrr::map_dfr(inds, function(v) {
       x  <- sum(d[[v]], na.rm=TRUE)
       n  <- sum(!is.na(d[[v]]))
       ic <- wilson_ci(x, n)
