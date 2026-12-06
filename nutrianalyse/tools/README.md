@@ -118,6 +118,10 @@ la collision d'ID entre la case ACF et le graphique, désormais séparés.
 `check_mod_audit_trail.R` couvre 18 IDs, 17 sorties et 6 exports réels, avec un
 fichier JSONL temporaire : statistiques, timeline, intégrité MD5 des données,
 chaîne SHA-256 du magasin persistant et exports session/persistant.
+`check_mod_paludisme.R` couvre 28 IDs, 22 sorties et 2 exports réels sur deux
+scénarios : Wilson stratifié par région avec masquage des petits effectifs, puis
+plan de sondage complet (grappes, strates, poids) en estimation globale avec
+DEFF et masquage désactivé.
 
 ## Historique du refactor
 
