@@ -115,6 +115,9 @@ taille d'effet et analyse stratifiée par zone.
 `check_mod_advanced_forecasting.R` couvre 21 IDs, 15 sorties (ETS, diagnostics,
 backtest, ACF, résidus) et 4 exports réels (CSV, PNG, HTML, JSON) ; il a révélé
 la collision d'ID entre la case ACF et le graphique, désormais séparés.
+`check_mod_audit_trail.R` couvre 18 IDs, 17 sorties et 6 exports réels, avec un
+fichier JSONL temporaire : statistiques, timeline, intégrité MD5 des données,
+chaîne SHA-256 du magasin persistant et exports session/persistant.
 
 ## Historique du refactor
 
