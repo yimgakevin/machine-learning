@@ -46,7 +46,7 @@ advancedForecastingUI <- function(id, lang = "fr") {
           hr(),
           tags$div(class = "section-header", tr("fore_diagnostics", lang)),
           checkboxInput(ns("fc_adf_test"), tr("fore_adf_test", lang), value = TRUE),
-          checkboxInput(ns("fc_acf_plot"), "ACF/PACF plots", value = FALSE),
+          checkboxInput(ns("fc_show_acf"), "ACF/PACF plots", value = FALSE),
           checkboxInput(ns("fc_residuals"), tr("fore_residuals", lang), value = TRUE),
           hr(),
           actionButton(ns("fc_run"), tr("fore_btn_run", lang),
@@ -423,7 +423,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
 
     # ── ACF/PACF ────────────────────────────────────────────────────────────
     output$fc_acf_plot <- renderPlot({
-      req(forecast_result(), input$fc_acf_plot)
+      req(forecast_result(), input$fc_show_acf)
       res <- forecast_result()
       par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))
       acf(res$ts_obj, main = "ACF — Autocorrélation", col = "#008DC9", lwd = 2)

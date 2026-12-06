@@ -112,6 +112,9 @@ des z-scores.
 `check_mod_temporal_tests.R` couvre 14 IDs et 15 sorties : cinq sélecteurs
 dynamiques, statut des vagues, cartes de résultats, tests appariés, forêt,
 taille d'effet et analyse stratifiée par zone.
+`check_mod_advanced_forecasting.R` couvre 21 IDs, 15 sorties (ETS, diagnostics,
+backtest, ACF, résidus) et 4 exports réels (CSV, PNG, HTML, JSON) ; il a révélé
+la collision d'ID entre la case ACF et le graphique, désormais séparés.
 
 ## Historique du refactor
 
