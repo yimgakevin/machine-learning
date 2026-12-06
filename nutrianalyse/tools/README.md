@@ -60,7 +60,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_menage.R` | Ménage / protection |
 | `check_mod_mortalite.R` | Mortalité |
 | `check_mod_odk_central.R` | Connecteurs ODK Central / KoboToolbox |
-| `check_mod_oms.R` | Z-scores OMS |
+| `check_mod_oms.R` | Indicateurs OMS (prévalences, forêt, jauges) |
 | `check_mod_paludisme.R` | Paludisme |
 | `check_mod_predictif.R` | Modélisation prédictive |
 | `check_mod_prevalence.R` | Prévalence |
@@ -134,6 +134,10 @@ strate, masquage puis scénario design-based.
 `check_mod_mortalite.R` couvre 31 IDs, 23 sorties et 2 exports réels : CMR et
 U5MR, causes, pyramide, taux par strate, tests GLM quasi-Poisson, masquage des
 cas 1-4 puis scénario design-based (svyratio).
+`check_mod_oms.R` couvre 18 IDs, 16 sorties et 2 exports réels : six
+stratifications (global, région, sexe, âge, déplacement, FCS), huit indicateurs,
+forêt, deux jauges et distribution des z-scores face à N(0,1), masquage des
+petits effectifs puis scénario design-based avec DEFF.
 
 ## Historique du refactor
 
