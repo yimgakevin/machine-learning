@@ -102,6 +102,9 @@ synthèse expert. `check_mod_explor.R` vérifie les 6 sorties, les deux branches
 statistiques et les exports CSV/Excel en excluant les colonnes de travail.
 `check_mod_rapport.R` couvre 15 IDs, 8 sorties et 5 exports réels (2 Word, PDF,
 HTML, Excel complet), dont un scénario où toutes les prévalences sont masquées.
+`check_mod_import.R` vérifie les 16 sélecteurs du mappeur, la conformité OMS,
+l'application du mapping, les corrections manuelles et un import réel d'export
+ODK/Kobo (CSV local, colonnes système nettoyées, zéro réseau).
 
 ## Historique du refactor
 
