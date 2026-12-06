@@ -86,6 +86,14 @@ test_that("validate() est toujours appelé via shiny:: (jsonlite masque validate
   expect_equal(appels, character(0))
 })
 
+test_that("font() est toujours appelé via flextable:: (ggpubr masque font)", {
+  # ggpubr est attaché après flextable : un appel nu à font() exécute
+  # ggpubr::font(), qui passe ses arguments à element_text() et casse le
+  # rapport Word (repli silencieux sur un document minimal).
+  appels <- contient("(?m)(^|[^:A-Za-z0-9_.])font\\s*\\(")
+  expect_equal(appels, character(0))
+})
+
 test_that("les serveurs modulaires appellent tr() avec l() et non l", {
   # Dans un serveur, `l <- lang` est une fonction réactive : tr("cle", l)
   # indexe TRANSLATIONS avec une closure et casse l'UI dès qu'elle s'affiche.

@@ -207,7 +207,7 @@ generate_word_report <- function(d, map_cols_res,
         bold(bold = TRUE, part = "header") |>
         bg(bg = "#f0f8ff", i = seq(1, nrow(tbl_desc), 2), part = "body") |>
         fontsize(size = 10, part = "all") |>
-        font(fontname = "Calibri", part = "all") |>
+        flextable::font(fontname = "Calibri", part = "all") |>
         autofit() |>
         set_caption("Tableau 1. Statistiques descriptives des variables continues")
 
@@ -282,7 +282,7 @@ generate_word_report <- function(d, map_cols_res,
                       grepl("MAG|GAM", prev_rows$Indicateur)),
          part = "body") |>
       fontsize(size = 10, part = "all") |>
-      font(fontname = "Calibri", part = "all") |>
+      flextable::font(fontname = "Calibri", part = "all") |>
       autofit() |>
       set_caption("Tableau 2. Prévalences des indicateurs nutritionnels avec IC 95% (Méthode Wilson)")
 

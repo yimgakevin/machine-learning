@@ -100,6 +100,8 @@ carte de double vulnérabilité avec GADM simulé et le rapport automatique.
 7 onglets experts, la régression et ses diagnostics) et l'export réel de la
 synthèse expert. `check_mod_explor.R` vérifie les 6 sorties, les deux branches
 statistiques et les exports CSV/Excel en excluant les colonnes de travail.
+`check_mod_rapport.R` couvre 15 IDs, 8 sorties et 4 exports réels (Word, PDF,
+HTML, Excel complet).
 
 ## Historique du refactor
 
