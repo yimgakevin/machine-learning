@@ -294,12 +294,14 @@ generate_word_report <- function(d, map_cols_res,
       body_add_par("", style = "Normal")
 
     # Graphique prévalences (sauvegardé puis inséré)
-    if (length(inds) > 0) {
+    # Les strates masquées (n < 30 ou 1-4 cas) ont une prévalence NA : elles
+    # sont exclues du graphique, sinon fct_reorder() supprime les niveaux
+    # manquants et ggplot échoue au moment de construire les aesthetics.
+    plot_prev <- prev_rows[!is.na(prev_rows$`Prév. (%)`), , drop = FALSE]
+    if (nrow(plot_prev) > 0) {
       tmp_plot <- tempfile(fileext = ".png")
-      gam_df   <- prev_rows |>
-        filter(grepl("GAM|SAM|Stunting|Underweight", Indicateur))
 
-      p_bar <- ggplot(prev_rows,
+      p_bar <- ggplot(plot_prev,
                       aes(x = fct_reorder(Indicateur, `Prév. (%)`),
                           y = `Prév. (%)`,
                           fill = `Prév. (%)`)) +

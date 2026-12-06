@@ -1,5 +1,6 @@
 library(officer)
 source("../../utils.R", chdir = TRUE)
+source("../../mod_expert_helpers.R", chdir = TRUE)
 source("../../module_rapport.R", chdir = TRUE)
 
 test_that("interpreter_prevalence retourne du texte", {
@@ -18,12 +19,16 @@ test_that("generate_word_report produit un document complet malgré ggpubr", {
   skip_if_not_installed("flextable")
   skip_if_not_installed("ggpubr")
   # Reproduit l'ordre d'attachement de l'application : ggpubr masque font().
-  withr::local_package("tibble")
-  withr::local_package("dplyr")
-  withr::local_package("ggplot2")
-  withr::local_package("forcats")
-  withr::local_package("flextable")
-  withr::local_package("ggpubr")
+  # Pas de détachement en fin de test : plotly dépend de ggplot2, qui ne peut
+  # pas être détaché sans casser les fichiers de test suivants.
+  suppressPackageStartupMessages({
+    library(tibble)
+    library(dplyr)
+    library(ggplot2)
+    library(forcats)
+    library(flextable)
+    library(ggpubr)
+  })
 
   set.seed(71)
   n <- 40
@@ -36,6 +41,10 @@ test_that("generate_word_report produit un document complet malgré ggpubr", {
     .whz = rnorm(n, -0.8, 1.1),
     stringsAsFactors = FALSE
   )
+
+  # exécuté dans le même processus que la suite complète : expert_mask_small
+  # existe et masque les strates de moins de 5 cas (prévalence NA).
+  expect_true(exists("expert_mask_small", mode = "function"))
 
   doc <- generate_word_report(
     d, list(), "Rapport test", "Auteur", "Organisation", "Zone", "2026"

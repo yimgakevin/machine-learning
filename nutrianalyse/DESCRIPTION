@@ -122,6 +122,7 @@ Suggests:
     curl,
     Factoshiny,
     getPass,
+    ggpubr,
     gridExtra,
     lawstat,
     lmtest,

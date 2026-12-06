@@ -878,7 +878,7 @@ Les 174 tests couvrent notamment :
 | `test-predictif.R` | Modélisation prédictive |
 | `test-qualite_smart.R` | Flags et plausibilité SMART, age heaping, SD par équipe |
 | `test-rdim_helpers.R` | Bâton brisé, extraction variables/individus, AFC |
-| `test-rapport.R` | Interprétation des prévalences et génération Word complète malgré le masquage de `font()` par ggpubr |
+| `test-rapport.R` | Interprétation des prévalences et génération Word complète malgré le masquage de `font()` par ggpubr et les prévalences masquées (NA) des petites strates |
 | `test-secu_alimentaire.R` | FCS, HHS, rCSI, HDDS (structure) |
 | `test-secu_alimentaire_numeric.R` | Valeurs de référence FCS, HDDS, HHS |
 | `test-iycf.R` | Indicateurs IYCF/ANJE et bornes d'âge |
