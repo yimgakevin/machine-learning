@@ -96,6 +96,9 @@ approfondis couvrent l'ensemble des sorties : `check_mod_menage.R` (44 IDs UI,
 8 tableaux DT, 6 cartes HTML et 4 exports réels). `check_mod_accueil.R` couvre
 20 IDs, 35 sorties et 7 exports réels, dont le tableau croisé rCSI × FCS, la
 carte de double vulnérabilité avec GADM simulé et le rapport automatique.
+`check_mod_infer.R` couvre 33 IDs, 45 sorties (15 sélecteurs dynamiques, les
+7 onglets experts, la régression et ses diagnostics) et l'export réel de la
+synthèse expert.
 
 ## Historique du refactor
 

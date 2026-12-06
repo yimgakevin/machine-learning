@@ -66,6 +66,17 @@ ok <- tryCatch({
         run_infer = 1
       )
       session$flushReact()
+
+      # Sélecteurs dynamiques (15 sorties renderUI)
+      for (nm in c("infer_x_ui", "infer_y_ui", "multi_outcome_ui", "multi_vars_ui",
+                   "infer_paired_x1_ui", "infer_paired_x2_ui",
+                   "infer_bf_x_ui", "infer_bf_y_ui",
+                   "infer_tost_grp_ui", "infer_tost_y_ui",
+                   "infer_es_x_ui", "infer_es_y_ui",
+                   "infer_repeat_vars_ui")) {
+        verifier(output[[nm]], nm)
+      }
+
       verifier(output$infer_type_badge, "infer_type_badge")
       verifier(output$infer_summary_table, "infer_summary_table")
       verifier(output$infer_all_cards, "infer_all_cards")
@@ -130,6 +141,8 @@ ok <- tryCatch({
         run_infer_reg = 1
       )
       session$flushReact()
+      verifier(output$infer_reg_outcome_ui, "infer_reg_outcome_ui")
+      verifier(output$infer_reg_pred_ui, "infer_reg_pred_ui")
       verifier(output$infer_reg_coef_table, "infer_reg_coef_table")
       verifier(output$infer_reg_summary, "infer_reg_summary")
       verifier(output$infer_reg_vif_table, "infer_reg_vif_table")
@@ -170,6 +183,16 @@ ok <- tryCatch({
       verifier(output$infer_expert_summary_table, "infer_expert_summary_table")
       verifier(output$infer_expert_corrections_table, "infer_expert_corrections_table")
       verifier_log("synthèse expert")
+
+      # Export réel de la synthèse expert
+      vider_log()
+      p_syn <- output$dl_expert_synthesis
+      if (!is.character(p_syn) || length(p_syn) != 1L || !file.exists(p_syn))
+        stop("Export de synthèse expert absent")
+      syn <- utils::read.csv(p_syn, check.names = FALSE, fileEncoding = "UTF-8")
+      if (nrow(syn) == 0) stop("Export de synthèse expert vide")
+      verifier_log("export synthèse expert")
+      cat(sprintf("%-26s : %s lignes\n", "dl_expert_synthesis", nrow(syn)))
     }
   )
   TRUE
@@ -178,4 +201,4 @@ ok <- tryCatch({
   FALSE
 })
 
-if (ok) cat("CHECK_MOD_INFER_OK\n") else quit(status = 1)
+if (ok) cat("CHECK_MOD_INFER_OK | 33 IDs UI, 45 sorties, 1 export réel\n") else quit(status = 1)
