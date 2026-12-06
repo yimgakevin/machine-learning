@@ -105,6 +105,10 @@ HTML, Excel complet), dont un scénario où toutes les prévalences sont masqué
 `check_mod_import.R` vérifie les 16 sélecteurs du mappeur, la conformité OMS,
 l'application du mapping, les corrections manuelles et un import réel d'export
 ODK/Kobo (CSV local, colonnes système nettoyées, zéro réseau).
+`check_mod_advanced_benchmarking.R` couvre 19 IDs, 15 sorties (5 graphiques,
+3 tableaux, rapport texte) et 4 exports réels (comparaison, écarts, rankings,
+HTML) ; il a révélé l'appel `tr(..., lang)` sur un réactif dans le graphique
+des z-scores.
 
 ## Historique du refactor
 

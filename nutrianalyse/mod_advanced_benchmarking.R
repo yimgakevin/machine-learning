@@ -537,7 +537,7 @@ advancedBenchmarkingServer <- function(id, data_reactive, lang = reactive("fr"))
         geom_hline(yintercept = 0, linewidth = 1) +
         geom_hline(yintercept = c(-1, 1), linetype = "dashed", color = "gray", alpha = 0.5) +
         scale_fill_manual(values = c("Au-dessus" = "#4dac26", "En-dessous" = "#c9161d")) +
-        labs(title = tr("bench_zscore_title", lang), x = NULL, y = "Z-score", fill = "") +
+        labs(title = tr("bench_zscore_title", lang()), x = NULL, y = "Z-score", fill = "") +
         theme_minimal() +
         theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
