@@ -125,6 +125,9 @@ DEFF et masquage désactivé.
 `check_mod_wash.R` couvre 31 IDs, 25 sorties et 2 exports réels : dix sélecteurs
 dynamiques, échelle JMP, neuf prévalences recodées, tests par strate, masquage
 des petits effectifs puis scénario design-based avec DEFF.
+`check_mod_anemie.R` couvre 26 IDs, 19 sorties et 2 exports réels : KPI Hb,
+distribution ajustée, classification OMS à quatre catégories, tests par strate,
+masquage puis scénario design-based.
 
 ## Historique du refactor
 
