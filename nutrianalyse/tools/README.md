@@ -122,6 +122,9 @@ chaîne SHA-256 du magasin persistant et exports session/persistant.
 scénarios : Wilson stratifié par région avec masquage des petits effectifs, puis
 plan de sondage complet (grappes, strates, poids) en estimation globale avec
 DEFF et masquage désactivé.
+`check_mod_wash.R` couvre 31 IDs, 25 sorties et 2 exports réels : dix sélecteurs
+dynamiques, échelle JMP, neuf prévalences recodées, tests par strate, masquage
+des petits effectifs puis scénario design-based avec DEFF.
 
 ## Historique du refactor
 
