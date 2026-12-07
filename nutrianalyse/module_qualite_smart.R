@@ -93,8 +93,15 @@ calc_digit_preference <- function(x, label = "Variable") {
   }
 
   # Extraire le dernier chiffre
-  # Pour les décimaux : prendre le dernier chiffre significatif
-  last_digit <- abs(round(x_clean * 10, 0)) %% 10
+  # Colonne entière (MUAC en mm, âge en mois) : chiffre des unités.
+  # Colonne décimale (poids 12.3 kg, taille 85.4 cm) : premier chiffre décimal.
+  x_num <- as.numeric(x_clean)
+  entier <- all(abs(x_num - round(x_num)) < 1e-8)
+  last_digit <- if (entier) {
+    abs(as.integer(round(x_num))) %% 10
+  } else {
+    abs(as.integer(round(x_num * 10))) %% 10
+  }
   freq <- table(factor(last_digit, levels = 0:9))
   pct  <- as.numeric(freq) / sum(freq) * 100
 

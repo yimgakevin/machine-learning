@@ -64,7 +64,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_paludisme.R` | Paludisme |
 | `check_mod_predictif.R` | Modélisation prédictive |
 | `check_mod_prevalence.R` | Prévalences SMART (design, DEFF, exports) |
-| `check_mod_qualite.R` | Qualité des données |
+| `check_mod_qualite.R` | Qualité SMART (flags, plausibilité, DPS, complétude) |
 | `check_mod_qualite_auto.R` | Contrôle qualité automatique |
 | `check_mod_rapport.R` | Rapport |
 | `check_mod_rdim.R` | Réduction de dimension |
@@ -151,6 +151,15 @@ de grappe, export CSV avec masquage des cas 1-4 et export ENA/SMART avec
 classification OMS. Un second scénario sans grappe vérifie le placeholder des
 diagnostics — auparavant inatteignable à cause d'un `req()` trop strict — et le
 design SRS seul.
+`check_mod_qualite.R` couvre 21 IDs, 20 sorties et 2 scénarios : sélecteurs
+dynamiques avec détection automatique, flags SMART aux comptes exacts, score de
+plausibilité à dix critères avec somme des pénalités, digit preference, age
+heaping, SD par équipe et complétude. Le second scénario supprime les colonnes
+âge et équipe et dégrade la complétude pour vérifier les placeholders et les
+sorties neutralisées. Le check a révélé que `calc_digit_preference()` appliquait
+toujours le chiffre décimal : une colonne entière comme MUAC tombait à 100 % sur
+le chiffre 0. Le chiffre des unités est désormais utilisé pour les colonnes
+entières, verrouillé par un test de non-régression.
 
 ## Historique du refactor
 

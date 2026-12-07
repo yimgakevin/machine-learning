@@ -11,6 +11,21 @@ test_that("calc_digit_preference retourne un score", {
   expect_true("score" %in% names(res) || "dps" %in% names(res) || is.numeric(res))
 })
 
+test_that("calc_digit_preference utilise le dernier chiffre pertinent", {
+  # Colonne entière (MUAC en mm) : chiffre des unités, pas toujours 0.
+  entier <- rep(80:89, each = 10)
+  res_int <- calc_digit_preference(entier, "MUAC")
+  expect_equal(res_int$dps, 0)
+  expect_equal(res_int$freq$N, rep(10, 10))
+  expect_equal(res_int$freq$Chiffre, 0:9)
+
+  # Colonne décimale (poids en kg) : premier chiffre décimal.
+  decimal <- rep(seq(10, 10.9, by = 0.1), 10)
+  res_dec <- calc_digit_preference(decimal, "Poids")
+  expect_equal(res_dec$dps, 0)
+  expect_equal(res_dec$freq$N, rep(10, 10))
+})
+
 test_that("calc_completude gère les colonnes manquantes", {
   d <- data.frame(a = c(1, NA, 3), b = c(NA, NA, 1))
   res <- calc_completude(d)
