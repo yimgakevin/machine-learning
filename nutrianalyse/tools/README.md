@@ -63,7 +63,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_oms.R` | Indicateurs OMS (prévalences, forêt, jauges) |
 | `check_mod_paludisme.R` | Paludisme |
 | `check_mod_predictif.R` | Modélisation prédictive |
-| `check_mod_prevalence.R` | Prévalence |
+| `check_mod_prevalence.R` | Prévalences SMART (design, DEFF, exports) |
 | `check_mod_qualite.R` | Qualité des données |
 | `check_mod_qualite_auto.R` | Contrôle qualité automatique |
 | `check_mod_rapport.R` | Rapport |
@@ -144,6 +144,13 @@ quatre jauges, forêt des prévalences, heatmap, table de priorités,
 recommandations, distribution des z-scores et journalisation de l'actualisation.
 Un second scénario sans OMS vérifie la neutralisation des sorties et les états
 vides, tout en conservant la sécurité alimentaire et les z-scores.
+`check_mod_prevalence.R` couvre 26 IDs, 24 sorties et 2 exports réels : plan de
+sondage grappes/strates/poids, prévalences globales et par strate, moyennes SA
+design-based, comparaison des trois designs, ICC, DEFF, diagnostics des tailles
+de grappe, export CSV avec masquage des cas 1-4 et export ENA/SMART avec
+classification OMS. Un second scénario sans grappe vérifie le placeholder des
+diagnostics — auparavant inatteignable à cause d'un `req()` trop strict — et le
+design SRS seul.
 
 ## Historique du refactor
 

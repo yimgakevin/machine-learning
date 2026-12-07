@@ -599,7 +599,7 @@ mod_prevalence_server <- function(id, df_f, vars_cat, vars_num) {
     nullify <- function(x) if (is.null(x) || x == "") NULL else x
     col_cluster <- nullify(input$sp_col_cluster)
     col_strata  <- nullify(input$sp_col_strata)
-    req(col_cluster, col_cluster %in% names(d))
+    if (is.null(col_cluster) || !col_cluster %in% names(d)) return(NULL)
     tryCatch(
       calc_design_diagnostics(d, col_cluster, col_strata),
       error = function(e) { nutri_log_error("mod_prevalence.R:mod_prevalence_server", e); NULL }
