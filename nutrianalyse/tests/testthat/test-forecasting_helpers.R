@@ -11,6 +11,14 @@ test_that("forecast_as_date_flex accepte les formats courants", {
   expect_identical(forecast_as_date_flex(deja), deja)
 })
 
+test_that("forecast_arima_label restitue les ordres p,d,q et saisonniers", {
+  expect_identical(forecast_arima_label(list(arma = c(1, 2, 0, 0, 12, 1, 0))),
+                   "ARIMA(1,1,2)")
+  expect_identical(forecast_arima_label(list(arma = c(2, 1, 1, 1, 12, 1, 1))),
+                   "ARIMA(2,1,1)(1,1,1)[12]")
+  expect_identical(forecast_arima_label(list()), "ARIMA")
+})
+
 test_that("forecast_backtest mesure l'erreur hors échantillon", {
   skip_if_not_installed("forecast")
   set.seed(42)

@@ -41,7 +41,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_accueil.R` | Accueil / tableau de bord (20 IDs, 35 sorties, 7 exports) |
 | `check_mod_advanced_benchmarking.R` | Benchmarking avancé |
 | `check_mod_advanced_forecasting.R` | Prévisions avancées |
-| `check_mod_advanced_geolocation.R` | Géolocalisation avancée |
+| `check_mod_advanced_geolocation.R` | Géolocalisation avancée (k-means, Haversine, exports) |
 | `check_mod_advanced_nlp.R` | NLP avancé (sentiments, LDA, nettoyage, exports) |
 | `check_mod_anemie.R` | Anémie |
 | `check_mod_audit_trail.R` | Journal d'audit persistant |
@@ -121,9 +121,28 @@ recalculées indépendamment (`t.test`, `lm`, `prop.trend.test`, `clinfun`,
 formules CUSUM et trajectoires). Le check a révélé la présélection inversée du
 groupe traitement dans le DID : les libellés sont désormais détectés par motifs
 (`Traitement`, `Controle`) avec repli sur la deuxième valeur triée.
-`check_mod_advanced_forecasting.R` couvre 21 IDs, 15 sorties (ETS, diagnostics,
-backtest, ACF, résidus) et 4 exports réels (CSV, PNG, HTML, JSON) ; il a révélé
-la collision d'ID entre la case ACF et le graphique, désormais séparés.
+`check_mod_advanced_geolocation.R` couvre 17 IDs, 22 sorties et 4 scénarios.
+Le scénario explicite recalcule le k-means (graine 3742, `nstart = 10`), les
+centroïdes, les tailles, la coloration, la matrice Haversine et le rapport
+spatial (bornes, densité, résumé de l'indicateur), puis vérifie les quatre
+exports réels : CSV des clusters, GeoJSON, KML et Shapefile zippé. Le scénario
+par adresses contrôle les coordonnées simulées, les bornes, la note d'export et
+le marquage `simule` ; le scénario administratif conserve la région. Les
+garde-fous couvrent les coordonnées hors bornes, moins de trois observations,
+le bornage de k et l'absence de colonne latitude. Le pilote Shapefile abrège
+les noms longs : le check vérifie les champs courts conservés (`cluster`,
+`cl_lat`, `cl_lon`, `cl_size`), le marqueur `simule` et le fournisseur.
+`check_mod_advanced_forecasting.R` couvre 21 IDs, 15 sorties, 4 exports réels
+et 4 scénarios. Le scénario mensuel recalcule l'agrégation par moyenne, le
+modèle ETS, AIC/BIC, l'ADF, le Ljung-Box, les prévisions et IC 80/95, le
+backtest (MAE, RMSE, MAPE) et les valeurs du CSV, du HTML et du JSON. Le
+scénario trimestriel vérifie la somme, le parsing des dates françaises, ARIMA,
+la formule affichée et les exports. Le troisième couvre l'agrégation par
+comptage puis par médiane ; le quatrième verrouille les garde-fous (série trop
+courte, backtest refusé sous 8 périodes, absence de date ou de variable
+numérique). Le check a révélé que le libellé ARIMA utilisait `arma[1:3]`
+(p, q, P) au lieu de (p, d, q) : un helper `forecast_arima_label()` restitue
+désormais les ordres non saisonniers et saisonniers.
 `check_mod_audit_trail.R` couvre 18 IDs, 17 sorties et 6 exports réels, avec un
 fichier JSONL temporaire : statistiques, timeline, intégrité MD5 des données,
 chaîne SHA-256 du magasin persistant et exports session/persistant.

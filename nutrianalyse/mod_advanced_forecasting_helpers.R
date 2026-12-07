@@ -83,6 +83,20 @@ forecast_backtest <- function(values, method = c("arima", "ets"),
   )
 }
 
+# Libellé ARIMA lisible : ordres non saisonniers (p,d,q) puis saisonniers
+# (P,D,Q)[m] lorsque l'un d'eux est non nul.
+forecast_arima_label <- function(model) {
+  ord <- model$arma
+  if (is.null(ord) || length(ord) < 7) return("ARIMA")
+  p <- ord[1]; q <- ord[2]; P <- ord[3]; Q <- ord[4]
+  m <- ord[5]; d <- ord[6]; D <- ord[7]
+  label <- paste0("ARIMA(", p, ",", d, ",", q, ")")
+  if (P > 0 || D > 0 || Q > 0) {
+    label <- paste0(label, "(", P, ",", D, ",", Q, ")[", m, "]")
+  }
+  label
+}
+
 # Table prête pour l'affichage DT des métriques de backtest.
 forecast_accuracy_table <- function(bt) {
   if (is.null(bt) || !isTRUE(bt$ok)) {

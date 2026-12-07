@@ -361,7 +361,7 @@ advancedForecastingServer <- function(id, data_reactive, map_cols, lang = reacti
       if (!is.null(res$model)) {
         cat("MODÈLE SÉLECTIONNÉ\n")
         if (res$method == "arima") {
-          cat("Formule: ARIMA(", paste0(res$model$arma[1:3], collapse = ","), ")\n")
+          cat("Formule:", forecast_arima_label(res$model), "\n")
         } else {
           cat("Méthode: ETS\n")
         }
