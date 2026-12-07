@@ -114,8 +114,12 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
       }
     }, striped=TRUE, bordered=TRUE, spacing="xs")
 
+    uni_last_plot <- reactiveVal(NULL)
+
     make_uni_plotly <- function() {
       req(input$uni_var); d <- df_f(); v <- input$uni_var; type <- input$uni_type
+      uni_last_plot(NULL)
+      ggp <- function(p, ...) { uni_last_plot(p); plotly::ggplotly(p, ...) }
       pal <- function(n) {
         up <- input$uni_pal
         if (is.null(up) || up == "Auto (Global)") return(gpal(n, "cat"))
@@ -135,7 +139,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
             scale_fill_manual(values=pal(nrow(cnt)))+
             labs(y="",x="Effectif",title=paste("Distribution de",v))+
             theme_nutri()+theme(legend.position="none")
-          ggplotly(p,tooltip="text") |> nutri_config()
+          ggp(p,tooltip="text") |> nutri_config()
 
         } else if (type == "barplot_pct") {
           cnt <- d|>count(.data[[v]])|>mutate(pct=round(n/sum(n)*100,1))
@@ -148,10 +152,16 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
             scale_fill_manual(values=pal(nrow(cnt)))+
             labs(y="",x="Proportion (%)",title=paste("Proportions —",v))+
             theme_nutri()+theme(legend.position="none")
-          ggplotly(p,tooltip="text") |> nutri_config()
+          ggp(p,tooltip="text") |> nutri_config()
 
         } else if (type == "pie") {
           cnt <- d|>count(.data[[v]])|>mutate(pct=round(n/sum(n)*100,1))
+          p_pie <- ggplot(cnt, aes(x = 2, y = n, fill = .data[[v]])) +
+            geom_col(width = 1, color = "white", alpha = .88) +
+            coord_polar(theta = "y") + xlim(0.5, 2.5) +
+            labs(title = paste("Distribution de", v)) +
+            theme_void() + theme(legend.position = "right")
+          uni_last_plot(p_pie)
           plot_ly(cnt,labels=~.data[[v]],values=~n,type="pie",hole=0.45,
                   textinfo="label+percent",
                   marker=list(colors=pal(nrow(cnt)),line=list(color="white",width=2)),
@@ -171,7 +181,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
                  subtitle=paste0("μ=",round(m_v,3)," | σ=",round(s_v,3)),
                  caption="Rouge=moyenne | Orange=médiane | Courbe=N(μ,σ)")+
             theme_nutri()
-          ggplotly(p)|>layout(hovermode="x unified") |> nutri_config()
+          ggp(p)|>layout(hovermode="x unified") |> nutri_config()
 
         } else if (type == "boxplot") {
           q <- quantile(d[[v]],c(.25,.5,.75),na.rm=TRUE)
@@ -187,7 +197,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
                                            " | Étendue=",round(diff(range(d[[v]],na.rm=TRUE)),2),
                                            " | Moy=",round(mean(d[[v]],na.rm=TRUE),2)))+
             theme_nutri()
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "violin") {
           p <- ggplot(d,aes(x="",y=.data[[v]]))+
@@ -196,7 +206,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
                          outlier.shape=21,outlier.color=C$rouge)+
             stat_summary(fun=mean,geom="point",shape=18,size=4,color=C$rouge)+
             labs(x="",y=v)+theme_nutri()
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "density") {
           m_v <- mean(d[[v]],na.rm=TRUE)
@@ -210,7 +220,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
                        color=C$orange,linewidth=1,linetype="dotted")+
             labs(x=v,y="Densité",caption="Bleu=observé | Noir pointillé=N(μ,σ)")+
             theme_minimal(base_size=11)
-          ggplotly(p)|>layout(hovermode="x unified") |> nutri_config()
+          ggp(p)|>layout(hovermode="x unified") |> nutri_config()
 
         } else if (type == "qqplot") {
           sw <- tryCatch(shapiro.test(na.omit(d[[v]])[1:min(5000,sum(!is.na(d[[v]])))]),
@@ -226,7 +236,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
                           if(sw$p.value<.05)"  → NON NORMALE ❌" else "  → Normale ✅")
                  else "")+
             theme_minimal(base_size=11)
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "oms_ref") {
           x_ref <- seq(min(d[[v]],na.rm=TRUE)-1, max(d[[v]],na.rm=TRUE)+1, length.out=300)
@@ -241,7 +251,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
             labs(x=v,y="Densité",
                  subtitle="Décalage à gauche = prévalence élevée de malnutrition")+
             theme_minimal(base_size=11)+theme(legend.position="bottom")
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "histo_dens") {
           m_v <- mean(d[[v]],na.rm=TRUE); s_v <- sd(d[[v]],na.rm=TRUE)
@@ -252,7 +262,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
             stat_function(fun=dnorm,args=list(mean=m_v,sd=s_v),
                           color="black",linewidth=.9,linetype="dashed")+
             labs(x=v,y="Densité")+theme_minimal(base_size=11)
-          ggplotly(p)|>layout(hovermode="x unified") |> nutri_config()
+          ggp(p)|>layout(hovermode="x unified") |> nutri_config()
 
         } else if (type == "boxjitter") {
           p <- ggplot(d,aes(x="",y=.data[[v]]))+
@@ -261,7 +271,7 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
             geom_jitter(width=.12,height=0,alpha=.35,size=1.5,color=gprimary())+
             stat_summary(fun=mean,geom="point",shape=18,size=5,color=C$rouge)+
             labs(x="",y=v)+theme_minimal(base_size=11)
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else {
           plotly_empty() |> layout(title=list(text="Sélectionnez un type de graphique",x=.5))
@@ -327,8 +337,10 @@ mod_uni_server <- function(id, df_f, vars_cat, vars_cat_pie, vars_num,
     output$uni_dl_plot <- downloadHandler(
       filename=function() paste0("graphique_",input$uni_var,"_",Sys.Date(),".png"),
       content=function(f) {
-        req(input$uni_var); d <- df_f(); v <- input$uni_var
-        ggsave(f, plot=last_plot(), width=12, height=8, dpi=300)
+        req(input$uni_var)
+        p <- uni_last_plot()
+        if (is.null(p)) stop("Aucun graphique à exporter")
+        ggsave(f, plot=p, width=12, height=8, dpi=300)
       }
     )
   })

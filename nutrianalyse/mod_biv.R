@@ -89,8 +89,16 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
     }, ignoreInit = TRUE)
 
     output$biv_x_ui <- renderUI({
-      vc <- vars_cat(); req(length(vc)>0)
-      selectInput(ns("biv_x"),"Variable X / Groupe :",choices=vc,selected=vc[1],width="100%")
+      type <- input$biv_type
+      if (type %in% c("scatter", "hexbin", "cormap")) {
+        vn <- vars_num(); req(length(vn) > 0)
+        selectInput(ns("biv_x"), "Variable X (continue) :",
+                    choices = vn, selected = vn[1], width = "100%")
+      } else {
+        vc <- vars_cat(); req(length(vc) > 0)
+        selectInput(ns("biv_x"), "Variable X / Groupe :",
+                    choices = vc, selected = vc[1], width = "100%")
+      }
     })
     output$biv_y_ui <- renderUI({
       type <- input$biv_type
@@ -138,9 +146,13 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
                res$interpretation)
     })
 
+    biv_last_plot <- reactiveVal(NULL)
+
     output$biv_plot <- renderPlotly({
       req(input$biv_x, input$biv_y); d <- df_f()
       v1 <- input$biv_x; v2 <- input$biv_y; type <- input$biv_type
+      biv_last_plot(NULL)
+      ggp <- function(p, ...) { biv_last_plot(p); plotly::ggplotly(p, ...) }
       niv1 <- length(unique(na.omit(d[[v1]])))
 
       gpalf <- function(n) {
@@ -174,7 +186,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
               scale_fill_manual(values=gpalf(niv2),name=v2)+
               labs(x=v1,y="Effectif")+theme_nutri()+smart_axis_x(niv1)
           }
-          ggplotly(p,tooltip="text")|>layout(legend=list(orientation="h",y=-0.3)) |> nutri_config()
+          ggp(p,tooltip="text")|>layout(legend=list(orientation="h",y=-0.3)) |> nutri_config()
 
         } else if (type == "stack") {
           cnt <- d|>count(.data[[v1]],.data[[v2]])|>
@@ -198,7 +210,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
               scale_y_continuous(labels=scales::percent)+
               labs(x=v1,y="Proportion")+theme_nutri()+smart_axis_x(niv1)
           }
-          ggplotly(p,tooltip="text")|>layout(legend=list(orientation="h",y=-0.3)) |> nutri_config()
+          ggp(p,tooltip="text")|>layout(legend=list(orientation="h",y=-0.3)) |> nutri_config()
 
         } else if (type == "heatfreq") {
           cnt <- d|>count(.data[[v1]],.data[[v2]])|>
@@ -212,7 +224,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
             scale_fill_gradientn(colors=c("#f0f8ff",C$bleu,C$rouge),name="%")+
             labs(x=v2,y=v1)+theme_nutri()+
             smart_axis_x(length(unique(cnt[[v2]])))
-          ggplotly(p,tooltip="text") |> nutri_config()
+          ggp(p,tooltip="text") |> nutri_config()
 
         } else if (type == "boxgrp") {
           d[[v1]] <- truncate_label(d[[v1]], 20)
@@ -232,7 +244,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
               labs(x=v1,y=v2)+theme_nutri()+smart_axis_x(niv1)+
               theme(legend.position="none")
           }
-          ggplotly(p,tooltip="text") |> nutri_config()
+          ggp(p,tooltip="text") |> nutri_config()
 
         } else if (type == "violgrp") {
           d[[v1]] <- truncate_label(d[[v1]], 20)
@@ -252,7 +264,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
               labs(x=v1,y=v2)+theme_nutri()+smart_axis_x(niv1)+
               theme(legend.position="none")
           }
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "densgrp") {
           p <- ggplot(d,aes(x=.data[[v2]],fill=.data[[v1]],color=.data[[v1]]))+
@@ -260,7 +272,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
             scale_fill_manual(values=gpalf(niv1),name=v1)+
             scale_color_manual(values=gpalf(niv1),name=v1)+
             labs(x=v2,y="Densité")+theme_nutri()
-          ggplotly(p)|>layout(legend=list(orientation="h",y=-0.2)) |> nutri_config()
+          ggp(p)|>layout(legend=list(orientation="h",y=-0.2)) |> nutri_config()
 
         } else if (type == "facethist") {
           p <- ggplot(d,aes(x=.data[[v2]],fill=.data[[v1]]))+
@@ -268,7 +280,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
             scale_fill_manual(values=gpalf(niv1))+
             facet_wrap(as.formula(paste("~",v1)),ncol=min(3,niv1),scales="free_y")+
             labs(x=v2,y="Densité")+theme_nutri(10)+theme(legend.position="none")
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "halfeye") {
           d_h <- d; d_h[[v1]] <- truncate_label(d_h[[v1]], 20)
@@ -276,7 +288,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
             ggdist::stat_halfeye(alpha=.75)+
             scale_fill_manual(values=gpalf(niv1))+
             labs(x=v2,y=v1)+theme_nutri()+theme(legend.position="none")
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "scatter") {
           v3  <- if(!is.null(input$biv_z)&&input$biv_z!="Aucune") input$biv_z else NULL
@@ -292,14 +304,14 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
                  subtitle=paste0("ρ Spearman=",round(rho$estimate,3),
                                  "  p=",round(rho$p.value,4)))+
             theme_nutri()
-          ggplotly(p,tooltip="text") |> nutri_config()
+          ggp(p,tooltip="text") |> nutri_config()
 
         } else if (type == "hexbin") {
           p <- ggplot(d,aes(x=.data[[v1]],y=.data[[v2]]))+
             geom_hex(bins=25)+
             scale_fill_gradientn(colors=c("#f0f8ff",C$bleu,C$rouge),name="Count")+
             labs(x=v1,y=v2)+theme_nutri()
-          ggplotly(p) |> nutri_config()
+          ggp(p) |> nutri_config()
 
         } else if (type == "cormap") {
           vn_sel <- vars_num()[vars_num() %in% c(v1,v2,
@@ -315,7 +327,7 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
             scale_fill_gradient2(low=C$rouge_f,mid="white",high=C$bleu,midpoint=0,name="ρ")+
             labs(x="",y="")+theme_nutri(10)+
             smart_axis_x(length(unique(mat_df$Var1)))
-          ggplotly(p,tooltip="text") |> nutri_config()
+          ggp(p,tooltip="text") |> nutri_config()
 
         } else {
           plotly_empty()|>layout(title=list(text="Sélectionnez un type",x=.5))
@@ -373,7 +385,11 @@ mod_biv_server <- function(id, df_f, vars_cat, vars_num,
 
     output$biv_dl_plot <- downloadHandler(
       filename=function() paste0("bivar_",Sys.Date(),".png"),
-      content=function(f) ggsave(f, plot=last_plot(), width=12, height=8, dpi=300)
+      content=function(f) {
+        p <- biv_last_plot()
+        if (is.null(p)) stop("Aucun graphique à exporter")
+        ggsave(f, plot=p, width=12, height=8, dpi=300)
+      }
     )
   })
 }

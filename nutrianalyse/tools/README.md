@@ -65,7 +65,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_predictif.R` | Modélisation prédictive |
 | `check_mod_prevalence.R` | Prévalences SMART (design, DEFF, exports) |
 | `check_mod_qualite.R` | Qualité SMART (flags, plausibilité, DPS, complétude) |
-| `check_mod_qualite_auto.R` | Contrôle qualité automatique |
+| `check_mod_qualite_auto.R` | Contrôle qualité automatique (score, DPS, clusters, export) |
 | `check_mod_rapport.R` | Rapport |
 | `check_mod_rdim.R` | Réduction de dimension |
 | `check_mod_redcap.R` | Connecteur REDCap |
@@ -73,7 +73,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_survie.R` | Analyse de survie |
 | `check_mod_temporal_tests.R` | Tests temporels |
 | `check_mod_temporel_expert.R` | Expert temporel (7 techniques) |
-| `check_mod_uni_biv.R` | Uni/bivarié |
+| `check_mod_uni_biv.R` | Uni/bivarié (design, tests, exports) |
 | `check_mod_wash.R` | WASH |
 | `check_mod_zscore.R` | Z-scores |
 
@@ -160,6 +160,25 @@ sorties neutralisées. Le check a révélé que `calc_digit_preference()` appliq
 toujours le chiffre décimal : une colonne entière comme MUAC tombait à 100 % sur
 le chiffre 0. Le chiffre des unités est désormais utilisé pour les colonnes
 entières, verrouillé par un test de non-régression.
+`check_mod_uni_biv.R` couvre 36 IDs, 30 sorties et 4 scénarios : barplot
+catégoriel avec statistiques et export Wilson, histogramme numérique sous plan
+de sondage (grappes, strates, poids) avec moyenne pondérée, khi-deux bivarié nul
+contrôlé avec V de Cramér = 0, puis nuage de points quantitatif avec sélecteur X
+numérique. Les exports CSV/XLSX et les deux exports PNG sont réels. Le check a
+révélé deux défauts corrigés : le sélecteur X bivarié ne proposait que des
+variables catégorielles pour les graphiques quanti × quanti, et les exports PNG
+sauvegardaient `last_plot()` alors que le rendu est un objet Plotly — le ggplot
+est désormais conservé avant conversion.
+`check_mod_qualite_auto.R` couvre 24 IDs, 23 sorties et 2 scénarios : audit
+complet à 120 observations avec quatre digit preferences recalculés, age heaping,
+score pondéré et somme exacte, trois indicateurs de flags, neuf variables de
+complétude, anomalie critique et suspecte par cluster, cohérences poids/taille et
+âge/taille, rapport et export CSV à six lignes. Le scénario dégradé retire
+hauteur, MUAC et cluster, laisse 20 poids et 40 âges : DPS et age heaping
+insuffisants, sorties neutralisées, complétude partielle, score 22/45 = 49/100 et
+rapport CSV à trois lignes. Le check a corrigé les données du scénario pour
+qu'aucun z-score ne dépasse ±5, et vérifie désormais `index_6` seulement quand
+l'age heaping est calculable.
 
 ## Historique du refactor
 
