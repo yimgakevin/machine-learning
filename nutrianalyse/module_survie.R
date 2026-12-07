@@ -6,6 +6,8 @@
 library(survival)
 library(survminer)
 library(broom)
+library(dplyr)
+library(tidyr)
 
 # ── Kaplan-Meier + test Log-rank ──────────────────────────────────────────────
 run_km <- function(d, time_var, event_var, group_var = NULL, conf_level = 0.95) {

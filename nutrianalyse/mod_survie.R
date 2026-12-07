@@ -241,6 +241,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       r <- km_res(); req(!is.null(r))
       sm <- r$summary
       if (is.null(sm)) return(NULL)
+      fmt_ci <- function(x) if (is.na(x)) "NR" else as.character(round(x, 1))
       if (is.matrix(sm)) {
         cards <- lapply(seq_len(nrow(sm)), function(i) {
           rn <- rownames(sm)[i]
@@ -251,7 +252,7 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
             tags$p(class = "sc-val", if (is.na(med)) "NR" else round(med, 1)),
             tags$p(class = "sc-interp",
               if (is.na(med)) "Médiane non atteinte"
-              else paste0("IC95 [", round(lo, 1), " – ", round(hi, 1), "]"))
+              else paste0("IC95 [", fmt_ci(lo), " – ", fmt_ci(hi), "]"))
           ))
         })
         do.call(fluidRow, cards)
@@ -262,7 +263,8 @@ survieServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
           tags$p(class = "sc-val", if (is.na(med)) "NR" else round(med, 1)),
           tags$p(class = "sc-interp",
             if (is.na(med)) "Médiane non atteinte"
-            else paste0("IC95 [", round(sm["0.95LCL"], 1), " – ", round(sm["0.95UCL"], 1), "]"))
+            else paste0("IC95 [", fmt_ci(sm["0.95LCL"]), " – ",
+                        fmt_ci(sm["0.95UCL"]), "]"))
         )
       }
     })

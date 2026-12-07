@@ -29,6 +29,18 @@ test_that("nlp_clean_texts retire les mots vides français", {
   expect_false(grepl("\\bla\\b", out))
 })
 
+test_that("nlp_clean_texts racinise le français avec SnowballC", {
+  skip_if_not_installed("SnowballC")
+  out <- nlp_clean_texts(
+    "Les activités sont organisées et pertinentes",
+    lowercase = TRUE, remove_punct = TRUE,
+    remove_stopwords = TRUE, stem = TRUE
+  )
+  expect_match(out, "activ")
+  expect_match(out, "organis")
+  expect_match(out, "pertinent")
+})
+
 test_that("nlp_sentiment_categories respecte les seuils", {
   cats <- nlp_sentiment_categories(c(-0.6, -0.2, 0, 0.2, 0.6))
   expect_equal(cats, c("Très négatif", "Négatif", "Neutre",

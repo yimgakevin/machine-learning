@@ -26,6 +26,19 @@ current_r1 <- reactive({ input$temporal_r1 })
 current_r2 <- reactive({ input$temporal_r2 })
 current_round_col <- reactive({ input$temporal_vague_col })
 
+# Libellé par défaut d'un groupe DID : motifs métier, puis position
+pick_did_label <- function(vals, role = c("treat", "control")) {
+  role <- match.arg(role)
+  if (length(vals) == 0) return(NULL)
+  pattern <- if (role == "treat")
+    "trait|treated|treatment|interv|case|expos|programme"
+  else
+    "contr|control|temoin|témoin|compar|non"
+  hit <- vals[grepl(pattern, vals, ignore.case = TRUE)]
+  if (length(hit) > 0) return(hit[1])
+  if (role == "treat") vals[min(2, length(vals))] else vals[1]
+}
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # TAB 1: COMPARAISON MOYENNES CONTINUES
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -132,7 +145,8 @@ output$did_treat_ui <- renderUI({
   req(col %in% names(d))
   vals <- sort(unique(na.omit(d[[col]])))
   selectInput(ns("did_treat_label"), "Label du groupe traitement :",
-              choices = vals, selected = vals[1], width = "100%")
+              choices = vals, selected = pick_did_label(vals, "treat"),
+              width = "100%")
 })
 
 output$did_control_ui <- renderUI({
@@ -140,9 +154,9 @@ output$did_control_ui <- renderUI({
   col <- input$did_group_col
   req(col %in% names(d))
   vals <- sort(unique(na.omit(d[[col]])))
-  sel <- if (length(vals) >= 2) vals[2] else vals[1]
   selectInput(ns("did_control_label"), "Label du groupe contrôle :",
-              choices = vals, selected = sel, width = "100%")
+              choices = vals, selected = pick_did_label(vals, "control"),
+              width = "100%")
 })
 
 did_res <- reactiveVal(NULL)

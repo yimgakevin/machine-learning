@@ -26,7 +26,7 @@ nlp_clean_texts <- function(texts, lowercase = TRUE, remove_punct = TRUE,
   if (isTRUE(stem)) {
     texts <- vapply(texts, function(t) {
       words <- unlist(strsplit(t, " "))
-      words <- tm::stemDocument(words, language = "french")
+      words <- SnowballC::wordStem(words, language = "french")
       paste(words, collapse = " ")
     }, character(1), USE.NAMES = FALSE)
   }

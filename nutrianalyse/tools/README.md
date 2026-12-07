@@ -42,7 +42,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_advanced_benchmarking.R` | Benchmarking avancé |
 | `check_mod_advanced_forecasting.R` | Prévisions avancées |
 | `check_mod_advanced_geolocation.R` | Géolocalisation avancée |
-| `check_mod_advanced_nlp.R` | NLP avancé |
+| `check_mod_advanced_nlp.R` | NLP avancé (sentiments, LDA, nettoyage, exports) |
 | `check_mod_anemie.R` | Anémie |
 | `check_mod_audit_trail.R` | Journal d'audit persistant |
 | `check_mod_clust.R` | Clustering |
@@ -70,8 +70,8 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_rdim.R` | Réduction de dimension |
 | `check_mod_redcap.R` | Connecteur REDCap |
 | `check_mod_secu_alim.R` | Sécurité alimentaire |
-| `check_mod_survie.R` | Analyse de survie |
-| `check_mod_temporal_tests.R` | Tests temporels |
+| `check_mod_survie.R` | Analyse de survie (KM, Cox, PH, exports) |
+| `check_mod_temporal_tests.R` | Tests temporels (proportions, 7 onglets expert) |
 | `check_mod_temporel_expert.R` | Expert temporel (7 techniques) |
 | `check_mod_uni_biv.R` | Uni/bivarié (design, tests, exports) |
 | `check_mod_wash.R` | WASH |
@@ -109,9 +109,18 @@ ODK/Kobo (CSV local, colonnes système nettoyées, zéro réseau).
 3 tableaux, rapport texte) et 4 exports réels (comparaison, écarts, rankings,
 HTML) ; il a révélé l'appel `tr(..., lang)` sur un réactif dans le graphique
 des z-scores.
-`check_mod_temporal_tests.R` couvre 14 IDs et 15 sorties : cinq sélecteurs
-dynamiques, statut des vagues, cartes de résultats, tests appariés, forêt,
-taille d'effet et analyse stratifiée par zone.
+`check_mod_temporal_tests.R` couvre 71 IDs, 59 sorties et 3 scénarios. Le
+scénario à trois vagues vérifie le chi² de Yates sur GAM, le Fisher exact sur
+SAM, la correction de Holm, l'audit trail, les six tests par zone et les sept
+onglets expert : moyennes continues avec Cohen d bootstrap, DID, tendances
+Cochran-Armitage/Jonckheere-Terpstra, CUSUM global et par zone, bootstrap
+percentile/BCa, heatmap de transitions et trajectoires par zone. Le scénario à
+deux vagues contrôle l'absence de zone, de Jonckheere et de régression
+linéaire ; le troisième verrouille sept garde-fous des moteurs. Les valeurs sont
+recalculées indépendamment (`t.test`, `lm`, `prop.trend.test`, `clinfun`,
+formules CUSUM et trajectoires). Le check a révélé la présélection inversée du
+groupe traitement dans le DID : les libellés sont désormais détectés par motifs
+(`Traitement`, `Controle`) avec repli sur la deuxième valeur triée.
 `check_mod_advanced_forecasting.R` couvre 21 IDs, 15 sorties (ETS, diagnostics,
 backtest, ACF, résidus) et 4 exports réels (CSV, PNG, HTML, JSON) ; il a révélé
 la collision d'ID entre la case ACF et le graphique, désormais séparés.
@@ -179,6 +188,25 @@ insuffisants, sorties neutralisées, complétude partielle, score 22/45 = 49/100
 rapport CSV à trois lignes. Le check a corrigé les données du scénario pour
 qu'aucun z-score ne dépasse ±5, et vérifie désormais `index_6` seulement quand
 l'age heaping est calculable.
+`check_mod_advanced_nlp.R` couvre 22 IDs, 15 sorties et 3 scénarios. Le corpus
+complet vérifie le nettoyage exact (casse, ponctuation, mots vides), les scores
+et catégories de sentiment, les statistiques du rapport, le LDA déterministe à
+k = 3 puis k = 2, le nuage de mots, les 51 mots-clés exportés, la racinisation
+et les bigrammes. Le second scénario conserve casse et ponctuation d'une colonne
+secondaire ; le troisième neutralise sept sorties sur un corpus vide. Le check a
+révélé que la case « racinisation » échouait : `tm::stemDocument` exigeait
+`SnowballC`, absent du `renv.lock`. Le helper appelle désormais explicitement
+`SnowballC::wordStem`, la dépendance est déclarée et verrouillée (117 packages).
+`check_mod_survie.R` couvre 24 IDs, 19 sorties et 2 scénarios. Les valeurs sont
+recalculées indépendamment avec `survival` : effectifs, log-rank, médianes et
+IC, coefficients et performance du Cox, table de Schoenfeld, résidus et
+diagnostics. Le scénario groupé vérifie 140 sujets, 79 événements, 43,6 % de
+censure, le chi² 5,856 (p = 0,0535), le C-index 0,6313 et le PH global à 0,84.
+Le scénario global sans groupe contrôle la branche médiane unique (36,1 ;
+IC95 25,3–53,2), l'absence de log-rank et le Cox à une covariable. Les quatre
+exports sont réels, dont le classeur Excel à cinq feuilles. Le check a corrigé
+l'affichage d'une borne supérieure d'IC non atteinte, qui montrait « NA » au
+lieu de « NR ».
 
 ## Historique du refactor
 
