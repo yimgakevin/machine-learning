@@ -46,7 +46,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_anemie.R` | Anémie |
 | `check_mod_audit_trail.R` | Journal d'audit persistant |
 | `check_mod_clust.R` | Clustering |
-| `check_mod_dashboard_exec.R` | Dashboard exécutif |
+| `check_mod_dashboard_exec.R` | Dashboard exécutif (score, alertes, priorités) |
 | `check_mod_database_sql.R` | Connecteur SQL |
 | `check_mod_descoms.R` | Statistiques descriptives |
 | `check_mod_dhis2.R` | Connecteur DHIS2 |
@@ -138,6 +138,12 @@ cas 1-4 puis scénario design-based (svyratio).
 stratifications (global, région, sexe, âge, déplacement, FCS), huit indicateurs,
 forêt, deux jauges et distribution des z-scores face à N(0,1), masquage des
 petits effectifs puis scénario design-based avec DEFF.
+`check_mod_dashboard_exec.R` couvre 16 IDs et 16 sorties : score global,
+alertes OMS, quatre KPI anthropométriques, MUAC/z-scores, sécurité alimentaire,
+quatre jauges, forêt des prévalences, heatmap, table de priorités,
+recommandations, distribution des z-scores et journalisation de l'actualisation.
+Un second scénario sans OMS vérifie la neutralisation des sorties et les états
+vides, tout en conservant la sécurité alimentaire et les z-scores.
 
 ## Historique du refactor
 
