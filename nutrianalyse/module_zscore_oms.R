@@ -1204,17 +1204,6 @@ plot_muac_distribution <- function(muac_mm, group_var = NULL, group_label = "Glo
 
   fig <- plot_ly()
 
-  # Zones de sévérité (arrière-plan)
-  fig <- fig |>
-    add_vrect(x0 = 0,   x1 = 115, fillcolor = "#C0392B", opacity = 0.08,
-              layer = "below", line_width = 0) |>
-    add_vrect(x0 = 115, x1 = 125, fillcolor = "#E67E22", opacity = 0.10,
-              layer = "below", line_width = 0) |>
-    add_vrect(x0 = 125, x1 = 135, fillcolor = "#F1C40F", opacity = 0.08,
-              layer = "below", line_width = 0) |>
-    add_vrect(x0 = 135, x1 = 200, fillcolor = "#27AE60", opacity = 0.06,
-              layer = "below", line_width = 0)
-
   # Histogrammes par groupe
   for (g in groupes) {
     d_g <- df |> filter(groupe == g)
@@ -1227,18 +1216,25 @@ plot_muac_distribution <- function(muac_mm, group_var = NULL, group_label = "Glo
     )
   }
 
-  # Lignes de seuil
+  # Lignes de seuil : plotly 4.12 n'exporte pas add_vline, on utilise des formes.
   fig |>
-    add_vline(x = 115, line_color = "#C0392B", line_dash = "dot", line_width = 1.5,
-              annotation_text = "115mm (MAS)", annotation_position = "top right",
-              annotation_font = list(color = "#C0392B", size = 10)) |>
-    add_vline(x = 125, line_color = "#E67E22", line_dash = "dot", line_width = 1.5,
-              annotation_text = "125mm (MAM)", annotation_position = "top right",
-              annotation_font = list(color = "#E67E22", size = 10)) |>
-    add_vline(x = 135, line_color = "#27AE60", line_dash = "dot", line_width = 1.5,
-              annotation_text = "135mm (Normal)", annotation_position = "top right",
-              annotation_font = list(color = "#27AE60", size = 10)) |>
     layout(
+      shapes = list(
+        list(type = "rect", x0 = 0, x1 = 115, y0 = 0, y1 = 1, yref = "paper",
+             fillcolor = "#C0392B", opacity = 0.08, line = list(width = 0), layer = "below"),
+        list(type = "rect", x0 = 115, x1 = 125, y0 = 0, y1 = 1, yref = "paper",
+             fillcolor = "#E67E22", opacity = 0.10, line = list(width = 0), layer = "below"),
+        list(type = "rect", x0 = 125, x1 = 135, y0 = 0, y1 = 1, yref = "paper",
+             fillcolor = "#F1C40F", opacity = 0.08, line = list(width = 0), layer = "below"),
+        list(type = "rect", x0 = 135, x1 = 200, y0 = 0, y1 = 1, yref = "paper",
+             fillcolor = "#27AE60", opacity = 0.06, line = list(width = 0), layer = "below"),
+        list(type = "line", x0 = 115, x1 = 115, y0 = 0, y1 = 1, yref = "paper",
+             line = list(color = "#C0392B", dash = "dot", width = 1.5)),
+        list(type = "line", x0 = 125, x1 = 125, y0 = 0, y1 = 1, yref = "paper",
+             line = list(color = "#E67E22", dash = "dot", width = 1.5)),
+        list(type = "line", x0 = 135, x1 = 135, y0 = 0, y1 = 1, yref = "paper",
+             line = list(color = "#27AE60", dash = "dot", width = 1.5))
+      ),
       title = list(text = "<b>Distribution du MUAC (Périmètre Brachial)</b>",
                    font = list(size = 14, color = "#00426A"), x = 0),
       xaxis = list(title = "MUAC (mm)", range = c(90, 185)),
@@ -1339,12 +1335,6 @@ plot_muac_vs_whz <- function(muac_mm, whz, sex = NULL) {
                  text = ~paste0("MUAC : ", muac, " mm<br>WHZ : ", round(whz, 2)),
                  hoverinfo = "text",
                  name = "Enfants") |>
-    add_hline(y = -2, line_color = "#E67E22", line_dash = "dash", line_width = 1.5,
-              annotation_text = "WHZ = -2 (seuil MAG)", annotation_position = "right",
-              annotation_font = list(color = "#E67E22", size = 10)) |>
-    add_vline(x = 125, line_color = "#E67E22", line_dash = "dash", line_width = 1.5,
-              annotation_text = "MUAC = 125mm", annotation_position = "top",
-              annotation_font = list(color = "#E67E22", size = 10)) |>
     layout(
       title = list(
         text = paste0(
@@ -1361,7 +1351,21 @@ plot_muac_vs_whz <- function(muac_mm, whz, sex = NULL) {
         list(type = "rect", x0 = 0, x1 = 125, y0 = -10, y1 = -2,
              fillcolor = "#E67E2222", line = list(width = 0)),
         list(type = "rect", x0 = 125, x1 = 200, y0 = -10, y1 = -2,
-             fillcolor = "#27AE6022", line = list(width = 0))
+             fillcolor = "#27AE6022", line = list(width = 0)),
+        list(type = "line", x0 = 0, x1 = 1, xref = "paper", y0 = -2, y1 = -2,
+             line = list(color = "#E67E22", dash = "dash", width = 1.5)),
+        list(type = "line", x0 = 125, x1 = 125, y0 = 0, y1 = 1, yref = "paper",
+             line = list(color = "#E67E22", dash = "dash", width = 1.5))
+      ),
+      annotations = list(
+        list(x = 1, y = -2, xref = "paper", yref = "y",
+             text = "WHZ = -2 (seuil MAG)", showarrow = FALSE,
+             xanchor = "right", yanchor = "bottom",
+             font = list(color = "#E67E22", size = 10)),
+        list(x = 125, y = 1, xref = "x", yref = "paper",
+             text = "MUAC = 125mm", showarrow = FALSE,
+             xanchor = "left", yanchor = "top",
+             font = list(color = "#E67E22", size = 10))
       ),
       plot_bgcolor = "white", paper_bgcolor = "white"
     )
@@ -1438,15 +1442,27 @@ plot_zscore_by_age_group <- function(data_zs, indicator = "WHZ_calc") {
           boxmean = "sd",
           hovertemplate = paste0("<b>%{x}</b><br>Z-score : %{y:.2f}<extra></extra>")
   ) |>
-    add_hline(y = -2, line_color = "#E67E22", line_dash = "dash", line_width = 1.5,
-              annotation_text = "Seuil -2 SD", annotation_font = list(color = "#E67E22", size = 10)) |>
-    add_hline(y = -3, line_color = "#C0392B", line_dash = "dot", line_width = 1.5,
-              annotation_text = "Seuil -3 SD", annotation_font = list(color = "#C0392B", size = 10)) |>
     layout(
       title = list(text = paste0("<b>", ind_label, " par tranche d'âge</b>"),
                    font = list(size = 13, color = "#00426A"), x = 0),
       xaxis = list(title = "Tranche d'âge"),
       yaxis = list(title = paste("Z-score", ind_label), gridcolor = "#f0f0f0"),
+      shapes = list(
+        list(type = "line", x0 = 0, x1 = 1, xref = "paper", y0 = -2, y1 = -2,
+             line = list(color = "#E67E22", dash = "dash", width = 1.5)),
+        list(type = "line", x0 = 0, x1 = 1, xref = "paper", y0 = -3, y1 = -3,
+             line = list(color = "#C0392B", dash = "dot", width = 1.5))
+      ),
+      annotations = list(
+        list(x = 1, y = -2, xref = "paper", yref = "y",
+             text = "Seuil -2 SD", showarrow = FALSE,
+             xanchor = "right", yanchor = "bottom",
+             font = list(color = "#E67E22", size = 10)),
+        list(x = 1, y = -3, xref = "paper", yref = "y",
+             text = "Seuil -3 SD", showarrow = FALSE,
+             xanchor = "right", yanchor = "bottom",
+             font = list(color = "#C0392B", size = 10))
+      ),
       showlegend = FALSE,
       plot_bgcolor = "white", paper_bgcolor = "white"
     )

@@ -75,7 +75,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_temporel_expert.R` | Expert temporel (7 techniques) |
 | `check_mod_uni_biv.R` | Uni/bivarié (design, tests, exports) |
 | `check_mod_wash.R` | WASH |
-| `check_mod_zscore.R` | Z-scores |
+| `check_mod_zscore.R` | Z-scores OMS (LMS/SD23, flags, MUAC, qualité 10 critères, exports) |
 
 Les checks des connecteurs n'utilisent aucun secret réel : SQL s'exécute sur
 une base SQLite temporaire (schéma, requêtes, garde lecture seule,
@@ -93,7 +93,16 @@ approfondis couvrent l'ensemble des sorties : `check_mod_menage.R` (44 IDs UI,
 40 sorties, 14 prévalences stratifiées et export Excel), `check_mod_dplyr.R`
 (60 IDs, 26 sorties : tous les verbes, pivots, `across`, 5 graphiques et
 4 exports) et `check_mod_zscore.R` (43 IDs, 42 sorties : 18 graphiques Plotly,
-8 tableaux DT, 6 cartes HTML et 4 exports réels). `check_mod_accueil.R` couvre
+8 tableaux DT, 6 cartes HTML et 4 exports réels). Ce dernier recalcule
+indépendamment la formule LMS/SD23 ligne à ligne, les flags SMART, le résumé,
+les dix critères de qualité, les prévalences MUAC avec Wilson, les tranches
+d'âge, les narratifs OMS et le rapport. Le scénario de position de mesure
+vérifie la conversion +0,7/−0,7 cm et la bascule WFL/WFH à 24 mois ; le
+scénario dégradé couvre sexe unique, âge absent et MUAC insuffisant. Le check
+a révélé que `add_vline` et `add_hline` ne sont pas exportés par plotly 4.12 :
+les trois graphiques MUAC et le boxplot par âge étaient silencieusement vides,
+désormais construits avec des `shapes` et des `annotations`.
+`check_mod_accueil.R` couvre
 20 IDs, 35 sorties et 7 exports réels, dont le tableau croisé rCSI × FCS, la
 carte de double vulnérabilité avec GADM simulé et le rapport automatique.
 `check_mod_infer.R` couvre 33 IDs, 45 sorties (15 sélecteurs dynamiques, les
