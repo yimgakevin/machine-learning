@@ -48,7 +48,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_clust.R` | Clustering |
 | `check_mod_dashboard_exec.R` | Dashboard exécutif (score, alertes, priorités) |
 | `check_mod_database_sql.R` | Connecteur SQL |
-| `check_mod_descoms.R` | Statistiques descriptives |
+| `check_mod_descoms.R` | Statistiques descriptives (tableau OMS, 7 moteurs experts) |
 | `check_mod_dhis2.R` | Connecteur DHIS2 |
 | `check_mod_dplyr.R` | Exploration dplyr |
 | `check_mod_epidemio.R` | Épidémiologie |
@@ -143,6 +143,18 @@ courte, backtest refusé sous 8 périodes, absence de date ou de variable
 numérique). Le check a révélé que le libellé ARIMA utilisait `arma[1:3]`
 (p, q, P) au lieu de (p, d, q) : un helper `forecast_arima_label()` restitue
 désormais les ordres non saisonniers et saisonniers.
+`check_mod_descoms.R` couvre 29 IDs, 20 sorties et 8 scénarios. Le tableau OMS
+est vérifié en mode global puis stratifié par sexe, avec et sans p-values, y
+compris les moyennes/écarts-types, les effectifs et l'export Word réel
+(`word/document.xml`). Les scores Z contrôlent les six boxplots et les neuf
+lignes de seuils OMS (-2, -3, 0). Les sept moteurs experts sont recalculés
+indépendamment : bootstrap (500 rééchantillons, graine 4827, dix statistiques),
+quinze mesures robustes, six tests de normalité et sensibilité à alpha,
+cinq méthodes d'outliers, cinq lois triées par AIC, profil par groupe et
+corrélations Spearman avec ajustement BH puis sans ajustement. Les garde-fous
+couvrent les seuils minimaux (5, 8, 10, 20 et 5 observations), le groupe absent
+et le pourcentage de NA. Les huit blocs correspondants sont aussi verrouillés
+par `tests/testthat/test-desc_expert.R`.
 `check_mod_audit_trail.R` couvre 18 IDs, 17 sorties et 6 exports réels, avec un
 fichier JSONL temporaire : statistiques, timeline, intégrité MD5 des données,
 chaîne SHA-256 du magasin persistant et exports session/persistant.
