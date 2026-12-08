@@ -9,9 +9,11 @@
 # ═══════════════════════════════════════════════════════════════════════════════
 
 suppressPackageStartupMessages({
-  for (pkg in c("pROC", "caret", "ROSE", "ResourceSelection", "nnet", "kernlab")) {
-    tryCatch(library(pkg, character.only = TRUE, quietly = TRUE, warn.conflicts = FALSE),
-             error = function(e) { nutri_log_error("module_predictif.R:14", e); message("\u26a0\ufe0f ", pkg, " non disponible") })
+  for (pkg in c("pROC", "caret", "ROSE", "nnet", "kernlab")) {
+    if (requireNamespace(pkg, quietly = TRUE)) {
+      tryCatch(library(pkg, character.only = TRUE, quietly = TRUE, warn.conflicts = FALSE),
+               error = function(e) { nutri_log_error("module_predictif.R:14", e); message("\u26a0\ufe0f ", pkg, " non disponible") })
+    }
   }
 })
 
@@ -153,7 +155,9 @@ run_predictive_pipeline <- function(d, outcome, predictors,
   # L'équilibrage synthétique casse l'alignement des grappes : on le désactive
   # lorsque le CV groupé est demandé.
   balancing_skipped <- is_binary && imbalance_ratio > 2 && use_group
-  train_bal <- if (is_binary && imbalance_ratio > 2 && !use_group) {
+  rose_ok <- requireNamespace("ROSE", quietly = TRUE)
+  balancing_applied <- is_binary && imbalance_ratio > 2 && !use_group && rose_ok
+  train_bal <- if (balancing_applied) {
     tryCatch(ovun.sample(.y ~ ., data = train_data, method = "both", seed = seed)$data,
              error = function(e) { nutri_log_error("module_predictif.R:run_predictive_pipeline", e); train_data })
   } else train_data
@@ -319,7 +323,9 @@ run_predictive_pipeline <- function(d, outcome, predictors,
     train_groups    = train_groups,
     test_groups     = test_groups,
     idx_train       = idx_train,
-    balancing_skipped = balancing_skipped
+    balancing_skipped = balancing_skipped,
+    balancing_applied = balancing_applied,
+    rose_available = rose_ok
   )
 }
 
@@ -586,6 +592,37 @@ plot_gain_lift <- function(pipeline_res, model_name = NULL) {
 # ═══════════════════════════════════════════════════════════════════════════════
 # 7. CALIBRATION (Hosmer-Lemeshow)
 # ═══════════════════════════════════════════════════════════════════════════════
+# Test de Hosmer-Lemeshow en base R : groupes de tailles quasi égales après
+# tri sur la probabilité prédite, puis chi² sur les effectifs observés/attendus.
+# `g` est réduit si les probabilités ne permettent pas de former g groupes.
+hosmer_lemeshow <- function(obs, pred, g = 10) {
+  obs <- as.numeric(obs); pred <- as.numeric(pred)
+  keep <- is.finite(obs) & is.finite(pred)
+  obs <- obs[keep]; pred <- pred[keep]
+  if (length(obs) < 3) stop("Effectif insuffisant pour Hosmer-Lemeshow")
+  if (!all(obs %in% c(0, 1))) stop("La cible doit être binaire (0/1)")
+  g <- max(2L, min(as.integer(g), length(obs)))
+  ord <- order(pred)
+  grp <- integer(length(obs))
+  grp[ord] <- ceiling(seq_along(obs) * g / length(obs))
+  grp <- droplevels(factor(grp))
+  n_j <- as.numeric(table(grp))
+  o1 <- as.numeric(tapply(obs, grp, sum))
+  e1 <- as.numeric(tapply(pred, grp, sum))
+  o0 <- n_j - o1
+  e0 <- n_j - e1
+  ok <- e1 > 0 & e0 > 0
+  if (sum(ok) < 2) stop("Trop peu de groupes exploitables")
+  stat <- sum((o1[ok] - e1[ok])^2 / e1[ok] + (o0[ok] - e0[ok])^2 / e0[ok])
+  df <- sum(ok) - 2L
+  list(
+    statistic = stat,
+    parameter = df,
+    p.value = stats::pchisq(stat, df = df, lower.tail = FALSE),
+    groups = sum(ok)
+  )
+}
+
 plot_calibration <- function(pipeline_res, model_name = NULL) {
   if (!pipeline_res$is_binary) return(plotly_empty())
   res <- pipeline_res$results
@@ -598,8 +635,10 @@ plot_calibration <- function(pipeline_res, model_name = NULL) {
     mutate(decile = ntile(pred, 10)) |>
     group_by(decile) |>
     summarise(moy_predit = mean(pred), moy_observe = mean(obs), n = n(), .groups = "drop")
-  hl     <- tryCatch(hoslem.test(obs, pp), error = function(e) { nutri_log_error("module_predictif.R:plot_calibration", e); NULL })
+  hl     <- tryCatch(hosmer_lemeshow(obs, pp), error = function(e) { nutri_log_error("module_predictif.R:plot_calibration", e); NULL })
   hl_lab <- if (!is.null(hl)) paste0("Hosmer-Lemeshow p = ", round(hl$p.value, 4)) else ""
+  title_txt <- paste0("Calibration \u2014 ", model_name)
+  if (nzchar(hl_lab)) title_txt <- paste0(title_txt, " \u00b7 ", hl_lab)
   p <- ggplot(df, aes(x = moy_predit, y = moy_observe)) +
     geom_abline(linetype = "dashed", color = "gray60") +
     geom_line(color = "#008DC9", linewidth = 1.1) +
@@ -607,7 +646,7 @@ plot_calibration <- function(pipeline_res, model_name = NULL) {
     scale_x_continuous(labels = scales::percent, limits = c(0, 1)) +
     scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
     labs(x = "Probabilit\u00e9 pr\u00e9dite", y = "Proportion observ\u00e9e",
-         title = paste0("Calibration \u2014 ", model_name), subtitle = hl_lab) +
+         title = title_txt) +
     theme_minimal(base_size = 11)
   ggplotly(p)
 }

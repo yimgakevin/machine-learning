@@ -109,6 +109,8 @@ Suggests:
     RPostgres,
     RMariaDB,
     odbc,
+    kernlab,
+    ROSE,
     waiter,
     testthat (>= 3.0.0),
     shinytest2,

@@ -155,6 +155,23 @@ corrélations Spearman avec ajustement BH puis sans ajustement. Les garde-fous
 couvrent les seuils minimaux (5, 8, 10, 20 et 5 observations), le groupe absent
 et le pourcentage de NA. Les huit blocs correspondants sont aussi verrouillés
 par `tests/testthat/test-desc_expert.R`.
+`check_mod_predictif.R` couvre 73 IDs, 61 sorties et 4 scénarios. Le scénario
+binaire GLM + Random Forest recalcule indépendamment les 14 métriques, la
+matrice de confusion, les courbes ROC/PR, gain et lift, la calibration, les
+importances varImp et par permutation, le seuil de Youden, les courbes
+d'apprentissage, la stabilité multi-seeds, le PDP, le scoring batch et huit
+exports réels (métriques CSV, prédictions, Excel à sept feuilles, PNG ROC,
+PNG 300 dpi, PDF, RDS et données scorées). Le deuxième scénario vérifie le CV
+groupé : grappes entières, folds 66/67/69, aucune fuite et ROSE désactivé. Le
+troisième contrôle les 9 métriques macro multiclasse et les sorties
+conditionnelles. Le quatrième verrouille les garde-fous (cible à un seul
+niveau, split groupé impossible). Le check a révélé trois défauts : l'export
+PNG ROC utilisait le rendu Plotly au lieu du ggplot et produisait `NULL` ;
+Hosmer-Lemeshow appelait `hoslem.test` d'un `ResourceSelection` ni déclaré ni
+installé, remplacé par un `hosmer_lemeshow()` pur et testé ; l'UI proposait SVM
+dès que `e1071` était présent alors que caret exige `kernlab`, et ROSE sans
+vérifier son installation. Les neuf tests correspondants sont dans
+`tests/testthat/test-predictif_expert.R`.
 `check_mod_audit_trail.R` couvre 18 IDs, 17 sorties et 6 exports réels, avec un
 fichier JSONL temporaire : statistiques, timeline, intégrité MD5 des données,
 chaîne SHA-256 du magasin persistant et exports session/persistant.
@@ -227,7 +244,9 @@ et les bigrammes. Le second scénario conserve casse et ponctuation d'une colonn
 secondaire ; le troisième neutralise sept sorties sur un corpus vide. Le check a
 révélé que la case « racinisation » échouait : `tm::stemDocument` exigeait
 `SnowballC`, absent du `renv.lock`. Le helper appelle désormais explicitement
-`SnowballC::wordStem`, la dépendance est déclarée et verrouillée (117 packages).
+`SnowballC::wordStem`, la dépendance est déclarée et verrouillée. Les deux
+moteurs optionnels `ROSE` et `kernlab` sont déclarés en `Suggests` ;
+`check_dependencies` compte 119 packages utilisés, tous déclarés.
 `check_mod_survie.R` couvre 24 IDs, 19 sorties et 2 scénarios. Les valeurs sont
 recalculées indépendamment avec `survival` : effectifs, log-rank, médianes et
 IC, coefficients et performance du Cox, table de Schoenfeld, résidus et

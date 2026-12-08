@@ -416,7 +416,7 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         glm = TRUE,
         rf  = requireNamespace("randomForest", quietly = TRUE),
         xgb = requireNamespace("xgboost", quietly = TRUE),
-        svm = requireNamespace("e1071", quietly = TRUE),
+        svm = requireNamespace("kernlab", quietly = TRUE),
         knn = requireNamespace("class", quietly = TRUE)
       )
       if (is_binary()) {
@@ -444,9 +444,14 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
 
     output$options_ui <- renderUI({
       if (is_binary()) {
+        rose_ok <- requireNamespace("ROSE", quietly = TRUE)
         tagList(
-          checkboxInput(ns("auto_balance"),
-                        "R\u00e9\u00e9quilibrer classes (ROSE)", TRUE),
+          if (rose_ok)
+            checkboxInput(ns("auto_balance"),
+                          "R\u00e9\u00e9quilibrer classes (ROSE)", TRUE)
+          else
+            tags$div(style = "font-size:11px;color:#888;", icon("info-circle"),
+                     " ROSE non install\u00e9 : r\u00e9\u00e9quilibrage indisponible."),
           checkboxInput(ns("optimal_threshold"),
                         "Seuil optimal (Youden)", TRUE)
         )
@@ -538,7 +543,11 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
         if (r$is_binary && r$imbalance_ratio > 2)
           if (isTRUE(r$balancing_skipped))
             tags$span(style = "color:#666;", tags$br(), "ROSE non appliqu\u00e9 (CV group\u00e9)")
-          else tags$span(style = "color:#e88400;", tags$br(), "\u26a0 ROSE appliqu\u00e9")
+          else if (!isTRUE(r$rose_available))
+            tags$span(style = "color:#666;", tags$br(), "ROSE non install\u00e9 \u2014 r\u00e9\u00e9quilibrage ignor\u00e9")
+          else if (isTRUE(r$balancing_applied))
+            tags$span(style = "color:#e88400;", tags$br(), "\u26a0 ROSE appliqu\u00e9")
+          else tags$span(style = "color:#666;", tags$br(), "ROSE non appliqu\u00e9")
       )
     })
 
@@ -910,9 +919,8 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       r <- res$results[[input$model_calib]]; req(!is.null(r))
       oc  <- res$outcome_col %||% ".y"
       obs <- as.numeric(res$test_data[[oc]]) - 1
-      hl <- tryCatch(hoslem.test(obs, r$pred_prob), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
-      if (is.null(hl)) hl <- tryCatch(hoslem.test(obs, r$pred_prob, g = 5), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
-      if (is.null(hl)) hl <- tryCatch(hoslem.test(obs, r$pred_prob, g = 3), error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
+      hl <- tryCatch(hosmer_lemeshow(obs, r$pred_prob),
+                     error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       brier <- tryCatch({
         pp <- r$pred_prob
         if (is.null(pp)) NA_real_ else mean((pp - obs)^2, na.rm = TRUE)
@@ -1173,8 +1181,11 @@ predictifServer <- function(id, df_f, map_cols, lang = reactive("fr")) {
       content = function(file) {
         res <- pipeline_res(); req(!is.null(res), res$is_binary)
         tryCatch({
-          p <- plot_roc_compare(res)
-          if (inherits(p, "gg")) ggsave(file, p, width = 10, height = 7, dpi = 200)
+          # gg_roc_simple() renvoie un ggplot ; plot_roc_compare() est un objet
+          # Plotly et ne peut pas etre sauvegarde par ggsave().
+          p <- gg_roc_simple(res)
+          req(!is.null(p))
+          ggsave(file, p, width = 10, height = 7, dpi = 200)
         }, error = function(e) { nutri_log_error("mod_predictif.R:predictifServer", e); NULL })
       })
 
