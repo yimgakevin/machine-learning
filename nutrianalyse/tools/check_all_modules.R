@@ -1,4 +1,4 @@
-# Vérifie les 39 checks en isolation, un processus R par module ou moteur expert.
+# Vérifie les 38 checks en isolation, un processus R par module ou moteur expert.
 # Utilisé en local et par la CI pour éviter les régressions d'UI ou de serveur.
 
 root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)

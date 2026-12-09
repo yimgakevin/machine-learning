@@ -7,7 +7,7 @@
 | `check_app.R` | Charge le setup, construit l'UI et définit `server()` sans lancer l'app. |
 | `check_server.R` | Exécute `server()` dans une session mock `shiny::testServer`. |
 | `check_expert_modules.R` | Exécute les onglets experts des 10 modules remontés sur un jeu synthétique. |
-| `check_all_modules.R` | Lance les 39 `tools/check_mod_*.R` en isolation (modules, expert temporel et connecteurs). |
+| `check_all_modules.R` | Lance les 38 `tools/check_mod_*.R` en isolation (modules et connecteurs). |
 | `benchmark_expert.R` | Micro-benchmark des helpers experts (IC, design, qualité, tests, bootstrap). |
 | `run_tests.R` | Lance la suite `tests/testthat`. |
 | `manage_users.R` | Gère `config/users.rds` : `list`, `add`, `passwd`, `remove`. |
@@ -56,7 +56,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_handicap.R` | Handicap (Washington Group) |
 | `check_mod_import.R` | Import de données |
 | `check_mod_infer.R` | Inférence |
-| `check_mod_iycf.R` | IYCF |
+| `check_mod_iycf.R` | IYCF (indicateurs, design, verdict, exports) |
 | `check_mod_menage.R` | Ménage / protection |
 | `check_mod_mortalite.R` | Mortalité |
 | `check_mod_odk_central.R` | Connecteurs ODK Central / KoboToolbox |
@@ -72,7 +72,6 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_secu_alim.R` | Sécurité alimentaire |
 | `check_mod_survie.R` | Analyse de survie (KM, Cox, PH, exports) |
 | `check_mod_temporal_tests.R` | Tests temporels (proportions, 7 onglets expert) |
-| `check_mod_temporel_expert.R` | Expert temporel (7 techniques) |
 | `check_mod_uni_biv.R` | Uni/bivarié (design, tests, exports) |
 | `check_mod_wash.R` | WASH |
 | `check_mod_zscore.R` | Z-scores OMS (LMS/SD23, flags, MUAC, qualité 10 critères, exports) |
@@ -122,6 +121,16 @@ ajustée est reproduite par l'estimateur de Bruzzi et par un bootstrap seedé
 (seed 7193, 1000 réplications). Les scénarios couvrent les garde-fous d'effectif,
 le refus des tableaux 3×2/2×3, la neutralité des sorties et les exports réels
 CSV, Excel et PNG.
+`check_mod_iycf.R` couvre 45 IDs, 63 sorties et 3 scénarios : il recalcule les
+14 indicateurs par tranche d'âge (IC de Wilson indépendants), les écarts aux
+cibles, le score du verdict et son IC 90 % simulé (2000 tirages, seed
+20261120), les strates, l'équité sur 13 indicateurs, les trois vagues, les
+contrôles qualité et le profil par âge. La table enfants est comparée
+ligne à ligne et les exports Excel/CSV sont lus pour vérifier les feuilles, les
+effectifs et le masquage `n < 30`. Le scénario design reconstruit le plan de
+sondage avec `survey` et compare prévalences, IC, DEFF et chi² ajusté. Le check
+a révélé deux défauts réels : l'ANC4 binaire oui/non n'était jamais détecté et
+les vagues libellées (« R1 », « R2 »…) perdaient la tendance ajustée au design.
 `check_mod_accueil.R` couvre
 20 IDs, 35 sorties et 7 exports réels, dont le tableau croisé rCSI × FCS, la
 carte de double vulnérabilité avec GADM simulé et le rapport automatique.

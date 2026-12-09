@@ -218,6 +218,15 @@ iycf_count <- function(x) {
   list(value = v, known = known, n_known = sum(known), values = sort(unique(v[known])))
 }
 
+# Une colonne ANC4 peut être un nombre de visites (0, 1, 2, ...) ou un
+# indicateur binaire (oui/non, 0/1). Le codage binaire ne doit pas être lu
+# comme un comptage : seul un comptage contenant au moins une valeur > 1
+# déclenche le seuil « >= 4 visites ».
+iycf_anc_is_count <- function(x) {
+  cnt <- iycf_count(x)
+  all(cnt$known | is.na(x)) && any(cnt$known) && any(cnt$value > 1)
+}
+
 iycf_match_col <- function(d, candidates, exclude = character()) {
   nms <- names(d)
   if (length(nms) == 0 || length(candidates) == 0) return(NULL)
@@ -354,7 +363,8 @@ iycf_detect_columns <- function(d, overrides = list(), use_design = TRUE) {
     if (!is.null(col) && col %in% names(d)) {
       if (key == "anc4") {
         info <- iycf_count(d[[col]])
-        valid <- info$n_known > 0
+        bin <- iycf_binary(d[[col]])
+        valid <- if (iycf_anc_is_count(d[[col]])) info$n_known > 0 else bin$n_known > 0
       } else {
         info <- iycf_binary(d[[col]])
         valid <- info$n_known > 0
@@ -376,14 +386,21 @@ iycf_resolve_indicators <- function(d, det) {
     col <- det$columns[[key]]
     if (is.null(col) || !col %in% names(d)) next
     if (key == "anc4") {
-      bin <- iycf_binary(d[[col]])
-      if (bin$n_known > 0 && all(bin$values %in% c(0, 1, FALSE, TRUE))) {
-        pos <- bin$pos
-        valid <- bin$known
-      } else {
-        cnt <- iycf_count(d[[col]])
+      x <- d[[col]]
+      if (iycf_anc_is_count(x)) {
+        cnt <- iycf_count(x)
         pos <- cnt$known & cnt$value >= 4
         valid <- cnt$known
+      } else {
+        bin <- iycf_binary(x)
+        if (bin$n_known > 0) {
+          pos <- bin$pos
+          valid <- bin$known
+        } else {
+          cnt <- iycf_count(x)
+          pos <- cnt$known & cnt$value >= 4
+          valid <- cnt$known
+        }
       }
     } else {
       bin <- iycf_binary(d[[col]])
@@ -1179,7 +1196,14 @@ calc_iycf_rounds <- function(iycf_res, key, round_var, d) {
       rid <- iycf_res$design_info$row_id
       des <- iycf_res$design_info$design
       des$variables$.iycf_pos <- as.integer(r$pos[rid])
-      des$variables$.iycf_round_num <- suppressWarnings(as.numeric(rd[rid]))
+      round_num <- suppressWarnings(as.numeric(rd))
+      # Les vagues peuvent être libellées (« R1 », « R2 », « vague 3 ») :
+      # on les convertit en scores ordinaux au lieu de les perdre en NA.
+      if (all(is.na(round_num[!is.na(rd)]))) {
+        lv <- sort(unique(rd[!is.na(rd)]))
+        round_num <- match(rd, lv)
+      }
+      des$variables$.iycf_round_num <- round_num[rid]
       des$variables$.iycf_valid <- as.integer(r$mask[rid] & is.finite(des$variables$.iycf_round_num))
       sub <- tryCatch(subset(des, .iycf_valid == 1), error = nutri_fallback("module_iycf.R:calc_iycf_rounds", NULL))
       if (!is.null(sub) && length(unique(sub$variables$.iycf_round_num)) >= 3) {
