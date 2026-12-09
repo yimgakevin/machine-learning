@@ -51,7 +51,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_descoms.R` | Statistiques descriptives (tableau OMS, 7 moteurs experts) |
 | `check_mod_dhis2.R` | Connecteur DHIS2 |
 | `check_mod_dplyr.R` | Exploration dplyr |
-| `check_mod_epidemio.R` | Épidémiologie |
+| `check_mod_epidemio.R` | Épidémiologie (2×2, MH, logistique, Poisson, PAF) |
 | `check_mod_explor.R` | Exploration |
 | `check_mod_handicap.R` | Handicap (Washington Group) |
 | `check_mod_import.R` | Import de données |
@@ -110,6 +110,18 @@ la CAH et DBSCAN sont comparés à leurs partitions déterministes, et la qualit
 est recalculée variable par variable. Les scénarios couvrent aussi la colonne
 constante, le minimum de 10 lignes, le masquage `n < 30` et les exports réels
 CSV/Excel.
+`check_mod_epidemio.R` couvre 66 IDs et 35 sorties : il recalcule le tableau 2×2
+strict (RR, OR, PAF, FAE, RAR, NNT, χ², Fisher), la multi-exposition (les
+variables à plus de deux niveaux sont ignorées), Cochran-Armitage avec scores
+ordonnés, Mantel-Haenszel (OR commun et χ² de continuité identiques à
+`mantelhaen.test`), le screening univarié, la logistique multivariée (OR et IC de
+profil, AIC/BIC, R² de McFadden et Nagelkerke, Hosmer-Lemeshow, AUC, VIF), le
+Poisson (IRR, déviance, surdispersion), la dose-réponse continue, l'interaction
+(LRT et RERI) et l'hétérogénéité (Q, I², tau², effets fixe/aléatoire). La PAF
+ajustée est reproduite par l'estimateur de Bruzzi et par un bootstrap seedé
+(seed 7193, 1000 réplications). Les scénarios couvrent les garde-fous d'effectif,
+le refus des tableaux 3×2/2×3, la neutralité des sorties et les exports réels
+CSV, Excel et PNG.
 `check_mod_accueil.R` couvre
 20 IDs, 35 sorties et 7 exports réels, dont le tableau croisé rCSI × FCS, la
 carte de double vulnérabilité avec GADM simulé et le rapport automatique.

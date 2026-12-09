@@ -6,7 +6,9 @@
 # ── Tableau 2×2 complet ───────────────────────────────────────────────────────
 analyse_2x2 <- function(exposed, outcome, conf_level = 0.95) {
   tbl <- table(exposed, outcome)
-  if (ncol(tbl) < 2 || nrow(tbl) < 2) return(NULL)
+  # Un tableau 2×2 strict : au-delà de deux niveaux, les mesures RR/OR
+  # n'ont pas de sens et les lignes/colonnes suivantes seraient ignorées.
+  if (ncol(tbl) != 2 || nrow(tbl) != 2) return(NULL)
 
   # Recodage : exposé=1 en ligne 1, cas=1 en colonne 1
   a <- tbl[2, 2]; b <- tbl[2, 1]

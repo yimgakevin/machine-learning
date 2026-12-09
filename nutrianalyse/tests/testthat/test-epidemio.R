@@ -28,9 +28,29 @@ test_that("analyse_2x2 reproduit un tableau à résultat analytique connu", {
   expect_equal(res$r_nexp, 0.10, tolerance = 1e-8)
 })
 
-test_that("analyse_2x2 retourne NULL si tableau < 2x2", {
-  res <- analyse_2x2(c(1, 1, 1), c(1, 1, 1))
-  expect_null(res)
+test_that("analyse_2x2 retourne NULL hors tableau 2x2 strict", {
+  expect_null(analyse_2x2(c(1, 1, 1), c(1, 1, 1)))
+
+  # Trois niveaux d'exposition ne doivent pas être réduits aux deux premiers.
+  set.seed(7352)
+  d <- data.frame(
+    exposition = sample(c("A", "B", "C"), 90, replace = TRUE),
+    outcome = rbinom(90, 1, 0.3)
+  )
+  expect_null(analyse_2x2(d$exposition, d$outcome))
+  expect_null(analyse_2x2(d$outcome, d$exposition))
+})
+
+test_that("multi_exposition ignore les variables non binaires", {
+  set.seed(2848)
+  d <- data.frame(
+    exp1 = rbinom(120, 1, 0.3),
+    tri = sample(c("A", "B", "C"), 120, replace = TRUE),
+    outcome = rbinom(120, 1, 0.2)
+  )
+  res <- multi_exposition(d, c("exp1", "tri"), "outcome")
+  expect_equal(nrow(res), 1)
+  expect_equal(res$Exposition, "exp1")
 })
 
 test_that("multi_exposition traite plusieurs variables", {
