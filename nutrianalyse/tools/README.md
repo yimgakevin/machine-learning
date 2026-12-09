@@ -45,7 +45,7 @@ au premier échec. La CI exécute ce script après les tests unitaires.
 | `check_mod_advanced_nlp.R` | NLP avancé (sentiments, LDA, nettoyage, exports) |
 | `check_mod_anemie.R` | Anémie |
 | `check_mod_audit_trail.R` | Journal d'audit persistant |
-| `check_mod_clust.R` | Clustering |
+| `check_mod_clust.R` | Clustering (k optimal, PCA, CAH/DBSCAN, ARI bootstrap, qualité, exports) |
 | `check_mod_dashboard_exec.R` | Dashboard exécutif (score, alertes, priorités) |
 | `check_mod_database_sql.R` | Connecteur SQL |
 | `check_mod_descoms.R` | Statistiques descriptives (tableau OMS, 7 moteurs experts) |
@@ -102,6 +102,14 @@ scénario dégradé couvre sexe unique, âge absent et MUAC insuffisant. Le chec
 a révélé que `add_vline` et `add_hline` ne sont pas exportés par plotly 4.12 :
 les trois graphiques MUAC et le boxplot par âge étaient silencieusement vides,
 désormais construits avec des `shapes` et des `annotations`.
+`check_mod_clust.R` couvre 23 IDs et 18 sorties : il recalcule le k optimal par
+silhouette indépendante, vérifie la partition k-means contre l'optimum seedé et
+l'inertie intra-cluster, reconstruit les coordonnées PCA, les profils et la
+courbe de stabilité. Le bootstrap ARI est répliqué exactement avec le seed 2026,
+la CAH et DBSCAN sont comparés à leurs partitions déterministes, et la qualité
+est recalculée variable par variable. Les scénarios couvrent aussi la colonne
+constante, le minimum de 10 lignes, le masquage `n < 30` et les exports réels
+CSV/Excel.
 `check_mod_accueil.R` couvre
 20 IDs, 35 sorties et 7 exports réels, dont le tableau croisé rCSI × FCS, la
 carte de double vulnérabilité avec GADM simulé et le rapport automatique.
