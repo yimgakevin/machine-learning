@@ -122,7 +122,8 @@ mod_longitudinales_ui <- function(id) {
                     shiny::icon("info-circle"),
                     " IC 95% de Garwood (Poisson exact). Chaque barre = un groupe/bras."
                   ),
-                  plotly::plotlyOutput(ns("plot_incidence"), height = "380px")
+                  plotly::plotlyOutput(ns("plot_incidence"), height = "380px"),
+                  shiny::uiOutput(ns("inc_interpretation"))
                 )
               )
             ),
@@ -131,6 +132,8 @@ mod_longitudinales_ui <- function(id) {
                 bs4Dash::bs4Card(
                   title = "Tableau des taux d'incidence",
                   status = "secondary", solidHeader = FALSE, width = 12,
+                  shiny::downloadButton(ns("dl_incidence"), "CSV",
+                    class = "btn-sm btn-outline-primary mb-2"),
                   DT::DTOutput(ns("table_incidence"))
                 )
               )
@@ -243,6 +246,8 @@ mod_longitudinales_ui <- function(id) {
                 bs4Dash::bs4Card(
                   title = "Tableau de résumé par visite",
                   status = "secondary", solidHeader = FALSE, width = 12,
+                  shiny::downloadButton(ns("dl_biomarker"), "CSV",
+                    class = "btn-sm btn-outline-primary mb-2"),
                   DT::DTOutput(ns("table_biomarker"))
                 )
               )
@@ -429,7 +434,19 @@ mod_longitudinales_ui <- function(id) {
 mod_longitudinales_server <- function(id, df = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-    rv <- shiny::reactiveValues(data = NULL)
+    rv <- shiny::reactiveValues(data = NULL, inc_res = NULL, traj_res = NULL)
+
+    # Garde explicite : un clic sans données chargées ne doit pas échouer
+    # en silence (ancien comportement de req()).
+    exige_donnees <- function() {
+      if (is.null(rv$data)) {
+        shinyWidgets::sendSweetAlert(session, title = "Aucune donnée",
+          text = "Chargez d'abord des données (bouton « Charger » en haut du module).",
+          type = "warning")
+        return(FALSE)
+      }
+      TRUE
+    }
 
     # Palette de couleurs
     COLORS <- c("#e74c3c","#3498db","#27ae60","#f39c12","#9b59b6","#1abc9c")
@@ -464,22 +481,36 @@ mod_longitudinales_server <- function(id, df = NULL) {
       cols_cat <- cols[sapply(rv$data, function(x)
         is.character(x) || is.factor(x))]
 
+      # Sélection par défaut intelligente : préférer les variables au sens
+      # attendu (événement = « episode », temps = « jours_suivi »...) plutôt
+      # que la 1re colonne numérique venue (âge !).
+      pref <- function(prefs, candidats) {
+        m <- intersect(prefs, candidats)
+        if (length(m)) m[1] else candidats[1]
+      }
+      ev_cand <- if (length(cols_bin) > 0) cols_bin else cols_num
       shinyWidgets::updatePickerInput(session, "var_event",
-        choices = if (length(cols_bin)>0) cols_bin else cols_num,
-        selected = if (length(cols_bin)>0) cols_bin[1] else cols_num[1])
+        choices = ev_cand,
+        selected = pref(c("episode", "event", "evenement", "cas_positif"), ev_cand))
       shinyWidgets::updatePickerInput(session, "var_temps",   choices = cols_num,
-        selected = utils::head(cols_num, 1))
-      shinyWidgets::updatePickerInput(session, "var_episode", choices = cols_bin)
-      shinyWidgets::updatePickerInput(session, "var_visite_ep",choices = cols_num)
+        selected = pref(c("jours_suivi", "duree_suivi", "temps_suivi",
+                          "visite_num", "mois_suivi"), cols_num))
+      shinyWidgets::updatePickerInput(session, "var_episode", choices = cols_bin,
+        selected = pref(c("episode", "event", "evenement"), cols_bin))
+      shinyWidgets::updatePickerInput(session, "var_visite_ep",choices = cols_num,
+        selected = pref(c("visite_num", "visite", "periode"), cols_num))
       shinyWidgets::updatePickerInput(session, "var_biomarker",choices = cols_num,
-        selected = utils::head(cols_num, 1))
-      shinyWidgets::updatePickerInput(session, "var_temps_bio",choices = cols_num)
+        selected = pref(c("hb_g_dl", "hemoglobine_g_dl", "hemoglobine",
+                          "parasitemie_ul", "parasit_value"), cols_num))
+      shinyWidgets::updatePickerInput(session, "var_temps_bio",choices = cols_num,
+        selected = pref(c("visite_num", "jours_suivi", "visite", "temps"), cols_num))
       for (id_pick in c("var_groupe_inc","var_groupe_ret","var_groupe_bio",
                          "var_groupe_ep"))
         shinyWidgets::updatePickerInput(session, id_pick,
           choices = c("Aucun" = "", cols_cat), selected = "")
       shinyWidgets::updatePickerInput(session, "var_present",
-        choices = cols_bin)
+        choices = cols_bin,
+        selected = pref(c("present", "present_visite", "retention"), cols_bin))
     }, session, titre = "Chargement impossible", contexte = "[LONGI] chargement"))
 
     # ── KPIs ─────────────────────────────────────────────────────────────
@@ -516,7 +547,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── Taux d'Incidence (Tab 1) ───────────────────────────────────────────
     shiny::observeEvent(input$btn_incidence, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       ve <- shiny::req(input$var_event)
       vt <- shiny::req(input$var_temps)
       # Inputs fantômes : unite_temps/var_groupe_inc peuvent ne pas être
@@ -575,20 +607,69 @@ mod_longitudinales_server <- function(id, df = NULL) {
           rownames = FALSE,
           options = list(pageLength = 15, scrollX = TRUE))
       })
+      rv$inc_res <- df_res
+      output$inc_interpretation <- shiny::renderUI({
+        if (nrow(df_res) < 1) return(NULL)
+        i_max <- which.max(df_res$taux); i_min <- which.min(df_res$taux)
+        ratio <- if (!is.na(df_res$taux[i_min]) && df_res$taux[i_min] > 0)
+          df_res$taux[i_max] / df_res$taux[i_min] else NA_real_
+        shiny::div(class = "alert alert-info mt-2",
+          shiny::strong("Lecture : "),
+          if (nrow(df_res) > 1)
+            paste0("taux le plus élevé dans « ", df_res$groupe[i_max], " » (",
+                   round(df_res$taux[i_max], 2), ") vs « ", df_res$groupe[i_min],
+                   " » (", round(df_res$taux[i_min], 2), ") — ratio ",
+                   ifelse(is.na(ratio), "N/D", paste0(round(ratio, 2), "×")), ".")
+          else
+            paste0("taux global : ", round(df_res$taux[1], 2),
+                   " pour 1 000 ", un, " (", df_res$n_events[1], " événements)."))
+      })
+    }, session, titre = "Calcul d'incidence impossible", contexte = "[LONGI] incidence"))
+
+    # ── Résolution générique des variables IRR / puissance ─────────────────
+    # N'exige PAS le schéma exact des données simulées (episode/groupe/
+    # jours_suivi) : on part des variables sélectionnées dans l'UI, avec
+    # repli sur les noms usuels, et on convertit le temps selon son nom
+    # (jours → années-personnes, mois → mois-personnes).
+    resoudre_vars_irr <- function(d) {
+      choisit <- function(prefs, sel) {
+        cand <- unique(c(sel %||% "", prefs))
+        m <- intersect(cand[nzchar(cand)], names(d))
+        if (length(m)) m[1] else NA_character_
+      }
+      ve <- choisit(c("episode", "event", "evenement", "cas_positif"),
+                    input$var_episode %||% "")
+      vg <- choisit(c("groupe", "bras"),
+                    input$var_groupe_ep %||% input$var_groupe_inc %||% "")
+      vt <- choisit(c("jours_suivi", "duree_suivi", "temps_suivi", "mois_suivi"),
+                    input$var_temps %||% "")
+      conv <- if (!is.na(vt) && grepl("jour|day", vt)) 365
+              else if (!is.na(vt) && grepl("mois|month", vt)) 12 else 1
+      list(ve = ve, vg = vg, vt = vt, conv = conv,
+           unite_pt = if (conv == 365) "années-personnes"
+                      else if (conv == 12) "mois-personnes"
+                      else "unités-temps (variable sélectionnée)")
+    }
 
     # ── IRR entre groupes (person-temps, IC exact, test de Poisson) ──────
     output$irr_resultats <- shiny::renderUI({
       d <- rv$data
-      if (is.null(d) || nrow(d) == 0 ||
-          !"episode" %in% names(d) || !"groupe" %in% names(d)) {
+      if (is.null(d) || nrow(d) == 0) {
         return(shiny::div(class = "alert alert-warning",
-          " Données longitudinales requises (colonnes episode + groupe)."))
+          " Chargez des données longitudinales pour calculer l'IRR."))
+      }
+      v <- resoudre_vars_irr(d)
+      if (is.na(v$ve) || is.na(v$vg) || is.na(v$vt)) {
+        return(shiny::div(class = "alert alert-warning",
+          paste0(" Variables requises introuvables. Sélectionnez une variable",
+                 " événement (épisode), une variable de groupe et une variable",
+                 " de temps de suivi dans les paramètres ci-dessus.")))
       }
       par_groupe <- d |>
-        dplyr::group_by(groupe) |>
+        dplyr::group_by(groupe = .data[[v$vg]]) |>
         dplyr::summarise(
-          episodes = sum(episode, na.rm = TRUE),
-          pt = sum(jours_suivi, na.rm = TRUE) / 365,  # années-personnes
+          episodes = sum(as.numeric(.data[[v$ve]]), na.rm = TRUE),
+          pt = sum(as.numeric(.data[[v$vt]]), na.rm = TRUE) / v$conv,
           .groups = "drop"
         )
       if (nrow(par_groupe) < 2) {
@@ -614,8 +695,12 @@ mod_longitudinales_server <- function(id, df = NULL) {
           } else "N/D")),
         shiny::br(),
         shiny::tags$small(paste0(
-          "Événements : ", g1$episodes[1], " (", round(g1$pt[1], 1), " années-personnes) vs ",
-          g0$episodes[1], " (", round(g0$pt[1], 1), " années-personnes)")))
+          "Événements : ", g1$episodes[1], " (", round(g1$pt[1], 1), " ", v$unite_pt, ") vs ",
+          g0$episodes[1], " (", round(g0$pt[1], 1), " ", v$unite_pt, ")")),
+        shiny::br(),
+        shiny::tags$small(paste0(
+          "Variables utilisées — événement : ", v$ve, " | groupe : ", v$vg,
+          " | temps : ", v$vt, ".")))
     })
 
     # ── Puissance cohorte (événements requis) ────────────────────────────
@@ -624,23 +709,27 @@ mod_longitudinales_server <- function(id, df = NULL) {
         return(shiny::div(class = "alert alert-warning",
           " Chargez des données pour calculer la puissance observée."))
       }
+      v <- resoudre_vars_irr(rv$data)
+      if (is.na(v$ve) || is.na(v$vg) || is.na(v$vt)) return(NULL)
       # Puissance OBSERVÉE à partir des données réelles
       par_g <- rv$data |>
-        dplyr::group_by(groupe) |>
+        dplyr::group_by(groupe = .data[[v$vg]]) |>
         dplyr::summarise(
-          ep = sum(episode, na.rm = TRUE),
-          pt = sum(jours_suivi, na.rm = TRUE) / 365,
+          ep = sum(as.numeric(.data[[v$ve]]), na.rm = TRUE),
+          pt = sum(as.numeric(.data[[v$vt]]), na.rm = TRUE) / v$conv,
           .groups = "drop"
         )
       if (nrow(par_g) < 2) return(NULL)
       g1 <- par_g$ep[1]; pt1 <- par_g$pt[1]
       g0 <- par_g$ep[2]; pt0 <- par_g$pt[2]
+      if (g1 <= 0 || g0 <= 0 || pt1 <= 0 || pt0 <= 0) {
+        return(shiny::div(class = "alert alert-warning",
+          " Puissance non calculable : événements nuls ou temps de suivi nul dans un groupe."))
+      }
       irr_obs <- (g1 / pt1) / (g0 / pt0)
       se <- sqrt(1 / g1 + 1 / g0)
       z <- stats::qnorm(0.975)
-      pui <- if (irr_obs > 1)
-        stats::pnorm(abs(log(irr_obs)) / se - z) else
-        stats::pnorm(abs(log(irr_obs)) / se - z)
+      pui <- stats::pnorm(abs(log(irr_obs)) / se - z)
       couleur <- if (pui >= 0.8) "success" else if (pui >= 0.5) "warning" else "danger"
       shiny::div(class = paste0("alert alert-", couleur),
         shiny::strong("Puissance OBSERVÉE de l'étude : "),
@@ -648,15 +737,17 @@ mod_longitudinales_server <- function(id, df = NULL) {
         shiny::br(),
         shiny::tags$small(paste0("IRR observé : ", round(irr_obs, 2),
           " — événements totaux : ", g1 + g0,
-          " — puissance ≥ 80% = conclusion fiable.")))
+          " — puissance ≥ 80% = conclusion fiable.")),
+        shiny::br(),
+        shiny::tags$small(paste0(
+          "Variables : événement = ", v$ve, ", groupe = ", v$vg,
+          ", temps = ", v$vt, " (", v$unite_pt, ").")))
     })
-
-
-    }, session, titre = "Calcul d'incidence impossible", contexte = "[LONGI] incidence"))
 
     # ── Rétention (Tab 2) ──────────────────────────────────────────────────
     shiny::observeEvent(input$btn_retention, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       vp <- shiny::req(input$var_present)
       vg <- input$var_groupe_ret
 
@@ -713,13 +804,15 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── Trajectoire biomarqueur (Tab 3) ────────────────────────────────────
     shiny::observeEvent(input$btn_biomarker, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       vb <- shiny::req(input$var_biomarker)
       vt <- shiny::req(input$var_temps_bio)
       vg <- input$var_groupe_bio
 
       grp <- if (nchar(vg) > 0 && vg %in% names(d)) vg else NULL
       traj <- calculate_biomarker_trajectory(d, vt, vb, col_groupe = grp)
+      rv$traj_res <- traj
 
       output$plot_biomarker <- plotly::renderPlotly({
         p <- plotly::plot_ly()
@@ -768,7 +861,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── Épisodes par visite (Tab 4) ────────────────────────────────────────
     shiny::observeEvent(input$btn_episode, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       ve <- shiny::req(input$var_episode)
       vv <- shiny::req(input$var_visite_ep)
       vg <- input$var_groupe_ep
@@ -837,7 +931,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── [EXPERT] Modèle mixte lme4 (Tab 5) ───────────────────────────────
     shiny::observeEvent(input$btn_lme, sans_erreur(function() {
-      d   <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d   <- rv$data
       vy  <- shiny::req(input$lme_outcome)
       vt  <- shiny::req(input$lme_temps)
       vg  <- input$lme_groupe
@@ -875,7 +970,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── [EXPERT] Cochran-Armitage (Tab 6) ────────────────────────────────
     shiny::observeEvent(input$btn_ca, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       vc <- shiny::req(input$ca_var_cas)
       vo <- shiny::req(input$ca_var_ordinal)
       d$.cas <- as.integer(d[[vc]]==1)
@@ -923,7 +1019,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     # ── [EXPERT] Binomial Négatif (Tab 6) ──────────────────────────────
     shiny::observeEvent(input$btn_nb, sans_erreur(function() {
-      d   <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d   <- rv$data
       vct <- shiny::req(input$nb_var_count)
       cvs <- shiny::req(input$nb_covariables)
 
@@ -978,6 +1075,22 @@ mod_longitudinales_server <- function(id, df = NULL) {
       DT::datatable(d, rownames = FALSE,
                     options = list(pageLength = 15, scrollX = TRUE))
     })
+
+    output$dl_incidence <- shiny::downloadHandler(
+      filename = function() paste0("incidence_longi_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        shiny::req(rv$inc_res)
+        utils::write.csv(rv$inc_res, file, row.names = FALSE)
+      }
+    )
+
+    output$dl_biomarker <- shiny::downloadHandler(
+      filename = function() paste0("trajectoire_biomarkeur_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        shiny::req(rv$traj_res)
+        utils::write.csv(rv$traj_res, file, row.names = FALSE)
+      }
+    )
 
     output$dl_data <- shiny::downloadHandler(
       filename = function() paste0("longitudinale_", Sys.Date(), ".csv"),

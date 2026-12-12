@@ -118,6 +118,8 @@ mod_transversales_ui <- function(id) {
                 bs4Dash::bs4Card(
                   title = "Tableau de prévalence",
                   status = "info", solidHeader = TRUE, width = 12,
+                  shiny::downloadButton(ns("dl_prevalence"), "CSV",
+                    class = "btn-sm btn-outline-primary mb-2"),
                   DT::DTOutput(ns("table_prevalence"))
                 )
               )
@@ -127,7 +129,8 @@ mod_transversales_ui <- function(id) {
                 bs4Dash::bs4Card(
                   title = "Prévalence avec IC 95%",
                   status = "primary", solidHeader = TRUE, width = 12,
-                  plotly::plotlyOutput(ns("plot_prevalence"), height = "380px")
+                  plotly::plotlyOutput(ns("plot_prevalence"), height = "380px"),
+                  shiny::uiOutput(ns("prev_interpretation"))
                 )
               )
             ),
@@ -153,8 +156,18 @@ mod_transversales_ui <- function(id) {
               shiny::column(12,
                 bs4Dash::bs4Card(
                   title = shiny::tagList(shiny::icon("battery-three-quarters"),
-                    " Puissance — échantillon vs requis (précision ±3%)"),
+                    " Puissance — échantillon vs requis"),
                   status = "info", solidHeader = TRUE, width = 12,
+                  shiny::fluidRow(
+                    shiny::column(6,
+                      shiny::numericInput(ns("pwr_precision"),
+                        "Précision cible (%)", value = 3,
+                        min = 0.1, max = 20, step = 0.5)),
+                    shiny::column(6,
+                      shiny::numericInput(ns("pwr_deff"),
+                        "DEFF (effet de grappe)", value = 1,
+                        min = 1, step = 0.1))
+                  ),
                   shiny::uiOutput(ns("pwr_transv_resultat"))
                 )
               )
@@ -203,7 +216,8 @@ mod_transversales_ui <- function(id) {
                     " OR/RP > 1 = facteur de risque | OR/RP < 1 = facteur protecteur | ",
                     " Ligne rouge = absence d'association (OR/RP = 1)"
                   ),
-                  plotly::plotlyOutput(ns("plot_fr"), height = "420px")
+                  plotly::plotlyOutput(ns("plot_fr"), height = "420px"),
+                  shiny::uiOutput(ns("fr_interpretation"))
                 )
               )
             ),
@@ -212,6 +226,8 @@ mod_transversales_ui <- function(id) {
                 bs4Dash::bs4Card(
                   title = "Tableau des estimations",
                   status = "secondary", solidHeader = FALSE, width = 12,
+                  shiny::downloadButton(ns("dl_fr"), "CSV",
+                    class = "btn-sm btn-outline-primary mb-2"),
                   DT::DTOutput(ns("table_fr"))
                 )
               )
@@ -433,7 +449,19 @@ mod_transversales_ui <- function(id) {
 mod_transversales_server <- function(id, df = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns  <- session$ns
-    rv  <- shiny::reactiveValues(data = NULL)
+    rv  <- shiny::reactiveValues(data = NULL, prev_res = NULL, fr_res = NULL)
+
+    # Garde explicite : un clic sans données chargées ne doit pas échouer
+    # en silence (ancien comportement de req()).
+    exige_donnees <- function() {
+      if (is.null(rv$data)) {
+        shinyWidgets::sendSweetAlert(session, title = "Aucune donnée",
+          text = "Chargez d'abord des données (bouton « Charger » en haut du module).",
+          type = "warning")
+        return(FALSE)
+      }
+      TRUE
+    }
 
     # ── Chargement ────────────────────────────────────────────────────────
     shiny::observeEvent(input$btn_charger, sans_erreur(function() {
@@ -459,13 +487,24 @@ mod_transversales_server <- function(id, df = NULL) {
       })]
 
       candidats_cas <- if (length(cols_bin) > 0) cols_bin else cols_num
+      pref <- function(prefs, candidats) {
+        m <- intersect(prefs, candidats)
+        if (length(m)) m[1] else candidats[1]
+      }
+      sel_cas <- pref(c("tdr_positif", "cas_positif", "resultat_tdr",
+                        "test_positif", "positif"), candidats_cas)
 
       for (id_pick in c("var_cas","var_cas_fr","var_cas_demo","var_cas_rp"))
         shinyWidgets::updatePickerInput(session, id_pick, choices = candidats_cas,
-                                       selected = candidats_cas[1])
-      for (id_pick in c("var_strate","var_sexe","var_groupe_rp"))
+                                       selected = sel_cas)
+      for (id_pick in c("var_strate","var_groupe_rp"))
         shinyWidgets::updatePickerInput(session, id_pick, choices = cols_cat)
-      shinyWidgets::updatePickerInput(session, "var_age", choices = c(cols_cat, cols_num))
+      sex_cand <- intersect(c("sexe", "Sexe", "gender", "sexe_biologique"), cols_cat)
+      shinyWidgets::updatePickerInput(session, "var_sexe", choices = cols_cat,
+        selected = if (length(sex_cand)) sex_cand[1] else cols_cat[1])
+      age_cand <- c(cols_cat, cols_num)
+      shinyWidgets::updatePickerInput(session, "var_age", choices = age_cand,
+        selected = pref(c("age", "Age", "age_groupe", "tranche_age", "groupe_age"), age_cand))
       shinyWidgets::updatePickerInput(session, "vars_fr", choices = cols_cat,
                                      selected = utils::head(cols_cat, 5))
     }, session, titre = "Chargement impossible", contexte = "[TRANSV] chargement"))
@@ -509,7 +548,8 @@ mod_transversales_server <- function(id, df = NULL) {
 
     # ── Prévalence stratifiée (Tab 1) ────────────────────────────────────
     shiny::observeEvent(input$btn_prevalence, sans_erreur(function() {
-      d   <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d   <- rv$data
       v   <- shiny::req(input$var_cas)
       d$.cas <- as.integer(d[[v]] == 1)
 
@@ -553,6 +593,28 @@ mod_transversales_server <- function(id, df = NULL) {
             margin = list(l = 150)
           )
       })
+      rv$prev_res <- res
+      output$prev_interpretation <- shiny::renderUI({
+        shiny::div(class = "alert alert-info mt-2",
+          shiny::strong("Lecture : "),
+          if (!is.null(grp) && nrow(res) > 1) {
+            i_max <- which.max(res$prevalence); i_min <- which.min(res$prevalence)
+            paste0("prévalence la plus élevée : ", res[[grp]][i_max], " (",
+                   round(res$prevalence[i_max], 1), "%, IC95 [",
+                   round(res$lower[i_max], 1), " ; ", round(res$upper[i_max], 1),
+                   "]) ; la plus faible : ", res[[grp]][i_min], " (",
+                   round(res$prevalence[i_min], 1), "%). Écart = ",
+                   round(res$prevalence[i_max] - res$prevalence[i_min], 1),
+                   " points.")
+          } else {
+            paste0("prévalence globale : ", round(res$prevalence[1], 1),
+                   "% (IC95 [", round(res$lower[1], 1), " ; ",
+                   round(res$upper[1], 1), "]) sur ", res$n_pos[1], "/",
+                   res$n_total[1], " cas. Activez la stratification pour ",
+                   "comparer les sous-groupes.")
+          })
+      })
+    }, session, titre = "Calcul de prévalence impossible", contexte = "[TRANSV] prévalence"))
 
     # ── DEFF : effet de grappe (qualité d'échantillonnage OMS) ───────────
     output$deff_resultat <- shiny::renderUI({
@@ -601,8 +663,12 @@ mod_transversales_server <- function(id, df = NULL) {
       }
       n_reel <- nrow(d)
       p_obs <- mean(as.numeric(d[[vc]]), na.rm = TRUE)
+      precision_cible <- input$pwr_precision %||% 3
+      if (!is.finite(precision_cible) || precision_cible <= 0) precision_cible <- 3
+      deff_cible <- input$pwr_deff %||% 1
+      if (!is.finite(deff_cible) || deff_cible < 1) deff_cible <- 1
       res <- pwr_transversale(p_attendu = max(0.01, p_obs),
-                              precision = 0.03, deff = 1.0)
+                              precision = precision_cible / 100, deff = deff_cible)
       precision_reelle <- if (n_reel > 0)
         round(1.96 * sqrt(p_obs * (1 - p_obs) / n_reel) * 100, 2) else NA
       couleur <- if (n_reel >= res$n_ajuste) "success" else "warning"
@@ -613,7 +679,7 @@ mod_transversales_server <- function(id, df = NULL) {
         shiny::tags$small(paste0("Précision RÉELLE obtenue : ±",
           precision_reelle, "% (prévalence ", round(p_obs * 100, 1), "%)")),
         shiny::br(),
-        shiny::tags$small(paste0("Requis : ±3% avec DEFF=1 — ",
+        shiny::tags$small(paste0("Requis : ±", precision_cible, "% avec DEFF=", deff_cible, " — ",
           if (n_reel >= res$n_ajuste) "objectif ATTEINT ✓"
           else paste0("manque ", res$n_ajuste - n_reel, " sujets"))))
     })
@@ -638,7 +704,7 @@ mod_transversales_server <- function(id, df = NULL) {
       d$.cas <- suppressWarnings(as.integer(d[[vc]]))
       if (all(is.na(d$.cas))) return(NULL)
       lignes <- list()
-      for (v in head(colonnes, 8)) {
+      for (v in head(colonnes, 12)) {
         dd <- d |> dplyr::select(.cas, expo = dplyr::all_of(v)) |>
           tidyr::drop_na(expo)
         if (length(unique(dd$expo)) < 2) next
@@ -668,11 +734,10 @@ mod_transversales_server <- function(id, df = NULL) {
           " RP = ratio de prévalence (régression Poisson univariée)."))
     })
 
-    }, session, titre = "Calcul de prévalence impossible", contexte = "[TRANSV] prévalence"))
-
     # ── Facteurs de risque (Tab 2) ────────────────────────────────────────
     shiny::observeEvent(input$btn_fr, sans_erreur(function() {
-      d   <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d   <- rv$data
       v   <- shiny::req(input$var_cas_fr)
       vs  <- shiny::req(input$vars_fr)
       d$.cas <- as.integer(d[[v]] == 1)
@@ -692,6 +757,7 @@ mod_transversales_server <- function(id, df = NULL) {
                      "#27ae60", "#95a5a6"))
       res$y_label <- paste0(res$variable, " : ", res$category)
       res <- res[order(res$estimate, decreasing = FALSE), ]
+      rv$fr_res <- res
 
       output$plot_fr <- plotly::renderPlotly({
         plotly::plot_ly(res,
@@ -729,12 +795,29 @@ mod_transversales_server <- function(id, df = NULL) {
           DT::formatStyle("p_value",
             backgroundColor = DT::styleInterval(.05, c("#d4edda","white")))
       })
+      output$fr_interpretation <- shiny::renderUI({
+        sig <- !is.na(res$p_value) & res$p_value < 0.05
+        txt <- paste0(sum(sig), " association(s) significative(s) sur ",
+                      nrow(res), " testée(s) au seuil de 5%.")
+        if (any(sig)) {
+          i <- which(sig)[which.max(abs(log(res$estimate[sig])))]
+          txt <- paste0(txt, " Effet le plus marqué : ", res$variable[i], " — ",
+                        res$category[i], " (", input$mesure_fr, " = ",
+                        round(res$estimate[i], 2), ", p = ",
+                        round(res$p_value[i], 4), ").")
+        } else {
+          txt <- paste0(txt, " Aucune association significative détectée.")
+        }
+        shiny::div(class = "alert alert-info mt-2",
+                   shiny::strong("Lecture : "), txt)
+      })
     }, session, titre = "Analyse des facteurs de risque impossible",
       contexte = "[TRANSV] facteurs de risque"))
 
     # ── Démographie (Tab 3) ───────────────────────────────────────────────
     shiny::observeEvent(input$btn_demo, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       v  <- shiny::req(input$var_cas_demo)
       va <- input$var_age
       vs <- input$var_sexe
@@ -794,7 +877,8 @@ mod_transversales_server <- function(id, df = NULL) {
       contexte = "[TRANSV] groupes RP"))
 
     shiny::observeEvent(input$btn_rp, sans_erreur(function() {
-      d   <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d   <- rv$data
       v   <- shiny::req(input$var_cas_rp)
       vg  <- shiny::req(input$var_groupe_rp)
       g1  <- shiny::req(input$groupe_expose)
@@ -869,7 +953,8 @@ mod_transversales_server <- function(id, df = NULL) {
 
     # ── [EXPERT] Standardisation directe (Tab 5) ──────────────────────────────
     shiny::observeEvent(input$btn_std, sans_erreur(function() {
-      d   <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d   <- rv$data
       vc  <- shiny::req(input$std_var_cas)
       vag <- shiny::req(input$std_var_age_grp)
       vg  <- input$std_var_groupe
@@ -918,13 +1003,30 @@ mod_transversales_server <- function(id, df = NULL) {
 
     # ── [EXPERT] Mantel-Haenszel (Tab 6) ─────────────────────────────────────
     shiny::observeEvent(input$btn_mh, sans_erreur(function() {
-      d  <- shiny::req(rv$data)
+      if (!exige_donnees()) return()
+      d  <- rv$data
       ve <- shiny::req(input$mh_var_expo)
       vs <- shiny::req(input$mh_var_strate)
       lc <- input$mh_label_cas
       le <- input$mh_label_expo
-      shiny::validate(shiny::need("statut" %in% names(d),
-        "Colonne 'statut' requise pour Mantel-Haenszel."))
+      # Le helper attend une colonne « statut » (valeurs = label_cas) : la
+      # synthétiser depuis la variable de cas sélectionnée plutôt que
+      # d'exiger cette colonne exacte dans les données importées/simulées.
+      if (!"statut" %in% names(d)) {
+        vc_mh <- input$var_cas %||% ""
+        if (!nzchar(vc_mh) || !vc_mh %in% names(d)) {
+          shinyWidgets::sendSweetAlert(session,
+            title = "Variable de cas manquante",
+            text = "Sélectionnez d'abord une variable de cas dans l'onglet Prévalence, ou ajoutez une colonne « statut » aux données.",
+            type = "warning")
+          return()
+        }
+        vals_mh <- d[[vc_mh]]
+        d$statut <- if (any(vals_mh == 1, na.rm = TRUE))
+          ifelse(vals_mh == 1, lc, "non_cas")
+        else
+          ifelse(as.character(vals_mh) == lc, lc, "non_cas")
+      }
 
       res <- tryCatch(
         mantel_haenszel(d, ve, vs, label_cas=lc, label_expose=le),
@@ -978,6 +1080,22 @@ mod_transversales_server <- function(id, df = NULL) {
       DT::datatable(d, rownames = FALSE,
                     options = list(pageLength = 15, scrollX = TRUE))
     })
+
+    output$dl_prevalence <- shiny::downloadHandler(
+      filename = function() paste0("prevalence_transv_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        shiny::req(rv$prev_res)
+        utils::write.csv(rv$prev_res, file, row.names = FALSE)
+      }
+    )
+
+    output$dl_fr <- shiny::downloadHandler(
+      filename = function() paste0("facteurs_risque_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        shiny::req(rv$fr_res)
+        utils::write.csv(rv$fr_res, file, row.names = FALSE)
+      }
+    )
 
     output$dl_data <- shiny::downloadHandler(
       filename = function() paste0("transversale_", Sys.Date(), ".csv"),
