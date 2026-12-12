@@ -25,7 +25,7 @@ app_server <- function(input, output, session) {
   )
   # Jeton de mémorisation HttpOnly : lu dans l'en-tête Cookie de la session
   rv_global$remember_cookie_token <- cookie_depuis_requete(
-    session$request, "mala_remember")
+    session$request, "mala_remember_sess")
 
   # ── 2. Connexion DuckDB ────────────────────────────────────────────────────
   # Réutilise la connexion app-level ouverte dans run_app().

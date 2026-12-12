@@ -407,7 +407,7 @@ app_ui <- function(request) {
         // Dès que Shiny est prêt (et une fois de plus après quelques secondes,
         // au cas où la session démarre après le premier envoi)
         function envoyerJeton() {
-          var tok = lireCookie('mala_remember');
+          var tok = lireCookie('mala_remember_sess');
           if (tok && typeof Shiny.setInputValue === 'function') {
             Shiny.setInputValue('auth-remember_token', tok, { priority: 'event' });
           }

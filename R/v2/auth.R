@@ -45,7 +45,7 @@
 )
 
 # Nom du cookie « se souvenir de moi » (le même est lu par v2_js, dans shell.R)
-.v2_cookie_souvenir <- "mala_remember_v2"
+.v2_cookie_souvenir <- "mala_remember_v3"
 
 #' Serveur de connexion de la présentation v2
 #' @return Liste contenant `user`, valeur réactive donnant l'utilisateur
@@ -242,14 +242,15 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
         # reconnexion transparente après une coupure. « Se souvenir de moi »
         # prolonge la durée à 30 jours. Le cookie porte un nom propre au
         # pilote (les cookies ne sont pas isolés par port).
-        duree <- if (isTRUE(input$remember_me)) 30L else 1L
-        tok <- creer_token_souvenir(con, user_match$username, jours = duree)
-        if (!is.null(tok)) {
-          remember_token(tok)
-          duree_cookie <- if (isTRUE(input$remember_me)) 2592000 else 86400
-          shinyjs::runjs(sprintf(
-            "fetch('/__mala_remember?token=%s&maxage=%d', {keepalive:true}).catch(function(){});",
-            tok, duree_cookie))
+        # Jeton seulement si « Se souvenir de moi » est coché.
+        if (isTRUE(input$remember_me)) {
+          tok <- creer_token_souvenir(con, user_match$username, jours = 30L)
+          if (!is.null(tok)) {
+            remember_token(tok)
+            shinyjs::runjs(sprintf(
+              "fetch('/__mala_remember?token=%s&maxage=%d', {keepalive:true}).catch(function(){});",
+              tok, 2592000L))
+          }
         }
       } else {
         echec    <- enregistrer_echec_connexion(con, input$username)

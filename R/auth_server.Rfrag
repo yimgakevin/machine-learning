@@ -49,6 +49,12 @@
       # est recalculée dès que rv_global$user change et liée par Shiny. Un
       # second envoi par shinyjs::html la remplaçait après coup par du HTML
       # non lié (entrées et boutons inertes).
+      # Même amorçage que la connexion par formulaire : sans lui, les
+      # modules démarrent sur des données vides (refresh jamais déclenché).
+      shiny::observeEvent(input$ui_rendered, sans_erreur(function() {
+        trigger_refresh(trigger_refresh() + 1L)
+      }, contexte = "[AUTH] ui_rendered (auto)"), ignoreInit = TRUE)
+      trigger_refresh(trigger_refresh() + 1L)
       shinyjs::hide("login_page")
     }, contexte = "[AUTH] jeton souvenir"), ignoreInit = TRUE)
 
@@ -245,18 +251,19 @@
         i18n_dom_envoyer(session, rv_global$lang %||% "fr")
 
         # ── Mémorisation (« Se souvenir de moi ») ──
-        # Un jeton de session est posé à CHAQUE connexion réussie (24 h) :
-        # il permet la reconnexion transparente après une coupure websocket
-        # (recovery automatique côté client). La case « Se souvenir de moi »
-        # prolonge la durée à 30 jours.
-        tok_duree <- if (isTRUE(input$remember_me)) 30L else 1L
-        tok <- creer_token_souvenir(con, user_match$username, jours = tok_duree)
-        if (!is.null(tok)) {
-          remember_token(tok)
-          cookie_max <- if (isTRUE(input$remember_me)) 2592000 else 86400
-          shinyjs::runjs(sprintf(
-            "fetch('/__mala_remember?token=%s&maxage=%d', {keepalive:true}).catch(function(){});",
-            tok, cookie_max))
+        # Jeton seulement si la case est cochée (30 jours, cookie HttpOnly
+        # posé par /__mala_remember) ; sinon la visite suivante redemande
+        # l'identification.
+        # Jeton de mémorisation seulement si « Se souvenir de moi » est coché :
+        # sinon, une nouvelle visite doit redemander l'identification.
+        if (isTRUE(input$remember_me)) {
+          tok <- creer_token_souvenir(con, user_match$username, jours = 30L)
+          if (!is.null(tok)) {
+            remember_token(tok)
+            shinyjs::runjs(sprintf(
+              "fetch('/__mala_remember?token=%s&maxage=%d', {keepalive:true}).catch(function(){});",
+              tok, 2592000L))
+          }
         }
 
         # ── Audit de sécurité ──

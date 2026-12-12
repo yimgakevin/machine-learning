@@ -289,7 +289,7 @@ v2_js <- function() {
       // Dès que la session est prête, et une seconde fois au cas où le
       // serveur ne la serait pas encore
       function envoyerJeton() {
-        var tok = lireCookie('mala_remember_v2');
+        var tok = lireCookie('mala_remember_v3');
         if (tok && window.Shiny && Shiny.setInputValue) {
           Shiny.setInputValue('auth-remember_token', tok, { priority: 'event' });
         }

@@ -144,6 +144,6 @@ run_app <- function(...) {
     ...
   )
 
-  wrap_cookie_app(app, "mala_remember")
+  wrap_cookie_app(app, "mala_remember_sess")
 }
 
