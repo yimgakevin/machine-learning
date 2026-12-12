@@ -112,7 +112,6 @@ Imports:
     htmlwidgets (>= 1.6.4),
     inlabru (>= 2.15.0),
     lme4 (>= 1.1.38),
-    mailR (>= 0.8),
     moments (>= 0.14.1),
     officer (>= 0.7.3),
     readODS (>= 2.3.2),
@@ -127,6 +126,7 @@ Suggests:
     profvis (>= 0.3.0),
     bench (>= 1.1.0),
     surveillance (>= 1.22.0),
-    INLA
+    INLA,
+    mailR
 VignetteBuilder: knitr
 Language: fr
