@@ -1,6 +1,6 @@
 # This file is part of the package, namespace, and exported in NAMESPACE.
 
 library(testthat)
-library(malaria.shiny)
+library(malariaAISystem)
 
-test_check("malaria.shiny")
+test_check("malariaAISystem")

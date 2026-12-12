@@ -1183,42 +1183,80 @@ mod_longitudinales_server <- function(id, df = NULL) {
       contexte = "[LONGI] sync variables"))
 
     # ── [EXPERT] Modèle mixte lme4 (Tab 5) ───────────────────────────────
+    # ── [EXPERT] Modèle mixte lme4 (Tab 5) — calcul async worker ─────────
+    lme_res <- shiny::reactiveVal(NULL)
+    lme_running <- shiny::reactiveVal(FALSE)
+
+    output$lme_icc <- shiny::renderUI({
+      if (isTRUE(lme_running())) return(shiny::p(
+        shiny::icon("spinner fa-spin"), " Ajustement en cours…",
+        class = "text-center text-muted"))
+      res <- shiny::req(lme_res())
+      shiny::h3(paste0(round(res$ICC * 100, 1), "%"),
+        class = "text-center text-danger",
+        title = "Intraclass Correlation Coefficient")
+    })
+    output$lme_aic <- shiny::renderUI({
+      if (isTRUE(lme_running())) return(shiny::p(
+        shiny::icon("spinner fa-spin"), " …", class = "text-center text-muted"))
+      res <- shiny::req(lme_res())
+      shiny::h3(round(res$AIC, 1), class = "text-center text-muted")
+    })
+    output$lme_formula <- shiny::renderUI({
+      res <- shiny::req(lme_res())
+      shiny::code(res$formula)
+    })
+    output$table_lme <- DT::renderDT({
+      res <- shiny::req(lme_res())
+      cf <- as.data.frame(res$summary)
+      cf$term <- rownames(cf)
+      DT::datatable(
+        cf |> dplyr::select(term, dplyr::everything()) |>
+          dplyr::mutate(dplyr::across(where(is.numeric), ~round(.x, 4))),
+        rownames = FALSE,
+        options = list(pageLength = 15, scrollX = TRUE)
+      )
+    })
+
     shiny::observeEvent(input$btn_lme, sans_erreur(function() {
       if (!exige_donnees()) return()
+      if (isTRUE(lme_running())) return()
       d   <- rv$data
-      vy  <- shiny::req(input$lme_outcome)
-      vt  <- shiny::req(input$lme_temps)
-      vg  <- input$lme_groupe
-      shiny::validate(shiny::need("sujet_id" %in% names(d),
-        "Colonne 'sujet_id' requise pour l'effet aléatoire."))
-
-      grp <- if (nchar(vg)>0 && vg %in% names(d)) vg else NULL
-      res <- tryCatch(
-        fit_mixed_model(d, vy, vt, var_groupe=grp, var_sujet="sujet_id"),
-        error = function(e) { shinyWidgets::sendSweetAlert(
-          session, title="Erreur lme4", text=e$message, type="error"); NULL }
-      )
-      shiny::req(!is.null(res))
-
-      output$lme_icc <- shiny::renderUI(shiny::h3(
-        paste0(round(res$ICC*100,1),"%"),
-        class="text-center text-danger",
-        title="Intraclass Correlation Coefficient"
-      ))
-      output$lme_aic <- shiny::renderUI(shiny::h3(
-        round(res$AIC,1), class="text-center text-muted"))
-      output$lme_formula <- shiny::renderUI(shiny::code(res$formula))
-
-      output$table_lme <- DT::renderDT({
-        cf <- as.data.frame(res$summary)
-        cf$term <- rownames(cf)
-        DT::datatable(
-          cf |> dplyr::select(term, dplyr::everything()) |>
-            dplyr::mutate(dplyr::across(where(is.numeric), ~round(.x,4))),
-          rownames=FALSE,
-          options=list(pageLength=15, scrollX=TRUE)
+      vy  <- input$lme_outcome %||% ""
+      vt  <- input$lme_temps %||% ""
+      vg  <- input$lme_groupe %||% ""
+      if (!nzchar(vy) || !nzchar(vt) || !"sujet_id" %in% names(d)) {
+        shinyWidgets::sendSweetAlert(session, title = "Variables manquantes",
+          text = "Sélectionnez un outcome et un temps, avec la colonne « sujet_id » requise pour l'effet aléatoire.",
+          type = "warning")
+        return()
+      }
+      grp <- if (nchar(vg) > 0 && vg %in% names(d)) vg else NULL
+      lme_running(TRUE)
+      lme_res(NULL)
+      promises::future_promise({
+        tryCatch(
+          fit_mixed_model(d, vy, vt, var_groupe = grp, var_sujet = "sujet_id"),
+          error = function(e) list(erreur = conditionMessage(e))
         )
-      })
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            lme_running(FALSE)
+            if (!is.null(res$erreur)) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur lme4",
+                text = res$erreur, type = "error")
+              return()
+            }
+            lme_res(res)
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            lme_running(FALSE)
+            shinyWidgets::sendSweetAlert(session, title = "Erreur lme4",
+              text = conditionMessage(e), type = "error")
+            logger::log_error("[LONGI] lme4 worker : {conditionMessage(e)}")
+          })
+        )
     }, session, titre = "Modèle mixte impossible", contexte = "[LONGI] lme4"))
 
     # ── [EXPERT] Cochran-Armitage (Tab 6) ────────────────────────────────

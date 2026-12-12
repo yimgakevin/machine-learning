@@ -697,9 +697,8 @@ mod_transversales_server <- function(id, df = NULL) {
     })
 
     # ── Calcul de prévalence local (format de retour garanti) ─────────────
-    # Ne pas dépendre de calculate_prevalence() : deux définitions coexistent
-    # (utils_etudes.R / Rfonctions_epidemio.R) avec des colonnes différentes
-    # (n_pos vs n_cas, groupe nommé ou non), selon l'ordre de chargement.
+    # Implémenté ici plutôt que via calculate_prevalence() : format de
+    # retour unique (n_pos, groupe nommé), insensible aux variantes.
     calc_prev_local <- function(d, groupe = NULL, methode = "wilson") {
       ligne <- function(dd) {
         n <- nrow(dd); x <- sum(dd$.cas, na.rm = TRUE)

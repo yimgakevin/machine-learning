@@ -638,20 +638,6 @@ simulate_longitudinale <- function(n_sujets = 200, n_visites = 6, seed = 42) {
   })
 }
 
-#' IC 95% de Wilson pour une proportion (méthode OMS recommandée)
-#' @param x succès, n total
-#' @return c(lower, upper)
-#' @export
-ic_wilson <- function(x, n) {
-  if (is.na(x) || is.na(n) || n == 0) return(c(NA_real_, NA_real_))
-  z  <- stats::qnorm(0.975)
-  p  <- x / n
-  d  <- 1 + z^2 / n
-  centre <- (p + z^2 / (2 * n)) / d
-  demi   <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / d
-  c(max(0, centre - demi), min(1, centre + demi))
-}
-
 #' Test log-rank entre deux groupes (implémentation native sans survival)
 #' @param time vecteur des délais
 #' @param event vecteur 0/1 (1 = événement)

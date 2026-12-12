@@ -20,14 +20,8 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     username <- password <- actif <- NULL
 
     # ── État partagé (hérité par tous les sous-fichiers sourcés) ──────────
-    users_db <- data.frame(
-      username = c("admin", "analyste", "viewer", "supervisor"),
-      password = c(
-        "admin123", "analyste123", "viewer123", "supervisor123"
-      ),
-      role = c("admin", "analyste", "viewer", "supervisor"),
-      stringsAsFactors = FALSE
-    )
+    # Aucun compte codé en dur : la base d'utilisateurs (table `utilisateurs`,
+    # hachage salé) est la seule source — voir verifier_utilisateur_db().
 
     remember_token <- shiny::reactiveVal(NULL)
     auto_logue <- shiny::reactiveVal(FALSE)

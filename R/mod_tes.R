@@ -788,13 +788,13 @@ mod_tes_server <- function(id, df, con) {
           ITT_n    = itt_n,
           ITT_ACPR = itt_x,
           ITT_pct  = if (itt_n > 0) round(itt_x / itt_n * 100, 1) else NA_real_,
-          ITT_inf  = round(w_itt[1] * 100, 1),
-          ITT_sup  = round(w_itt[2] * 100, 1),
+          ITT_inf  = round(w_itt["lower"] * 100, 1),
+          ITT_sup  = round(w_itt["upper"] * 100, 1),
           PP_n     = pp_n,
           PP_ACPR  = pp_x,
           PP_pct   = if (pp_n > 0) round(pp_x / pp_n * 100, 1) else NA_real_,
-          PP_inf   = round(w_pp[1] * 100, 1),
-          PP_sup   = round(w_pp[2] * 100, 1)
+          PP_inf   = round(w_pp["lower"] * 100, 1),
+          PP_sup   = round(w_pp["upper"] * 100, 1)
         )
       })
       dplyr::bind_rows(rows)

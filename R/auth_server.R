@@ -8,25 +8,8 @@
 
 
     # ── Base utilisateurs ────────────────────────────────────────────────────
-    users_db <- data.frame(
-      username = c("admin", "analyste", "viewer", "supervisor"),
-      password = c(
-        digest::digest("admin123",      algo = "sha256"),
-        digest::digest("analyste123",   algo = "sha256"),
-        digest::digest("viewer123",     algo = "sha256"),
-        digest::digest("supervisor123", algo = "sha256")
-      ),
-      role = c("admin", "analyste", "viewer", "supervisor"),
-      nom_complet = c(
-        "Administrateur",
-        "Analyste Épidémiologiste",
-        "Observateur",
-        "Superviseur Régional"
-      ),
-      region = c("Toutes", "Nord", "Sud", "Est"),
-      actif = TRUE,
-      stringsAsFactors = FALSE
-    )
+    # Aucun compte codé en dur : table `utilisateurs` en base (hachage salé),
+    # vérifiée par verifier_utilisateur_db() dans l'observer de connexion.
 
     # ── Mémorisation : jeton « Se souvenir de moi » ────────────────────────
     remember_token <- shiny::reactiveVal(NULL)
@@ -270,7 +253,7 @@
           remember_token(tok)
           cookie_max <- if (isTRUE(input$remember_me)) 2592000 else 86400
           shinyjs::runjs(sprintf(
-            "document.cookie = 'mala_remember=%s; path=/; max-age=%d; SameSite=Lax';",
+            "document.cookie = 'mala_remember=%s; path=/; max-age=%d; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');",
             tok, cookie_max))
         }
 
@@ -336,7 +319,7 @@
       if (!is.null(remember_token())) {
         revoquer_token_souvenir(con, remember_token())
         remember_token(NULL)
-        shinyjs::runjs("document.cookie = 'mala_remember=; path=/; max-age=0; SameSite=Lax';")
+        shinyjs::runjs("document.cookie = 'mala_remember=; path=/; max-age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');")
       }
       journaliser_securite(con, rv_global$user$username %||% "?", "deconnexion")
       rv_global$user <- NULL

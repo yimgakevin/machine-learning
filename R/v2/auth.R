@@ -246,7 +246,7 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
           remember_token(tok)
           duree_cookie <- if (isTRUE(input$remember_me)) 2592000 else 86400
           shinyjs::runjs(sprintf(
-            "document.cookie = '%s=%s; path=/; max-age=%d; SameSite=Lax';",
+            "document.cookie = '%s=%s; path=/; max-age=%d; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');",
             .v2_cookie_souvenir, tok, duree_cookie))
         }
       } else {
@@ -281,7 +281,7 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
         revoquer_token_souvenir(con, remember_token())
         remember_token(NULL)
         shinyjs::runjs(sprintf(
-          "document.cookie = '%s=; path=/; max-age=0; SameSite=Lax';",
+          "document.cookie = '%s=; path=/; max-age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');",
           .v2_cookie_souvenir))
       }
       journaliser_securite(con, rv_global$user$username %||% "?", "deconnexion")

@@ -57,8 +57,7 @@ logger::log_info("=== Malaria AI Decision System — Démarrage ===")
 #   o) data_profiler.R   → profiler_dataset, mod_data_profiler_*
 #   p) config_logging.R  → setup_logging, log_user_action...
 #   q) db_utils.R        → open_db, initialize_schema, requeter_cas...
-#   r) Rfonctions_epidemio.R → fonctions épidémiologiques supplémentaires
-#   s) agent_v4.R        → SuperAgentV4 (Gemini)
+#   r) agent_v4.R        → SuperAgentV4 (Gemini)
 
 fichiers_utils <- c(
   # ── Fondations ────────────────────────────────────────────────────────────
@@ -84,8 +83,6 @@ fichiers_utils <- c(
   # ── Base de données & config ─────────────────────────────────────────────
   "config_logging.R",
   "db_utils.R",
-  # ── Fonctions épidémio supplémentaires ───────────────────────────────────
-  "Rfonctions_epidemio.R",
   # ── Agent IA ─────────────────────────────────────────────────────────────
   "agent_v4.R",
   # ── Globals (déclarations linter) ────────────────────────────────────────
