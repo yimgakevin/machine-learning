@@ -950,12 +950,12 @@ calendrier_suivi_tes <- function(patients, visites = NULL, jour_final = 28L,
 #' @param lfu_pct % de perdus de vue anticipé (0-1)
 #' @export
 pwr_tes_precision <- function(p_attendu = 0.95, precision = 0.05,
-                              lfu_pct = 0.10) {
+                              lfu_pct = 0.10, n_bras = 3) {
   z <- stats::qnorm(0.975)
   n_analyse <- ceiling(z^2 * p_attendu * (1 - p_attendu) / precision^2)
   n_random <- ceiling(n_analyse / (1 - lfu_pct))
   list(n_par_bras_analyse = n_analyse, n_par_bras_random = n_random,
-       n_total = n_random * 3)
+       n_bras = n_bras, n_total = n_random * n_bras)
 }
 
 #' Taille d'échantillon Cas-Témoin (non apparié, formule standard)

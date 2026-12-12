@@ -155,39 +155,32 @@ calculate_rrr <- function(data, placebo_arm = "Placebo") {
       .groups = "drop"
     )
 
-  # Extraire incidence placebo
+  # Bras de référence : celui demandé s'il existe, sinon le premier bras
+  # présent dans les données (aucun traitement codé en dur).
   placebo_idx <- which(incidence_by_arm$bras_traitement == placebo_arm)
   if (length(placebo_idx) == 0) {
-    stop(paste("Bras placebo", placebo_arm, "non trouvé"))
+    placebo_arm <- sort(unique(as.character(incidence_by_arm$bras_traitement)))[1]
+    placebo_idx <- which(incidence_by_arm$bras_traitement == placebo_arm)
   }
 
   inc_placebo <- incidence_by_arm$incidence[placebo_idx]
 
-  # Calculer RRR pour chaque bras
+  # Calculer RRR pour chaque bras (vectorisé : ifelse, pas if)
   result <- incidence_by_arm |>
     dplyr::mutate(
-      rrr = if (bras_traitement == placebo_arm) {
-        NA
-      } else {
-        round(100 * (inc_placebo - incidence) / inc_placebo, 1)
-      },
+      rrr = ifelse(bras_traitement == placebo_arm, NA_real_,
+                   round(100 * (inc_placebo - incidence) / inc_placebo, 1)),
       # IC 95% approximé (binomial)
-      se_rrr = if (bras_traitement == placebo_arm) {
-        NA
-      } else {
-        sqrt((incidence * (1 - incidence) / n_total) +
-             (inc_placebo * (1 - inc_placebo) / incidence_by_arm$n_total[placebo_idx]))
-      },
-      ic_lower = if (bras_traitement == placebo_arm) {
-        NA
-      } else {
-        round(100 * (inc_placebo - incidence) / inc_placebo - 1.96 * se_rrr, 1)
-      },
-      ic_upper = if (bras_traitement == placebo_arm) {
-        NA
-      } else {
-        round(100 * (inc_placebo - incidence) / inc_placebo + 1.96 * se_rrr, 1)
-      }
+      se_rrr = ifelse(bras_traitement == placebo_arm, NA_real_,
+                      sqrt((incidence * (1 - incidence) / n_total) +
+                           (inc_placebo * (1 - inc_placebo) /
+                            incidence_by_arm$n_total[placebo_idx]))),
+      ic_lower = ifelse(bras_traitement == placebo_arm, NA_real_,
+                        round(100 * (inc_placebo - incidence) / inc_placebo -
+                              1.96 * se_rrr, 1)),
+      ic_upper = ifelse(bras_traitement == placebo_arm, NA_real_,
+                        round(100 * (inc_placebo - incidence) / inc_placebo +
+                              1.96 * se_rrr, 1))
     ) |>
     dplyr::select(
       bras_traitement, incidence, rrr, ic_lower, ic_upper

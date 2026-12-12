@@ -744,18 +744,9 @@ log_audit <- function(
   if (is.null(utilisateur)) {
     utilisateur <- Sys.getenv("APP_USER", Sys.info()["user"])
   }
-  
-  df <- data.frame(
-    timestamp = Sys.time(),
-    utilisateur = utilisateur,
-    action = action,
-    table_concernee = table_concernee %||% NA,
-    details = details %||% NA,
-    ip_address = NA,
-    stringsAsFactors = FALSE
-  )
-  
-  DBI::dbWriteTable(con, "audit_log", df, append = TRUE, row.names = FALSE)
+
+  # Aucun historique persistant en base : journal serveur uniquement.
+  logger::log_info("[AUDIT] {utilisateur} : {action} sur {table_concernee %||% '-'} ({details %||% ''})")
   invisible(NULL)
 }
 
@@ -1641,10 +1632,8 @@ revoquer_token_souvenir <- function(con, token) {
 #' Journalise un événement de sécurité dans audit_log
 #' @export
 journaliser_securite <- function(con, utilisateur, action, details = "") {
-  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
-  tryCatch(DBI::dbExecute(con,
-    "INSERT INTO audit_log (timestamp, utilisateur, action, table_concernee, details)
-     VALUES (now(), ?, ?, 'authentification', ?)",
-    params = list(utilisateur, action, details)), error = function(e) NULL)
+  # Journalisation serveur uniquement : aucun historique en base
+  # (application multi-utilisateurs sans système d'historique persistant).
+  logger::log_info("[SÉCURITÉ] {utilisateur} : {action} ({details})")
   invisible(NULL)
 }

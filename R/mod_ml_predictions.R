@@ -258,7 +258,23 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
       cible <- var_cible()$variables
       features <- var_features()$variables
       type_prob <- type_probleme_final()
-      algos <- input$algorithmes
+      algos <- input$algorithmes %||% character(0)
+      pkgs_algos <- c(rf = "ranger", xgb = "xgboost", glmnet = "glmnet",
+                      svm = "e1071", tree = "rpart")
+      algos <- intersect(algos, names(pkgs_algos))
+      indispo <- algos[!vapply(algos, function(a)
+        requireNamespace(pkgs_algos[[a]], quietly = TRUE), logical(1))]
+      algos <- setdiff(algos, indispo)
+      if (length(indispo)) {
+        shiny::showNotification(
+          paste("Algorithmes écartés (package manquant) :",
+                paste(indispo, collapse = ", ")), type = "warning")
+      }
+      if (!length(algos)) {
+        shiny::showNotification(
+          "Aucun algorithme disponible (packages manquants).", type = "error")
+        return()
+      }
       normaliser <- input$opt_normaliser
       imputer <- input$opt_imputer
       
@@ -362,6 +378,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
           onRejected = function(e) {
             rv$erreur <- conditionMessage(e)
             rv$en_cours <- FALSE
+            logger::log_error("[ML] worker entraînement : {conditionMessage(e)}")
             shiny::showNotification(paste("Erreur:", conditionMessage(e)), type = "error")
           }
         )

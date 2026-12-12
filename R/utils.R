@@ -450,7 +450,7 @@ promises_sans_risque <- function(f) {
 #' @export
 kpi_box <- function(value, subtitle,
                     icon = shiny::icon("chart-line"),
-                    color = "primary", width = NULL) {
+                    color = "primary", width = NULL, href = NULL) {
   col <- switch(color %||% "primary",
     danger = "danger", warning = "warning", success = "success",
     info = "info", "primary")
@@ -459,7 +459,7 @@ kpi_box <- function(value, subtitle,
   } else {
     paste(value, collapse = ", ")
   }
-  shiny::div(
+  contenu <- shiny::div(
     class = paste0("alert alert-", col, " d-flex align-items-center"),
     style = "padding: .6rem .8rem; margin-bottom: .5rem;",
     icon,
@@ -468,6 +468,7 @@ kpi_box <- function(value, subtitle,
       shiny::tags$small(class = "text-muted", subtitle)
     )
   )
+  if (!is.null(href)) shiny::tags$a(href = href, contenu) else contenu
 }
 
 # ── Compteurs d'observabilité (sessions, erreurs interceptées, workers) ──

@@ -521,11 +521,6 @@ mod_import_ui <- function(id) {
         )
       ),
 
-      # ── Onglet 6 : Historique ─────────────────────────────────────────
-      shiny::tabPanel(
-        title = shiny::tagList(shiny::icon("history"), " Historique"),
-        DT::DTOutput(ns("historique_table"))
-      )
     ),
 
     # ── Modèles téléchargeables ────────────────────────────────────────────
@@ -1201,25 +1196,6 @@ mod_import_server <- function(id, con, on_import = NULL) {
         if (!is.null(on_import)) on_import()
       }
     }, session, titre = "Import en base impossible", contexte = "[IMPORT] base"))
-
-    # ------------------------------------------------------------------
-    # HISTORIQUE DES IMPORTS
-    # ------------------------------------------------------------------
-    output$historique_table <- DT::renderDT({
-      shiny::req(!is.null(con), DBI::dbIsValid(con))
-      hist_df <- tryCatch(
-        DBI::dbGetQuery(con,
-          "SELECT timestamp, utilisateur, action, table_concernee, details
-           FROM audit_log
-           WHERE action = 'IMPORT'
-           ORDER BY timestamp DESC
-           LIMIT 100"),
-        error = function(e) data.frame(Message = "Aucun historique disponible")
-      )
-      DT::datatable(hist_df,
-                    options = list(pageLength = 15, scrollX = TRUE),
-                    rownames = FALSE)
-    })
 
     # ------------------------------------------------------------------
     # TÉLÉCHARGEMENT DES MODÈLES

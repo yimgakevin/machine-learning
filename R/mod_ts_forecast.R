@@ -306,10 +306,15 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
         
         results <- list()
         
-        # ARIMA
+        # ARIMA (saisonnalité seulement si la période est raisonnable :
+        # auto.arima saisonnier avec m=52 peut tourner indéfiniment)
         if ("arima" %in% methodes) {
           tryCatch({
-            fit <- forecast::auto.arima(serie$ts_obj, seasonal = TRUE)
+            fit <- forecast::auto.arima(
+              serie$ts_obj,
+              seasonal = isTRUE(serie$frequence <= 24),
+              stepwise = TRUE, approximation = TRUE
+            )
             prev <- forecast::forecast(fit, h = h)
             results$arima <- list(
               model = fit,
@@ -320,10 +325,13 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
           }, error = function(e) NULL)
         }
         
-        # ETS
+        # ETS (même garde pour la période saisonnière)
         if ("ets" %in% methodes) {
           tryCatch({
-            fit <- forecast::ets(serie$ts_obj)
+            fit <- forecast::ets(
+              serie$ts_obj,
+              seasonal = if (isTRUE(serie$frequence > 24)) FALSE else "multiplicative"
+            )
             prev <- forecast::forecast(fit, h = h)
             results$ets <- list(
               model = fit,
@@ -386,6 +394,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
         onRejected = function(e) {
           rv$erreur <- conditionMessage(e)
           rv$en_cours <- FALSE
+          logger::log_error("[TS] worker prévision : {conditionMessage(e)}")
           shiny::showNotification(paste("Erreur:", conditionMessage(e)), type = "error")
         }
       )

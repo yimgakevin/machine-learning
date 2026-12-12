@@ -155,7 +155,7 @@
       "epidemio", "forecast", "ts_forecast", "indicateurs_oms",
       "tes", "tes_kpis",
       "alertes", "notifications",
-      "import", "qualite", "audit", "dhis2_export", "rapports",
+      "import", "qualite", "dhis2_export", "rapports",
       "admin", "agent_ia", "manipulation_r",
       "cas_temoin", "longitudinales", "transversales", "accessibilite", "multivariee"
     )

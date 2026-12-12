@@ -18,15 +18,6 @@ n_acpr_bras <- n_total_bras <- NULL
 # CONSTANTES
 # =============================================================================
 
-.tes_bras <- c(
-  "AL (Artéméther-Luméfantrine)"           = "AL",
-  "ASAQ (Artésunate-Amodiaquine)"          = "ASAQ",
-  "DHP (Dihydroartémisinine-Pipéraquine)"  = "DHP",
-  "AS+SP (Artésunate + SP)"                = "AS_SP",
-  "CQ (Chloroquine)"                       = "CQ",
-  "Autre"                                  = "AUTRE"
-)
-
 .tes_jours <- c(0L, 1L, 2L, 3L, 7L, 14L, 21L, 28L, 42L)
 
 .tes_classifications <- c(
@@ -88,7 +79,7 @@ mod_tes_ui <- function(id) {
             shiny::column(3,
               shinyWidgets::pickerInput(
                 ns("filtre_bras"), "Bras de traitement",
-                choices = .tes_bras, selected = unname(.tes_bras),
+                choices = NULL,
                 multiple = TRUE,
                 options = list(`actions-box` = TRUE,
                                `select-all-text` = "Tous",
@@ -362,6 +353,8 @@ mod_tes_ui <- function(id) {
                 shiny::column(6,
                   shiny::numericInput(ns("pwr_lfu"), "Perdus de vue (%)",
                                       10, min = 0, max = 40),
+                  shiny::numericInput(ns("pwr_nbras"), "Nb de bras",
+                                      3, min = 1, max = 10, step = 1),
                   shiny::actionButton(ns("btn_pwr_tes"), "Calculer",
                     class = "btn-info btn-block mt-3")
                 )
@@ -376,6 +369,8 @@ mod_tes_ui <- function(id) {
               status = "success", solidHeader = TRUE, width = 12,
               shiny::numericInput(ns("rnd_n"), "Nb patients à randomiser",
                                   120, min = 6, max = 2000),
+              shiny::textInput(ns("rnd_bras"), "Bras (séparés par des virgules)",
+                               value = "Bras A, Bras B"),
               shinyWidgets::materialSwitch(ns("rnd_seed_fixed"),
                 "Graine fixe (reproductibilité)", value = TRUE,
                 status = "success"),
@@ -506,6 +501,16 @@ mod_tes_server <- function(id, df, con) {
       p
     })
 
+    # Bras proposés = ceux présents dans les données (aucun traitement codé en dur)
+    shiny::observeEvent(patients(), sans_erreur(function() {
+      bras <- sort(unique(as.character(patients()$bras_traitement)))
+      bras <- bras[!is.na(bras) & nzchar(bras)]
+      if (length(bras)) {
+        shinyWidgets::updatePickerInput(session, "filtre_bras",
+                                        choices = bras, selected = bras)
+      }
+    }, contexte = "[TES] bras dynamiques"))
+
     # Visites des patients de la cohorte affichée (une seule requête pour
     # tout l'onglet Suivi et les KPI qui en dépendent)
     visites <- shiny::reactive({
@@ -547,17 +552,20 @@ mod_tes_server <- function(id, df, con) {
 
     # ── KPIs de cohorte ──────────────────────────────────────────────────
     output$kpi_inclus <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       kpi_box(nrow(patients()), "Inclus",
                            icon = shiny::icon("user-plus"), color = "primary")
     })
 
     output$kpi_actifs <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       p <- patients()
       kpi_box(sum(p$statut %in% "actif", na.rm = TRUE), "Actifs",
               icon = shiny::icon("user-check"), color = "info")
     })
 
     output$kpi_acpr <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       p <- patients()
       n <- sum(p$classification %in% "ACPR", na.rm = TRUE)
       kpi_box(n, "ACPR", icon = shiny::icon("check-circle"),
@@ -565,6 +573,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$kpi_echecs <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       p <- patients()
       kpi_box(sum(p$classification %in% c("ETF", "LCF", "LPF"), na.rm = TRUE),
               "Échecs (ETF + LCF + LPF)",
@@ -572,6 +581,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$kpi_efficacite <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       p <- patients()
       ev <- p[p$classification %in% c("ACPR", "ETF", "LCF", "LPF"), , drop = FALSE]
       eff <- if (nrow(ev) > 0) {
@@ -587,6 +597,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$kpi_j3_pos <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       v <- visites()
       j3 <- v[v$jour_etude %in% 3L & v$present %in% TRUE, , drop = FALSE]
       n_pos <- sum((!is.na(j3$parasitemie) & j3$parasitemie > 0) |
@@ -608,6 +619,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$table_outcomes <- DT::renderDT({
+      shiny::req(nrow(patients()) > 0)
       o <- shiny::req(issues_cohorte())
       tab <- o |>
         dplyr::group_by(classification) |>
@@ -633,6 +645,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$plot_outcomes_pie <- plotly::renderPlotly({
+      shiny::req(nrow(patients()) > 0)
       o <- shiny::req(issues_cohorte())
       tab <- dplyr::count(o, classification, name = "n") |> dplyr::filter(n > 0)
       plotly::plot_ly(
@@ -649,6 +662,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$plot_exits_timeline <- plotly::renderPlotly({
+      shiny::req(nrow(patients()) > 0)
       o <- shiny::req(issues_cohorte())
       j <- o[!is.na(o$jour) & o$classification != "Non classé", , drop = FALSE]
       if (nrow(j) == 0L) {
@@ -803,6 +817,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$table_oms <- DT::renderDT({
+      shiny::req(nrow(patients()) > 0)
       t <- tryCatch(acpr_par_bras(), error = function(e) tibble::tibble())
       if (nrow(t) == 0) {
         return(DT::datatable(
@@ -874,12 +889,13 @@ mod_tes_server <- function(id, df, con) {
       p_att <- (input$pwr_acpr %||% 93) / 100
       prec <- (input$pwr_precision %||% 5) / 100
       lfu <- (input$pwr_lfu %||% 10) / 100
-      res <- pwr_tes_precision(p_att, prec, lfu)
+      res <- pwr_tes_precision(p_att, prec, lfu,
+                                n_bras = input$pwr_nbras %||% 3)
       shiny::div(class = "alert alert-success",
         shiny::h4(shiny::strong(paste0(res$n_par_bras_random, " patients par bras"))),
         shiny::p(paste0("Analyse complète : ", res$n_par_bras_analyse,
                         " patients par bras (sans perdus de vue).")),
-        shiny::p(paste0("Total 3 bras : ", res$n_total, " patients à randomiser.")),
+        shiny::p(paste0("Total ", res$n_bras, " bras : ", res$n_total, " patients à randomiser.")),
         shiny::tags$small(paste0("Formule OMS : n = z²·P(1-P)/d², gonflé par ",
                             round(lfu * 100), "% de perdus de vue.")))
     })
@@ -892,7 +908,10 @@ mod_tes_server <- function(id, df, con) {
       }
       seed <- if (isTRUE(input$rnd_seed_fixed)) 42 else NULL
       n <- input$rnd_n %||% 120
-      ass <- randomiser_blocs(n, c("AL", "ASAQ", "DHP"), seed = seed)
+      bras_rnd <- trimws(unlist(strsplit(input$rnd_bras %||% "", ",")))
+      bras_rnd <- bras_rnd[nzchar(bras_rnd)]
+      if (length(bras_rnd) < 1) bras_rnd <- c("Bras A", "Bras B")
+      ass <- randomiser_blocs(n, bras_rnd, seed = seed)
       DT::datatable(
         tibble::tibble(Patient = paste0("TES_", seq_len(n)),
                        Bras = ass) |>
@@ -933,6 +952,7 @@ mod_tes_server <- function(id, df, con) {
 
     # CONSORT (données réelles)
     output$consort_diagram <- shiny::renderUI({
+      shiny::req(nrow(patients()) > 0)
       p <- patients()
       n_rand <- nrow(p)
       if (n_rand == 0) {
@@ -1010,6 +1030,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$table_visites <- DT::renderDT({
+      shiny::req(nrow(patients()) > 0)
       cal <- suivi()$calendrier
       if (is.null(cal)) {
         return(DT::datatable(data.frame(Message = "Aucun patient dans la cohorte."),
@@ -1026,6 +1047,7 @@ mod_tes_server <- function(id, df, con) {
     })
 
     output$table_retards <- DT::renderDT({
+      shiny::req(nrow(patients()) > 0)
       r <- suivi()$retards
       if (is.null(r)) {
         return(DT::datatable(
@@ -1183,6 +1205,7 @@ mod_tes_server <- function(id, df, con) {
     }, session, titre = "Patient non enregistré", contexte = "[TES] enregistrement"))
 
     output$table_patients <- DT::renderDT({
+      shiny::req(nrow(patients()) > 0)
       p <- patients()
       if (nrow(p) == 0L) return(NULL)
       p |>
@@ -1198,6 +1221,7 @@ mod_tes_server <- function(id, df, con) {
 
     # Analyses Efficacité par bras
     output$plot_efficacite_bras <- plotly::renderPlotly({
+      shiny::req(nrow(patients()) > 0)
       o <- outcomes()
       shiny::req(nrow(o) > 0)
       ev <- o |>

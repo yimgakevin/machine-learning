@@ -238,9 +238,6 @@
                 if ("qualite" %in% mods) bs4Dash::menuSubItem(
                   "Qualité", tabName = "qualite"
                 ),
-                if ("audit" %in% mods) bs4Dash::menuSubItem(
-                  "Audit", tabName = "audit"
-                ),
                 if ("dhis2_export" %in% mods) bs4Dash::menuSubItem(
                   "DHIS2", tabName = "dhis2_export"
                 )
@@ -425,9 +422,6 @@
             # ── Données ────────────────────────────────────────────────────
             bs4Dash::tabItem(
               tabName = "qualite", .safe_mod_ui("qualite", mod_qualite_ui(ns("qualite")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "audit", .safe_mod_ui("audit", mod_audit_ui(ns("audit")))
             ),
             bs4Dash::tabItem(
               tabName = "dhis2_export",
