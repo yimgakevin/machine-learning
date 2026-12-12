@@ -285,10 +285,14 @@ doublon) + **~9 000 lignes** reclaimables en supprimant aussi `data_profiler` (m
 - Tests : 1609 lignes sur utilitaires uniquement ; deux fichiers quasi doublons
   (`test-utils.R` 283 l. vs `test_utils.R` — conventions contradictoires, à fusionner).
   Aucun test de module dans la suite ordinaire ; smoke testServer opt-in branché en CI.
-- `R CMD check` : build corrigé par `.Rbuildignore` (exclusion `.git`/`data`/`docs`/
-  `frontend` — sans quoi la copie de `.git` faisait échouer le build sous Windows) ;
-  reste à obtenir un check vert complet en CI (codoc : ex. `kpi_box(href)` corrigé pendant
-  l'audit y figurera comme warning résolu).
+- `R CMD check` : **0 ERROR, 4 WARNINGs, 3 NOTEs** (archive HEAD, `--no-manual
+  --no-tests --no-examples`, `_R_CHECK_FORCE_SUGGESTS_=false` pour les Suggests dev
+  absents localement). Warnings : caractères non-ASCII dans le code (chaînes FR,
+  encodage UTF-8 déclaré), entrées de documentation manquantes (exports sans Rd —
+  générer avec roxygen2), vignettes sans `inst/doc` (construites en CI sans le flag).
+  Notes résolues dans le chantier : pointeur LICENSE (fichier ajouté) et dépendances
+  `::` non déclarées (17 packages ajoutés aux Imports, INLA en Suggests car non-CRAN) ;
+  reste la note assumée sur le shim `assignInNamespace` plotly (`utils.R:24-35`).
 - Aucun lint (lintr/styler) en CI ; `globalVariables` éparpillées (`mod_tes.R:3`,
   `globals.R` avec entrées fantômes : `mod_audit_*`, `val_vec`, `odbc_escape`).
 - `get_malaria_data_dictionary` (1365 l.) reconstruit le littéral à chaque appel et le
@@ -351,11 +355,16 @@ modules non testés en testServer (§10-C) peuvent laisser passer des morts/viva
 suppression P0 doit être suivie d'un run du smoke test + démarrage complet.
 
 ### B. État des corrections appliquées pendant cet audit
-Seed démo (arité `hasher_mdp`), cache districts carte interactive, colonnes TPR/Décès
-carte statique, export carte décisionnelle (`classe`) — voir commits du 2026-12-12.
+Seed démo (arité `hasher_mdp` + gate production `MALARIA_ENABLE_DEMO`), cache districts
+carte interactive, colonnes TPR/Décès carte statique, export carte décisionnelle
+(`classe`), multivariée (statut orphelin, `n_clust` dédoublonné, exports), tests
+statistiques (10 cas câblés), KPI TES fabriqués gatés + RRR réel, bras TES dynamiques,
+NAMESPACE purgé des exports Audit — voir commits du 2026-12-12.
 
 ### C. Passe complémentaire (groupes Études et Données/IA/V2)
-Revue spécialisée en cours d'intégration à la parution des analyses détaillées ;
+Revues spécialisées intégrées le 2026-12-12 : constats détaillés reversés en §3–§7
+(fichiers:ligne). Restent à couvrir par le smoke test (§9.3) : risque, anomalies,
+climat, simulation, alertes, accessibilité, qualité (câblage vérifié, pas de testServer dédié).
 les constats vérifiés en session pour ces groupes (TES bras/KPI/RRR, ML worker,
 TS saisonnalité, audit supprimé, dispatch `.predict_future_*`, shims V2)
 sont déjà intégrés ci-dessus avec preuves.

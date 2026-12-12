@@ -100,7 +100,24 @@ Imports:
     mgcv (>= 1.9.0),
     shinyAce (>= 0.4.2),
     rintrojs (>= 0.3.2),
-    fontawesome (>= 0.5.0)
+    fontawesome (>= 0.5.0),
+    arrow (>= 23.0.1.1),
+    bslib (>= 0.10.0),
+    classInt (>= 0.4.11),
+    cluster (>= 2.1.8.1),
+    dbscan (>= 1.2.4),
+    flextable (>= 0.9.11),
+    fmesher (>= 0.8.0),
+    haven (>= 2.5.5),
+    htmlwidgets (>= 1.6.4),
+    inlabru (>= 2.15.0),
+    lme4 (>= 1.1.38),
+    mailR (>= 0.8),
+    moments (>= 0.14.1),
+    officer (>= 0.7.3),
+    readODS (>= 2.3.2),
+    stringi (>= 1.8.7),
+    survival (>= 3.8.6)
 Suggests: 
     testthat (>= 3.2.0),
     devtools (>= 2.4.0),
@@ -109,6 +126,7 @@ Suggests:
     covr (>= 3.6.0),
     profvis (>= 0.3.0),
     bench (>= 1.1.0),
-    surveillance (>= 1.22.0)
+    surveillance (>= 1.22.0),
+    INLA
 VignetteBuilder: knitr
 Language: fr
