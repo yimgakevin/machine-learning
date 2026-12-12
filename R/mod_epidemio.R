@@ -1038,10 +1038,16 @@ mod_epidemio_server <- function(id, df, rv_global) {
       var <- input$variable %||% "cas_confirmes"
       if (var == "tpr") var <- "cas_confirmes"  # Canal uniquement pour les cas
 
-      canal <- canal_epidemique(d, var, n_annees = input$canal_annees %||% 5L)
-      shiny::req(nrow(canal) > 0)
+      canal <- tryCatch(
+        canal_epidemique(d, var, n_annees = input$canal_annees %||% 5L),
+        error = function(e) {
+          logger::log_error("[EPI] canal épidémique : {conditionMessage(e)}")
+          NULL
+        })
+      shiny::req(!is.null(canal), nrow(canal) > 0)
 
-      plotly::plot_ly(canal, x = ~semaine) |>
+      p_canal <- tryCatch({
+        plotly::plot_ly(canal, x = ~semaine) |>
         # Zone normale (< Q1)
         plotly::add_ribbons(
           ymin = 0, ymax = ~q1,
@@ -1083,6 +1089,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
           hovermode = "x unified",
           legend    = list(orientation = "h", y = -0.2)
         )
+      }, error = function(e) {
+        logger::log_error("[EPI] plot_canal : {conditionMessage(e)}")
+        plotly::plot_ly()
+      })
+      p_canal
     })
 
     output$canal_interpretation <- shiny::renderUI({
@@ -1774,34 +1785,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
     })
 
 
-    # ── suspendWhenHidden = FALSE pour tous les outputs ──
-    lapply(c(
-      "plot_epi_curve",
-      "kpi_epidemio",
-      "plot_canal",
-      "canal_interpretation",
-      "plot_rt",
-      "rt_summary",
-      "plot_cusum",
-      "plot_farrington",
-      "table_alertes_detect",
-      "vb_ta",
-      "vb_cfr",
-      "vb_tpr",
-      "vb_hop",
-      "plot_ta",
-      "plot_cfr",
-      "interpretation_auto",
-      "plot_saisonnalite",
-      "plot_ewma",
-      "plot_exhaustivite",
-      "vb_exhaustivite",
-      "dl_epi_curve"
-    ), function(id) {
-      tryCatch(
-        outputOptions(output, id, suspendWhenHidden = FALSE),
-        error = function(e) NULL
-      )
-    })
+    # Sorties en rendu paresseux (défaut Shiny) : elles ne se calculent
+    # qu'à la visite de l'onglet. Le forçage suspendWhenHidden=FALSE
+    # précédent rendait 21 sorties au login, dont plot_canal en récursion
+    # d'évaluations imbriquées qui figeait la session.
+
   })
 }

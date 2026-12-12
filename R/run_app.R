@@ -134,6 +134,7 @@ run_app <- function(...) {
     ui     = app_ui,
     server = app_server,
     onStart = function() {
+      options(expressions = 10000)
       # Fermeture propre quand l'app s'arrête (bouton Stop inclus)
       shiny::onStop(function() {
         if (!is.null(.app_con)) close_db(.app_con)
