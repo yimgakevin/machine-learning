@@ -120,7 +120,7 @@ mod_hotspots_server <- function(id, df, con) {
     clusters_result <- shiny::reactiveVal(NULL)
     hs_running <- shiny::reactiveVal(FALSE)
 
-    shiny::observeEvent(input$btn_detect, {
+    shiny::observeEvent(input$btn_detect, sans_erreur(function() {
       if (isTRUE(hs_running())) return()
       d <- df()
       shiny::req(nrow(d) > 0)
@@ -170,7 +170,8 @@ mod_hotspots_server <- function(id, df, con) {
             logger::log_error("[HOTSPOTS] worker : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Détection des hotspots impossible",
+      contexte = "[HOTSPOTS] clustering"))
     
     # Carte des hotspots
     output$carte_hotspots <- leaflet::renderLeaflet({

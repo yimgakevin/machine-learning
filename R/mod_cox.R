@@ -95,7 +95,7 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
     w <- make_waiter(ns("plot_hr"), "Ajustement du modèle de Cox…")
 
     # ── Peuplement dynamique ────────────────────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_num <- names(d)[sapply(d, is.numeric)]
@@ -112,7 +112,8 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
         choices = cols_cat,
         selected = if(length(cols_cat) > 0) cols_cat[1] else character(0)
       )
-    })
+    }, session, titre = "Mise à jour des variables impossible",
+      contexte = "[COX] variables"))
 
     # Ajustement du modèle
     cox_result <- shiny::eventReactive(input$btn_ajuster, {

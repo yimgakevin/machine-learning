@@ -230,6 +230,18 @@ initialize_schema <- function(con) {
     )
   ")
 
+  # Échecs de connexion par compte : le verrouillage après plusieurs mots de
+  # passe erronés est porté par la base — commun à toutes les sessions, il
+  # survit au rechargement de la page et au redémarrage de l'application
+  DBI::dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS verrouillages_connexion (
+      identifiant       VARCHAR PRIMARY KEY,
+      n_echecs          INTEGER DEFAULT 0,
+      dernier_echec     TIMESTAMP,
+      verrouille_jusqu  TIMESTAMP
+    )
+  ")
+
   # Séquence pour les IDs auto-incrémentés de l'audit
   DBI::dbExecute(con, "CREATE SEQUENCE IF NOT EXISTS audit_log_id_seq START 1")
 
@@ -935,6 +947,37 @@ requeter_visites_tes <- function(con, patient_ids = NULL) {
 }
 
 
+#' Compte les visites TES déjà saisies pour un patient et un jour d'étude
+#'
+#' Sert à refuser une double saisie : l'algorithme de classification lit la
+#' première visite trouvée pour un jour d'étude donné.
+#'
+#' @param con Connexion DBI
+#' @param patient_id Identifiant du patient
+#' @param jour_etude Jour d'étude
+#' @param presentes TRUE : ne compter que les visites présentes
+#' @return Nombre de visites (0 si la base est indisponible)
+#' @export
+compter_visites_tes <- function(con, patient_id, jour_etude,
+                                presentes = TRUE) {
+  if (is.null(con) || !DBI::dbIsValid(con) || length(patient_id) != 1L) {
+    return(0L)
+  }
+  if (!DBI::dbExistsTable(con, "visites_tes")) return(0L)
+  query  <- "SELECT COUNT(*) AS n FROM visites_tes
+             WHERE patient_id = ? AND jour_etude = ?"
+  params <- list(patient_id, as.integer(jour_etude))
+  if (presentes) query <- paste(query, "AND present = TRUE")
+  tryCatch(
+    as.integer(DBI::dbGetQuery(con, query, params = params)$n),
+    error = function(e) {
+      logger::log_warn("compter_visites_tes : {e$message}")
+      0L
+    }
+  )
+}
+
+
 #' Algorithme de classification OMS pour UN patient
 #'
 #' Implémente le protocole WHO/HTM/GMP/2009.3 (Day 28 endpoint).
@@ -1246,6 +1289,152 @@ precharger_donnees_csv <- function(con) {
   invisible(NULL)
 }
 
+
+# =============================================================================
+# VERROUILLAGE DES COMPTES APRÈS ÉCHECS DE CONNEXION
+# =============================================================================
+
+# Règle : compte verrouillé 15 minutes à partir de 5 mots de passe erronés ;
+# deux échecs séparés de plus de 15 minutes ne se cumulent pas.
+.verrou_connexion <- list(seuil = 5L, duree_min = 15L)
+
+#' Clé de verrouillage d'un identifiant
+#'
+#' Les comptes sont recherchés sans tenir compte de la casse : le compteur
+#' d'échecs doit l'être aussi, sinon « Admin » contournerait le verrouillage
+#' de « admin ».
+#'
+#' @param identifiant Identifiant saisi
+#' @return Identifiant normalisé (minuscules, sans espace autour)
+verrou_cle_identifiant <- function(identifiant) {
+  tolower(trimws(as.character(identifiant %||% "")))
+}
+
+#' État de verrouillage d'un compte
+#'
+#' @param con Connexion DBI
+#' @param identifiant Identifiant saisi
+#' @return Liste : n_echecs (échecs comptés), dernier_echec (instant du
+#'   dernier échec), verrouille_jusqu (instant de fin de verrouillage, NA si
+#'   le compte n'est pas — plus — verrouillé)
+#' @export
+etat_verrouillage <- function(con, identifiant) {
+  vide <- list(n_echecs = 0L, dernier_echec = as.POSIXct(NA),
+               verrouille_jusqu = as.POSIXct(NA))
+  if (is.null(con) || !DBI::dbIsValid(con)) return(vide)
+  ligne <- tryCatch(
+    DBI::dbGetQuery(
+      con,
+      "SELECT n_echecs, dernier_echec, verrouille_jusqu
+       FROM verrouillages_connexion WHERE identifiant = ?",
+      params = list(verrou_cle_identifiant(identifiant))
+    ),
+    error = function(e) {
+      logger::log_warn("etat_verrouillage : {e$message}")
+      NULL
+    }
+  )
+  if (is.null(ligne) || nrow(ligne) == 0L) return(vide)
+  liste <- list(
+    n_echecs         = as.integer(ligne$n_echecs[1]),
+    dernier_echec    = if (is.na(ligne$dernier_echec[1])) as.POSIXct(NA)
+                       else as.POSIXct(ligne$dernier_echec[1]),
+    verrouille_jusqu = if (is.na(ligne$verrouille_jusqu[1])) as.POSIXct(NA)
+                       else as.POSIXct(ligne$verrouille_jusqu[1])
+  )
+  # Un verrouillage expiré n'est plus un verrouillage
+  if (!is.na(liste$verrouille_jusqu) && liste$verrouille_jusqu <= Sys.time()) {
+    liste$verrouille_jusqu <- as.POSIXct(NA)
+  }
+  liste
+}
+
+#' Minutes de verrouillage restantes pour un compte
+#'
+#' @param con Connexion DBI
+#' @param identifiant Identifiant saisi
+#' @return Durée en minutes, arrondie au-dessus (0 si le compte n'est pas
+#'   verrouillé)
+#' @export
+duree_verrouillage_restante <- function(con, identifiant) {
+  jusqu <- etat_verrouillage(con, identifiant)$verrouille_jusqu
+  if (is.na(jusqu)) {
+    0
+  } else {
+    ceiling(as.numeric(difftime(jusqu, Sys.time(), units = "mins")))
+  }
+}
+
+#' Compte un échec de connexion et verrouille le compte au seuil atteint
+#'
+#' Un compte déjà verrouillé conserve son verrouillage tel quel : les
+#' tentatives faites pendant le verrouillage ne le prolongent pas.
+#'
+#' @param con Connexion DBI
+#' @param identifiant Identifiant saisi
+#' @return Liste : n_echecs (échecs comptés), verrouille_jusqu (instant de fin
+#'   de verrouillage, NA si le compte n'est pas verrouillé), enregistre
+#'   (FAUX si le compteur n'a pas pu être écrit en base)
+#' @export
+enregistrer_echec_connexion <- function(con, identifiant) {
+  if (is.null(con) || !DBI::dbIsValid(con)) {
+    return(list(n_echecs = 1L, verrouille_jusqu = as.POSIXct(NA),
+                enregistre = FALSE))
+  }
+  cle    <- verrou_cle_identifiant(identifiant)
+  ancien <- etat_verrouillage(con, cle)
+  if (!is.na(ancien$verrouille_jusqu)) return(ancien)
+  n <- if (!is.na(ancien$dernier_echec) &&
+           as.numeric(difftime(Sys.time(), ancien$dernier_echec,
+                               units = "mins")) <= .verrou_connexion$duree_min) {
+    ancien$n_echecs + 1L
+  } else {
+    1L
+  }
+  jusqu <- if (n >= .verrou_connexion$seuil) {
+    Sys.time() + .verrou_connexion$duree_min * 60
+  } else {
+    as.POSIXct(NA)
+  }
+  enregistre <- tryCatch({
+    DBI::dbExecute(
+      con,
+      "INSERT INTO verrouillages_connexion
+         (identifiant, n_echecs, dernier_echec, verrouille_jusqu)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (identifiant) DO UPDATE SET
+         n_echecs         = excluded.n_echecs,
+         dernier_echec    = excluded.dernier_echec,
+         verrouille_jusqu = excluded.verrouille_jusqu",
+      params = list(cle, as.integer(n), Sys.time(), jusqu)
+    )
+    TRUE
+  }, error = function(e) {
+    logger::log_warn("enregistrer_echec_connexion : {e$message}")
+    FALSE
+  })
+  list(n_echecs = n, verrouille_jusqu = jusqu, enregistre = enregistre)
+}
+
+#' Efface les échecs de connexion d'un compte (après une connexion réussie)
+#'
+#' @param con Connexion DBI
+#' @param identifiant Identifiant saisi
+#' @return TRUE si l'effacement a pu être fait
+#' @export
+reinitialiser_echecs_connexion <- function(con, identifiant) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(FALSE)
+  tryCatch({
+    DBI::dbExecute(
+      con, "DELETE FROM verrouillages_connexion WHERE identifiant = ?",
+      params = list(verrou_cle_identifiant(identifiant))
+    )
+    TRUE
+  }, error = function(e) {
+    logger::log_warn("reinitialiser_echecs_connexion : {e$message}")
+    FALSE
+  })
+}
 
 # =============================================================================
 # GESTION DES COMPTES (page d'inscription)

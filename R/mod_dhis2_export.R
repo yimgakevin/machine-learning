@@ -244,7 +244,7 @@ mod_dhis2_export_server <- function(id, df) {
     ns <- session$ns
 
     # ── Mise à jour districts ─────────────────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
       dists <- sort(unique(d$district_nom))
@@ -252,7 +252,7 @@ mod_dhis2_export_server <- function(id, df) {
         session, "exp_districts",
         choices = c("Tous" = "", setNames(dists, dists))
       )
-    })
+    }, contexte = "[DHIS2-EXPORT] districts"))
 
     # ── Données filtrées pour export ──────────────────────────────────────
     df_export <- shiny::reactive({
@@ -268,7 +268,7 @@ mod_dhis2_export_server <- function(id, df) {
     })
 
     # ── Push DHIS2 ────────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_push_dhis2, {
+    shiny::observeEvent(input$btn_push_dhis2, sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
 
@@ -331,7 +331,7 @@ mod_dhis2_export_server <- function(id, df) {
           )
         )
       })
-    })
+    }, session, titre = "Push DHIS2 impossible", contexte = "[DHIS2-EXPORT] push"))
 
     # ── Handlers de téléchargement ────────────────────────────────────────
     output$dl_csv <- shiny::downloadHandler(

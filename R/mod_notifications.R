@@ -298,7 +298,7 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
     })
 
     # ── Envoi immédiat ────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_envoyer_maintenant, {
+    shiny::observeEvent(input$btn_envoyer_maintenant, sans_erreur(function() {
       cond <- conditions_alerte()
       d    <- df()
 
@@ -404,27 +404,28 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
         "Les alertes ont été envoyées via les canaux configurés.",
         "success"
       )
-    })
+    }, session, titre = "Envoi des notifications impossible",
+      contexte = "[NOTIF] envoi"))
 
     # ── Tests unitaires ────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_test_email, {
+    shiny::observeEvent(input$btn_test_email, sans_erreur(function() {
       shinyWidgets::sendSweetAlert(
         session, "Test email",
         glue::glue("Configuration : {input$smtp_host}:{input$smtp_port}",
                    " — Fonctionnalité disponible avec mailR."),
         "info"
       )
-    })
+    }, session, titre = "Test email impossible", contexte = "[NOTIF] test email"))
 
-    shiny::observeEvent(input$btn_test_sms, {
+    shiny::observeEvent(input$btn_test_sms, sans_erreur(function() {
       shinyWidgets::sendSweetAlert(
         session, "Test SMS",
         "Nécessite un compte Twilio actif.",
         "info"
       )
-    })
+    }, session, titre = "Test SMS impossible", contexte = "[NOTIF] test SMS"))
 
-    shiny::observeEvent(input$btn_test_wh, {
+    shiny::observeEvent(input$btn_test_wh, sans_erreur(function() {
       if (!nzchar(input$webhook_url %||% "")) return()
       ok <- tryCatch(
         envoyer_webhook(input$webhook_url,
@@ -438,7 +439,7 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
         text  = if (isTRUE(ok)) "Message envoyé avec succès." else ok,
         type  = if (isTRUE(ok)) "success" else "error"
       )
-    })
+    }, session, titre = "Test webhook impossible", contexte = "[NOTIF] test webhook"))
 
     # ── Journal ────────────────────────────────────────────────────────────
     output$journal_table <- DT::renderDT({

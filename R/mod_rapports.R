@@ -134,7 +134,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     ns <- session$ns
 
     # ── Modèles de rapports : pré-configuration ───────────────────────────
-    shiny::observeEvent(input$modele, {
+    shiny::observeEvent(input$modele, sans_erreur(function() {
       if (identical(input$modele, "beh")) {
         shiny::updateTextInput(session, "titre",
           value = "Bulletin Épidémiologique Hebdomadaire — Paludisme")
@@ -160,7 +160,8 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         shiny::updateCheckboxGroupInput(session, "sections",
           selected = c("resume", "kpi", "tendances", "alertes", "reco"))
       }
-    })
+    }, session, titre = "Pré-configuration du rapport impossible",
+      contexte = "[RAPPORTS] modèle"))
 
     # ── Mappage Dynamique ───────────────────────────────────────────────────
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -276,7 +277,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
                         else if (change > 0) "text-danger" else "text-success",
               paste0(if (!is.na(change) && change > 0) "+" else "",
                      if (!is.na(change)) change else "—", "%")),
-            shiny::small(class = "text-muted",
+            shiny::tags$small(class = "text-muted",
               paste0("vs ", scales::comma(prec_v)))))
       }
 
@@ -321,7 +322,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
           if (!is.na(cas_ch) && cas_ch > 0) paste0("+", cas_ch)
           else if (!is.na(cas_ch)) paste0(cas_ch), "%)."),
         shiny::p(paste0("Comparé à : ", cd$periode_prec)),
-        shiny::small(class = "text-muted",
+        shiny::tags$small(class = "text-muted",
           " Standard WER — Weekly Epidemiological Record OMS"))
     })
 

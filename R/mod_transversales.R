@@ -436,7 +436,7 @@ mod_transversales_server <- function(id, df = NULL) {
     rv  <- shiny::reactiveValues(data = NULL)
 
     # ── Chargement ────────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_charger, {
+    shiny::observeEvent(input$btn_charger, sans_erreur(function() {
       if ((input$source_data %||% "sim") == "sim") {
         rv$data <- simulate_transversale(n = input$n_sujets)
         shinyWidgets::sendSweetAlert(session, title = "Chargé",
@@ -468,7 +468,7 @@ mod_transversales_server <- function(id, df = NULL) {
       shinyWidgets::updatePickerInput(session, "var_age", choices = c(cols_cat, cols_num))
       shinyWidgets::updatePickerInput(session, "vars_fr", choices = cols_cat,
                                      selected = utils::head(cols_cat, 5))
-    })
+    }, session, titre = "Chargement impossible", contexte = "[TRANSV] chargement"))
 
     # ── KPIs globaux ──────────────────────────────────────────────────────
     prev_globale <- shiny::reactive({
@@ -508,7 +508,7 @@ mod_transversales_server <- function(id, df = NULL) {
     })
 
     # ── Prévalence stratifiée (Tab 1) ────────────────────────────────────
-    shiny::observeEvent(input$btn_prevalence, {
+    shiny::observeEvent(input$btn_prevalence, sans_erreur(function() {
       d   <- shiny::req(rv$data)
       v   <- shiny::req(input$var_cas)
       d$.cas <- as.integer(d[[v]] == 1)
@@ -610,10 +610,10 @@ mod_transversales_server <- function(id, df = NULL) {
         shiny::strong(paste0("Échantillon : ", n_reel, " / ",
           res$n_ajuste, " requis")),
         shiny::br(),
-        shiny::small(paste0("Précision RÉELLE obtenue : ±",
+        shiny::tags$small(paste0("Précision RÉELLE obtenue : ±",
           precision_reelle, "% (prévalence ", round(p_obs * 100, 1), "%)")),
         shiny::br(),
-        shiny::small(paste0("Requis : ±3% avec DEFF=1 — ",
+        shiny::tags$small(paste0("Requis : ±3% avec DEFF=1 — ",
           if (n_reel >= res$n_ajuste) "objectif ATTEINT ✓"
           else paste0("manque ", res$n_ajuste - n_reel, " sujets"))))
     })
@@ -668,10 +668,10 @@ mod_transversales_server <- function(id, df = NULL) {
           " RP = ratio de prévalence (régression Poisson univariée)."))
     })
 
-    })
+    }, session, titre = "Calcul de prévalence impossible", contexte = "[TRANSV] prévalence"))
 
     # ── Facteurs de risque (Tab 2) ────────────────────────────────────────
-    shiny::observeEvent(input$btn_fr, {
+    shiny::observeEvent(input$btn_fr, sans_erreur(function() {
       d   <- shiny::req(rv$data)
       v   <- shiny::req(input$var_cas_fr)
       vs  <- shiny::req(input$vars_fr)
@@ -729,10 +729,11 @@ mod_transversales_server <- function(id, df = NULL) {
           DT::formatStyle("p_value",
             backgroundColor = DT::styleInterval(.05, c("#d4edda","white")))
       })
-    })
+    }, session, titre = "Analyse des facteurs de risque impossible",
+      contexte = "[TRANSV] facteurs de risque"))
 
     # ── Démographie (Tab 3) ───────────────────────────────────────────────
-    shiny::observeEvent(input$btn_demo, {
+    shiny::observeEvent(input$btn_demo, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       v  <- shiny::req(input$var_cas_demo)
       va <- input$var_age
@@ -775,10 +776,11 @@ mod_transversales_server <- function(id, df = NULL) {
             plotly::layout(showlegend = TRUE)
         })
       }
-    })
+    }, session, titre = "Analyse démographique impossible",
+      contexte = "[TRANSV] démographie"))
 
     # ── Rapport de Prévalence (Tab 4) ─────────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- rv$data; v <- input$var_groupe_rp
       if (is.null(d) || is.null(v) || !v %in% names(d)) return()
       grps <- unique(na.omit(as.character(d[[v]])))
@@ -788,9 +790,10 @@ mod_transversales_server <- function(id, df = NULL) {
         shiny::selectInput(ns("groupe_ref"),
           "Groupe référence", choices = rev(grps))
       ))
-    })
+    }, session, titre = "Mise à jour des groupes impossible",
+      contexte = "[TRANSV] groupes RP"))
 
-    shiny::observeEvent(input$btn_rp, {
+    shiny::observeEvent(input$btn_rp, sans_erreur(function() {
       d   <- shiny::req(rv$data)
       v   <- shiny::req(input$var_cas_rp)
       vg  <- shiny::req(input$var_groupe_rp)
@@ -845,10 +848,11 @@ mod_transversales_server <- function(id, df = NULL) {
           )
         )
       })
-    })
+    }, session, titre = "Calcul du rapport de prévalence impossible",
+      contexte = "[TRANSV] RP"))
 
     # ── [EXPERT] Synchroniser pickers experts ────────────────────────────────
-    shiny::observeEvent(rv$data, {
+    shiny::observeEvent(rv$data, sans_erreur(function() {
       d <- rv$data; if (is.null(d)) return()
       cols_num <- names(d)[sapply(d, is.numeric)]
       cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
@@ -860,10 +864,11 @@ mod_transversales_server <- function(id, df = NULL) {
       shinyWidgets::updatePickerInput(session, "std_var_groupe",  choices = c("Aucun"="", cols_cat))
       shinyWidgets::updatePickerInput(session, "mh_var_expo",     choices = cols_cat)
       shinyWidgets::updatePickerInput(session, "mh_var_strate",   choices = cols_cat)
-    })
+    }, session, titre = "Synchronisation des variables impossible",
+      contexte = "[TRANSV] sync variables"))
 
     # ── [EXPERT] Standardisation directe (Tab 5) ──────────────────────────────
-    shiny::observeEvent(input$btn_std, {
+    shiny::observeEvent(input$btn_std, sans_erreur(function() {
       d   <- shiny::req(rv$data)
       vc  <- shiny::req(input$std_var_cas)
       vag <- shiny::req(input$std_var_age_grp)
@@ -908,10 +913,11 @@ mod_transversales_server <- function(id, df = NULL) {
       output$table_std <- DT::renderDT(
         DT::datatable(res, rownames=FALSE, options=list(pageLength=20, scrollX=TRUE))
       )
-    })
+    }, session, titre = "Standardisation impossible",
+      contexte = "[TRANSV] standardisation"))
 
     # ── [EXPERT] Mantel-Haenszel (Tab 6) ─────────────────────────────────────
-    shiny::observeEvent(input$btn_mh, {
+    shiny::observeEvent(input$btn_mh, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       ve <- shiny::req(input$mh_var_expo)
       vs <- shiny::req(input$mh_var_strate)
@@ -963,7 +969,8 @@ mod_transversales_server <- function(id, df = NULL) {
           rownames=FALSE,
           options=list(pageLength=20, scrollX=TRUE))
       )
-    })
+    }, session, titre = "Analyse Mantel-Haenszel impossible",
+      contexte = "[TRANSV] Mantel-Haenszel"))
 
     # ── Données brutes (Tab 7) ─────────────────────────────────────────────
     output$table_data <- DT::renderDT({

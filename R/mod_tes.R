@@ -33,6 +33,13 @@ n_acpr_bras <- n_total_bras <- NULL
   "ACPR", "ETF", "LCF", "LPF", "Retrait", "LTFU", "Indéterminé"
 )
 
+# Couleurs des issues, identiques dans tous les graphiques du module
+.tes_couleurs <- c(
+  ACPR = "#059669", ETF = "#dc2626", LCF = "#ea580c", LPF = "#d97706",
+  Retrait = "#64748b", LTFU = "#94a3b8", "Indéterminé" = "#a21caf",
+  "Non classé" = "#cbd5e1"
+)
+
 # =============================================================================
 # UI
 # =============================================================================
@@ -466,6 +473,8 @@ mod_tes_server <- function(id, df, con) {
     bras_traitement <- age_mois <- sexe <- classification <- NULL
     jour_classification <- motif <- date_inclusion <- statut <- NULL
     n_acpr_bras <- n_total_bras <- NULL
+    jour <- n <- patient_id <- jour_etude <- present <- NULL
+    parasitemie <- tdr_positif <- fievre <- signes_danger <- NULL
 
     trigger_refresh <- shiny::reactiveVal(0L)
 
@@ -479,7 +488,43 @@ mod_tes_server <- function(id, df, con) {
       }
       bras_sel <- input$filtre_bras
       if (!is.null(bras_sel)) bras_sel <- bras_sel[nzchar(bras_sel)]
-      requeter_patients_tes(con, d_rng[1], d_rng[2], bras_sel)
+      p <- requeter_patients_tes(con, d_rng[1], d_rng[2], bras_sel)
+      if (nrow(p) == 0L) return(p)
+
+      # Filtre de classification : appliqué dès ici, pour que les KPI, les
+      # tableaux et les analyses portent tous sur la même cohorte. Les
+      # patients non classés ne passent que lorsque toutes les
+      # classifications sont sélectionnées (réglage initial du filtre).
+      cls_sel <- input$filtre_classification
+      if (length(cls_sel) > 0L && !all(.tes_classifications %in% cls_sel)) {
+        cls <- p$classification
+        cls[is.na(cls) | !nzchar(cls)] <- "Non classé"
+        p <- p[cls %in% cls_sel, , drop = FALSE]
+      }
+      p
+    })
+
+    # Visites des patients de la cohorte affichée (une seule requête pour
+    # tout l'onglet Suivi et les KPI qui en dépendent)
+    visites <- shiny::reactive({
+      p <- patients()
+      if (nrow(p) == 0L) {
+        # Cohorte vide : tibble typé (et non sans colonne), pour que les
+        # calculs qui le lisent aient des colonnes vides et non des NULL
+        return(tibble::tibble(
+          patient_id = character(0), jour_etude = integer(0),
+          present = logical(0), parasitemie = numeric(0),
+          tdr_positif = logical(0), fievre = logical(0),
+          signes_danger = logical(0)
+        ))
+      }
+      requeter_visites_tes(con, p$id)
+    })
+
+    # Endpoint retenu dans les filtres (28 ou 42 jours selon protocole)
+    jour_final <- shiny::reactive({
+      j <- suppressWarnings(as.integer(input$jour_final %||% 28L))
+      if (is.na(j)) 28L else j
     })
 
     outcomes <- shiny::reactive({
@@ -498,39 +543,225 @@ mod_tes_server <- function(id, df, con) {
         )
     })
 
-    # KPIs
+    # ── KPIs de cohorte ──────────────────────────────────────────────────
+    output$kpi_inclus <- shiny::renderUI({
+      kpi_box(nrow(patients()), "Inclus",
+                           icon = shiny::icon("user-plus"), color = "primary")
+    })
+
+    output$kpi_actifs <- shiny::renderUI({
+      p <- patients()
+      kpi_box(sum(p$statut %in% "actif", na.rm = TRUE), "Actifs",
+              icon = shiny::icon("user-check"), color = "info")
+    })
+
+    output$kpi_acpr <- shiny::renderUI({
+      p <- patients()
+      n <- sum(p$classification %in% "ACPR", na.rm = TRUE)
+      kpi_box(n, "ACPR", icon = shiny::icon("check-circle"),
+              color = "success")
+    })
+
+    output$kpi_echecs <- shiny::renderUI({
+      p <- patients()
+      kpi_box(sum(p$classification %in% c("ETF", "LCF", "LPF"), na.rm = TRUE),
+              "Échecs (ETF + LCF + LPF)",
+              icon = shiny::icon("triangle-exclamation"), color = "danger")
+    })
+
+    output$kpi_efficacite <- shiny::renderUI({
+      p <- patients()
+      ev <- p[p$classification %in% c("ACPR", "ETF", "LCF", "LPF"), , drop = FALSE]
+      eff <- if (nrow(ev) > 0) {
+        round(sum(ev$classification == "ACPR") / nrow(ev) * 100, 1)
+      } else {
+        NA
+      }
+      kpi_box(
+        if (is.na(eff)) "N/A" else paste0(eff, "%"),
+        "Efficacité", icon = shiny::icon("shield-halved"),
+        color = "olive"
+      )
+    })
+
+    output$kpi_j3_pos <- shiny::renderUI({
+      v <- visites()
+      j3 <- v[v$jour_etude %in% 3L & v$present %in% TRUE, , drop = FALSE]
+      n_pos <- sum((!is.na(j3$parasitemie) & j3$parasitemie > 0) |
+                     j3$tdr_positif %in% TRUE, na.rm = TRUE)
+      kpi_box(n_pos, "Parasitémie J3 positive",
+              icon = shiny::icon("microscope"), color = "warning")
+    })
+
+    # ── Onglet Classification OMS : répartition et chronologie des issues ──
+    issues_cohorte <- shiny::reactive({
+      p <- patients()
+      if (nrow(p) == 0L) return(NULL)
+      cls <- p$classification
+      cls[is.na(cls) | !nzchar(cls)] <- "Non classé"
+      tibble::tibble(
+        classification = factor(cls, levels = c(.tes_classifications, "Non classé")),
+        jour           = suppressWarnings(as.numeric(p$jour_classification))
+      )
+    })
+
+    output$table_outcomes <- DT::renderDT({
+      o <- shiny::req(issues_cohorte())
+      tab <- o |>
+        dplyr::group_by(classification) |>
+        dplyr::summarise(
+          n = dplyr::n(),
+          pct = round(100 * dplyr::n() / nrow(o), 1),
+          jour_moyen = if (all(is.na(jour))) NA_real_
+                       else round(mean(jour, na.rm = TRUE), 1),
+          .groups = "drop"
+        ) |>
+        dplyr::arrange(classification)
+      DT::datatable(
+        data.frame(
+          Classification = as.character(tab$classification),
+          Patients       = tab$n,
+          `Part de la cohorte` = paste0(tab$pct, " %"),
+          `Jour moyen de sortie` = ifelse(is.na(tab$jour_moyen), "—",
+                                          paste0("J", tab$jour_moyen)),
+          check.names = FALSE, row.names = NULL
+        ),
+        rownames = FALSE, options = list(dom = "t", pageLength = 20)
+      )
+    })
+
+    output$plot_outcomes_pie <- plotly::renderPlotly({
+      o <- shiny::req(issues_cohorte())
+      tab <- dplyr::count(o, classification, name = "n") |> dplyr::filter(n > 0)
+      plotly::plot_ly(
+        tab, labels = ~classification, values = ~n, type = "pie", hole = 0.4,
+        textinfo = "label+percent",
+        marker = list(colors = unname(.tes_couleurs[as.character(tab$classification)])),
+        hovertemplate = "%{label} : %{value} patient(s)<extra></extra>"
+      ) |>
+        plotly::layout(
+          showlegend = TRUE,
+          uniformtext = list(minsize = 11, mode = "hide"),
+          margin = list(t = 20, b = 20, l = 20, r = 20)
+        )
+    })
+
+    output$plot_exits_timeline <- plotly::renderPlotly({
+      o <- shiny::req(issues_cohorte())
+      j <- o[!is.na(o$jour) & o$classification != "Non classé", , drop = FALSE]
+      if (nrow(j) == 0L) {
+        return(plotly::plot_ly() |> plotly::layout(
+          annotations = list(text = "Aucune sortie classée à ce jour",
+                             showarrow = FALSE),
+          xaxis = list(visible = FALSE), yaxis = list(visible = FALSE)
+        ))
+      }
+      tab <- dplyr::count(j, jour, classification, name = "n")
+      p <- plotly::plot_ly()
+      for (cl in intersect(names(.tes_couleurs), unique(as.character(tab$classification)))) {
+        tc <- tab[as.character(tab$classification) == cl, , drop = FALSE]
+        p <- plotly::add_bars(
+          p, data = tc, x = ~jour, y = ~n, name = cl,
+          marker = list(color = .tes_couleurs[[cl]]),
+          hovertemplate = paste0(cl, " — J%{x} : %{y} patient(s)<extra></extra>")
+        )
+      }
+      p |>
+        plotly::layout(
+          barmode = "stack",
+          xaxis = list(title = "Jour d'étude de la sortie", dtick = 1),
+          yaxis = list(title = "Patients"),
+          legend = list(title = list(text = "Issue")),
+          margin = list(t = 20, b = 40, l = 40, r = 20)
+        )
+    })
+
     # ── Reclassifier la cohorte (issues OMS depuis les visites) ──────────
-    shiny::observeEvent(input$btn_classifier, {
+    # (sans_erreur : une erreur d'observateur fermerait la session)
+    shiny::observeEvent(input$btn_classifier, sans_erreur(function() {
+      jf <- jour_final()
       out <- tryCatch(
-        classifier_tous_patients(con, NULL, 28L),
+        classifier_tous_patients(con, NULL, jf),
         error = function(e) {
           logger::log_error("[TES] classifier : {conditionMessage(e)}")
           NULL
         }
       )
-      trigger_refresh(trigger_refresh() + 1L)
-      n_out <- if (is.null(out)) 0 else nrow(out)
+      # Message annoncé avant l'invalidation des données : il part au client
+      # dès ce cycle, sans attendre le recalcul des tableaux et graphiques.
+      n_out <- if (is.null(out)) 0L else nrow(out)
       shinyWidgets::sendSweetAlert(
         session,
         title = if (n_out > 0) "Classification terminée" else "Aucune issue",
-        text = paste0(n_out, " patient(s) classifié(s) selon le protocole OMS.",
-                      if (n_out == 0) " Vérifiez que les visites J28 existent." else ""),
+        text = paste0(n_out, " patient(s) classifié(s) selon le protocole OMS ",
+                      "(endpoint J", jf, ").",
+                      if (n_out == 0) paste0(" Vérifiez que des visites existent.") else ""),
         type = if (n_out > 0) "success" else "warning")
-    })
+      trigger_refresh(trigger_refresh() + 1L)
+      invisible(NULL)
+    }, session, titre = "Classification impossible", contexte = "[TES] classifier"))
 
     # ── Simulation d'une cohorte TES démo (protocole OMS 2009.3) ─────────
-    shiny::observeEvent(input$btn_simuler, {
-      sim <- simulate_cohorte_tes(n_taille = 120)
-      inserer_patient_tes(con, sim$patients)
-      inserer_visite_tes(con, sim$visites)
+    # Chaque clic ajoute une cohorte nouvelle (graine annoncée, pour
+    # reproduire les données) ; les identifiants portent un numéro de lot,
+    # donc plusieurs simulations peuvent cohabiter dans la base. L'état du
+    # générateur aléatoire du processus est restauré ensuite.
+    shiny::observeEvent(input$btn_simuler, sans_erreur(function() {
+      if (is.null(con) || !DBI::dbIsValid(con)) {
+        shinyWidgets::sendSweetAlert(
+          session, title = "Base indisponible",
+          text = "La base de données n'est pas accessible : la cohorte n'a pas été enregistrée.",
+          type = "error")
+        return()
+      }
+      etat_alea <- if (exists(".Random.seed", envir = .GlobalEnv)) {
+        get(".Random.seed", envir = .GlobalEnv)
+      } else NULL
+      on.exit(if (!is.null(etat_alea)) assign(".Random.seed", etat_alea, envir = .GlobalEnv),
+              add = TRUE)
+
+      # Graine dérivée de l'horloge : le générateur du processus est restauré
+      # en sortie, un tirage par sample.int() redonnait la même graine (donc
+      # la même cohorte) à chaque clic.
+      graine <- as.integer((as.numeric(Sys.time()) * 1000) %% .Machine$integer.max)
+      sim <- tryCatch(
+        simulate_cohorte_tes(n_taille = 120, seed = graine),
+        error = function(e) NULL
+      )
+      if (is.null(sim)) {
+        shinyWidgets::sendSweetAlert(
+          session, title = "Simulation impossible",
+          text = "La génération de la cohorte a échoué. Réessayez.",
+          type = "error")
+        return()
+      }
+      n_pat <- tryCatch(inserer_patient_tes(con, sim$patients),
+                        error = function(e) NA_integer_)
+      n_vis <- if (!is.na(n_pat)) {
+        tryCatch(inserer_visite_tes(con, sim$visites),
+                 error = function(e) NA_integer_)
+      } else NA_integer_
+      if (is.na(n_pat) || is.na(n_vis)) {
+        logger::log_error("[TES] simuler : écriture en base impossible")
+        shinyWidgets::sendSweetAlert(
+          session, title = "Simulation non enregistrée",
+          text = paste0("L'écriture en base a échoué",
+                        if (!is.na(n_pat)) paste0(" (patients écrits : ", n_pat, ")") else "",
+                        ". Vérifiez que la base est accessible, puis réessayez."),
+          type = "error")
+      } else {
+        shinyWidgets::sendSweetAlert(
+          session, title = "Cohorte TES simulée",
+          text = paste0(n_pat, " patients et ", n_vis,
+                        " visites ajoutés à la base (graine ", graine, ").",
+                        " Lancez « Reclassifier cohorte » pour calculer les issues OMS."),
+          type = "success")
+      }
+      # Après le message, pour qu'il parte au client avant le recalcul
+      # des tableaux et graphiques
       trigger_refresh(trigger_refresh() + 1L)
-      shinyWidgets::sendSweetAlert(
-        session, title = "Cohorte TES simulée",
-        text = paste0(nrow(sim$patients), " patients et ",
-                      nrow(sim$visites), " visites insérés.",
-                      " Lancez « Reclassifier cohorte » pour les issues OMS."),
-        type = "success")
-    })
+      invisible(NULL)
+    }, session, titre = "Simulation impossible", contexte = "[TES] simuler"))
 
     # ── Analyse OMS : ACPR par bras, ITT vs per-protocole, Fisher, Wilson ──
     acpr_par_bras <- shiny::reactive({
@@ -647,7 +878,7 @@ mod_tes_server <- function(id, df, con) {
         shiny::p(paste0("Analyse complète : ", res$n_par_bras_analyse,
                         " patients par bras (sans perdus de vue).")),
         shiny::p(paste0("Total 3 bras : ", res$n_total, " patients à randomiser.")),
-        shiny::small(paste0("Formule OMS : n = z²·P(1-P)/d², gonflé par ",
+        shiny::tags$small(paste0("Formule OMS : n = z²·P(1-P)/d², gonflé par ",
                             round(lfu * 100), "% de perdus de vue.")))
     })
 
@@ -714,7 +945,7 @@ mod_tes_server <- function(id, df, con) {
         shiny::div(class = "text-center mb-3",
           shiny::div(class = "alert alert-primary d-inline-block",
             shiny::strong(paste0("Randomisés : ", n_rand)),
-            shiny::br(), shiny::small("Protocole OMS 2009.3"))
+            shiny::br(), shiny::tags$small("Protocole OMS 2009.3"))
         ),
         shiny::fluidRow(
           lapply(bras_list, function(b) {
@@ -733,7 +964,7 @@ mod_tes_server <- function(id, df, con) {
           })
         ),
         shiny::div(class = "text-center",
-          shiny::small(class = "text-muted",
+          shiny::tags$small(class = "text-muted",
             paste0("Analysés total : ", nrow(evaluable), "/",
                    n_rand, " (",
                    if (n_rand > 0) round(nrow(evaluable) / n_rand * 100, 1) else 0,
@@ -742,39 +973,181 @@ mod_tes_server <- function(id, df, con) {
       blocs
     })
 
-    output$kpi_inclus <- shiny::renderUI({
-      kpi_box(nrow(patients()), "Inclus",
-                           icon = shiny::icon("user-plus"), color = "primary")
-    })
+    # ── Suivi J0-J28 : saisie des visites, calendrier, retards, alerte ETF ──
+    # Messages de saisie vides tant que rien n'a été saisi (une sortie jamais
+    # définie resterait indéfiniment « en calcul »)
+    output$msg_enregistrement <- shiny::renderUI(NULL)
+    output$msg_visite <- shiny::renderUI(NULL)
 
-    output$kpi_acpr <- shiny::renderUI({
+    # Patients de la cohorte affichée. La sélection en cours est conservée
+    # quand la cohorte est rafraîchie (saisie de plusieurs visites d'un même
+    # patient). Sous sans_erreur : une erreur d'observateur fermerait la
+    # session.
+    shiny::observeEvent(patients(), sans_erreur(function() {
       p <- patients()
-      n <- if (nrow(p) > 0) {
-        sum(p$classification == "ACPR", na.rm = TRUE)
-      } else {
-        0L
+      # Au premier calcul la sélection n'existe pas encore (NULL) : `%in%`
+      # donnerait logical(0), que `if` refuse.
+      courant <- shiny::isolate(input$vis_patient)
+      garder  <- length(courant) == 1L && !is.na(courant) && courant %in% p$id
+      if (nrow(p) == 0L) {
+        shiny::updateSelectInput(session, "vis_patient", choices = character(0))
+        return(invisible(NULL))
       }
-      kpi_box(n, "ACPR", icon = shiny::icon("check-circle"),
-                           color = "success")
-    })
-
-    output$kpi_efficacite <- shiny::renderUI({
-      p <- patients()
-      ev <- p[p$classification %in% c("ACPR", "ETF", "LCF", "LPF"), ]
-      eff <- if (nrow(ev) > 0) {
-        round(sum(ev$classification == "ACPR") / nrow(ev) * 100, 1)
-      } else {
-        NA
-      }
-      kpi_box(
-        if (is.na(eff)) "N/A" else paste0(eff, "%"),
-        "Efficacité", icon = shiny::icon("shield-halved"),
-        color = "olive"
+      libelles <- paste0(p$id, " — ", p$bras_traitement, " — inclus le ",
+                         format(p$date_inclusion, "%d/%m/%Y"))
+      shiny::updateSelectInput(
+        session, "vis_patient",
+        choices  = stats::setNames(p$id, libelles),
+        selected = if (garder) courant
       )
+      invisible(NULL)
+    }, session, titre = "Cohorte indisponible", contexte = "[TES] cohorte"))
+
+    suivi <- shiny::reactive({
+      calendrier_suivi_tes(patients(), visites(), jour_final = jour_final())
     })
+
+    output$table_visites <- DT::renderDT({
+      cal <- suivi()$calendrier
+      if (is.null(cal)) {
+        return(DT::datatable(data.frame(Message = "Aucun patient dans la cohorte."),
+                             rownames = FALSE, options = list(dom = "t")))
+      }
+      DT::datatable(cal, rownames = FALSE,
+                    options = list(pageLength = 10, scrollX = TRUE)) |>
+        DT::formatStyle(
+          names(cal)[-(1:3)],
+          color = DT::styleEqual(c("retard", "—"), c("#b91c1c", "#94a3b8")),
+          fontWeight = DT::styleEqual("retard", "600"),
+          textAlign = "center"
+        )
+    })
+
+    output$table_retards <- DT::renderDT({
+      r <- suivi()$retards
+      if (is.null(r)) {
+        return(DT::datatable(
+          data.frame(Message = "Aucune visite en retard dans la cohorte."),
+          rownames = FALSE, options = list(dom = "t")))
+      }
+      DT::datatable(r, rownames = FALSE,
+                    options = list(pageLength = 5, scrollX = TRUE)) |>
+        DT::formatStyle("Retards", fontWeight = "600")
+    })
+
+    # Vigilance des échecs précoces : les critères ETF du protocole sont lus
+    # directement dans les visites (J1-J3), indépendamment de la dernière
+    # classification enregistrée — un critère rempli mais non encore classé
+    # est signalé comme tel.
+    output$alerte_etf <- shiny::renderUI({
+      p <- patients()
+      v <- visites()
+      if (nrow(p) == 0L) return(NULL)
+      precoces <- v[v$jour_etude %in% c(1L, 2L, 3L) & v$present %in% TRUE, ,
+                    drop = FALSE]
+      danger <- !is.na(precoces$parasitemie) & precoces$parasitemie > 0 &
+        precoces$signes_danger %in% TRUE
+      tdr3   <- precoces$jour_etude %in% 3L & precoces$tdr_positif %in% TRUE &
+        precoces$fievre %in% TRUE
+      signales   <- unique(precoces$patient_id[danger | tdr3])
+      a_verifier <- setdiff(signales, p$id[p$classification %in% "ETF"])
+      n_etf      <- sum(p$classification %in% "ETF", na.rm = TRUE)
+      if (length(a_verifier) > 0L) {
+        return(shiny::div(
+          class = "alert alert-danger",
+          shiny::icon("triangle-exclamation"), " ",
+          shiny::strong("Critère d'échec précoce (ETF) non classé : "),
+          length(a_verifier), " patient(s) (",
+          paste(utils::head(a_verifier, 5), collapse = ", "),
+          if (length(a_verifier) > 5) "…" else "",
+          "). Lancez « Reclassifier cohorte », puis confirmez cliniquement ",
+          "(traitement de 2e ligne, PCR de correction)."
+        ))
+      }
+      if (n_etf > 0L) {
+        return(shiny::div(
+          class = "alert alert-warning",
+          shiny::icon("clipboard-check"), " ",
+          shiny::strong(paste0(n_etf, " échec(s) précoce(s) (ETF)")),
+          " dans la cohorte — à confirmer cliniquement."
+        ))
+      }
+      shiny::div(class = "alert alert-success",
+        shiny::icon("circle-check"),
+        " Aucun échec précoce (ETF) signalé dans la cohorte.")
+    })
+
+    # Enregistrement d'une visite. Une seule visite présente par jour d'étude :
+    # l'algorithme de classification lit la première visite trouvée pour un
+    # jour donné, une seconde saisie serait ignorée.
+    shiny::observeEvent(input$btn_visite, sans_erreur(function() {
+      message_visite <- function(classe, texte) {
+        output$msg_visite <<- shiny::renderUI(shiny::div(class = classe, texte))
+      }
+      pid  <- input$vis_patient
+      jour <- suppressWarnings(as.integer(input$vis_jour %||% NA_integer_))
+      if (is.null(pid) || length(pid) != 1L || is.na(pid) || !nzchar(pid)) {
+        message_visite("alert alert-warning",
+                       "Sélectionnez un patient dans la cohorte.")
+        return()
+      }
+      if (is.na(jour)) {
+        message_visite("alert alert-warning",
+                       "Indiquez le jour d'étude de la visite.")
+        return()
+      }
+      if (is.null(con) || !DBI::dbIsValid(con)) {
+        message_visite("alert alert-danger",
+                       "La base de données n'est pas accessible.")
+        return()
+      }
+      if (compter_visites_tes(con, pid, jour) > 0L) {
+        message_visite("alert alert-warning", shiny::tagList(
+          shiny::strong(paste0("Une visite J", jour, " existe déjà pour ", pid, ".")),
+          " Elle n'a pas été remplacée."
+        ))
+        return()
+      }
+      nouvelle <- data.frame(
+        id            = paste0("VIS_", gsub("[^0-9]", "",
+                               format(Sys.time(), "%Y%m%d%H%M%OS3"))),
+        patient_id    = pid,
+        jour_etude    = jour,
+        date_visite   = as.character(input$vis_date %||% Sys.Date()),
+        present       = TRUE,
+        temperature   = as.numeric(input$vis_temp %||% NA_real_),
+        parasitemie   = as.numeric(input$vis_para %||% NA_real_),
+        tdr_positif   = isTRUE(input$vis_tdr),
+        hemoglobine   = NA_real_,
+        fievre        = isTRUE(input$vis_fievre),
+        signes_danger = isTRUE(input$vis_danger),
+        observations  = trimws(input$vis_obs %||% ""),
+        saisi_par     = "utilisateur",
+        stringsAsFactors = FALSE
+      )
+      res <- tryCatch(inserer_visite_tes(con, nouvelle),
+                      error = function(e) e)
+      if (inherits(res, "error")) {
+        logger::log_error("[TES] visite : {conditionMessage(res)}")
+        message_visite("alert alert-danger", paste0(
+          "Visite non enregistrée : ", conditionMessage(res)))
+        return()
+      }
+      trigger_refresh(trigger_refresh() + 1L)
+      message_visite("alert alert-success", shiny::tagList(
+        shiny::icon("check"), " ",
+        shiny::strong(paste0("Visite J", jour, " enregistrée pour ", pid, ".")),
+        if (isTRUE(input$vis_danger)) shiny::tags$div(
+          class = "small",
+          "Signes de danger saisis : critère d'échec précoce à évaluer — ",
+          "lancez « Reclassifier cohorte »."
+        ) else NULL
+      ))
+      invisible(NULL)
+    }, session, titre = "Visite non enregistrée", contexte = "[TES] visite"))
 
     # Enregistrement
-    shiny::observeEvent(input$btn_enregistrer, {
+    shiny::observeEvent(input$btn_enregistrer, sans_erreur(function() {
       if (input$pat_para <= 0) {
         output$msg_enregistrement <- shiny::renderUI(
           shiny::div(class = "alert alert-danger", "Parasitémie J0 requise")
@@ -782,7 +1155,8 @@ mod_tes_server <- function(id, df, con) {
         return()
       }
       new_pat <- data.frame(
-        id = paste0("PAT_", format(Sys.time(), "%Y%m%d%H%M%S")),
+        id = paste0("PAT_", gsub("[^0-9]", "",
+                                 format(Sys.time(), "%Y%m%d%H%M%OS3"))),
         date_inclusion = as.character(input$pat_date),
         site_id = input$pat_site, district_id = NA_character_,
         protocole = input$pat_protocole, bras_traitement = input$pat_bras,
@@ -804,7 +1178,7 @@ mod_tes_server <- function(id, df, con) {
           shiny::div(class = "alert alert-danger", e$message)
         )
       })
-    })
+    }, session, titre = "Patient non enregistré", contexte = "[TES] enregistrement"))
 
     output$table_patients <- DT::renderDT({
       p <- patients()

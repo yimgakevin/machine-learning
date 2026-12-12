@@ -281,7 +281,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
     )
 
     # ── Initialisation de l'agent dès qu'une clé est fournie ─────────────
-    shiny::observeEvent(input$api_key, {
+    shiny::observeEvent(input$api_key, sans_erreur(function() {
       key <- trimws(input$api_key)
       logger::log_info("[AGENT] clé reçue: {nchar(key)} caractères")
       # Clé vide = re-bind de l'UI (renderUI / navigation) : on NE réinitialise
@@ -305,7 +305,8 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
           NULL
         }
       )
-    }, ignoreInit = TRUE)
+    }, session, titre = "Initialisation de l'agent impossible",
+      contexte = "[AGENT-IA] clé API"), ignoreInit = TRUE)
 
     # ── Statut ────────────────────────────────────────────────────────────
     output$status_panel <- shiny::renderUI({
@@ -381,7 +382,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
     })
 
     # ── Envoi d'un message ────────────────────────────────────────────────
-    shiny::observeEvent(input$send, {
+    shiny::observeEvent(input$send, sans_erreur(function() {
       query <- trimws(input$user_query)
       logger::log_info("[AGENT] envoi cliqué — query: {substr(query, 1, 40)} | agent présent: {!is.null(rv$agent)}")
       if (nchar(query) == 0) {
@@ -500,10 +501,11 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
       )))
 
       shinyjs_scroll_bottom(session, ns("chat_container"))
-    })
+    }, session, titre = "Réponse de l'agent impossible",
+      contexte = "[AGENT-IA] envoi"))
 
     # ── Exemples de questions ─────────────────────────────────────────────
-    shiny::observeEvent(input$example_btn, {
+    shiny::observeEvent(input$example_btn, sans_erreur(function() {
       examples <- c(
         "Trace un histogramme de l'âge des patients.",
         "Fais un tableau croisé dynamique entre le Sexe et le Résultat du TDR.",
@@ -513,18 +515,18 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
       )
       chosen <- sample(examples, 1)
       shiny::updateTextAreaInput(session, "user_query", value = chosen)
-    })
+    }, session, titre = "Exemple impossible", contexte = "[AGENT-IA] exemple"))
 
     # ── Effacer le chat ───────────────────────────────────────────────────
-    shiny::observeEvent(input$clear_chat, {
+    shiny::observeEvent(input$clear_chat, sans_erreur(function() {
       rv$messages    <- list()
       rv$last_result <- NULL
-    })
+    }, contexte = "[AGENT-IA] clear chat"))
 
     # ── Historique ────────────────────────────────────────────────────────
-    shiny::observeEvent(input$show_history, {
+    shiny::observeEvent(input$show_history, sans_erreur(function() {
       shinyjs::toggle(id = "history_panel", anim = TRUE)
-    })
+    }, contexte = "[AGENT-IA] historique"))
 
     output$history_table <- DT::renderDT({
       shiny::req(rv$agent)

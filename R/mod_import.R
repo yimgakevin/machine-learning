@@ -603,7 +603,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
     # ------------------------------------------------------------------
     # LECTURE FICHIER LOCAL
     # ------------------------------------------------------------------
-    shiny::observeEvent(input$btn_preview, {
+    shiny::observeEvent(input$btn_preview, sans_erreur(function() {
       shiny::req(input$file_upload)
 
       ext  <- tools::file_ext(input$file_upload$name)
@@ -643,12 +643,12 @@ mod_import_server <- function(id, con, on_import = NULL) {
         charger_donnees(df)
         setProgress(1)
       })
-    })
+    }, session, titre = "Aperçu du fichier impossible", contexte = "[IMPORT] preview"))
 
     # ------------------------------------------------------------------
     # KOBOOOLBOX
     # ------------------------------------------------------------------
-    shiny::observeEvent(input$btn_kobo_fetch, {
+    shiny::observeEvent(input$btn_kobo_fetch, sans_erreur(function() {
       shiny::req(input$kobo_token, input$kobo_asset)
 
       server <- if (input$kobo_server == "custom")
@@ -675,12 +675,12 @@ mod_import_server <- function(id, con, on_import = NULL) {
           shiny::icon("check"), " ",
           nrow(data_raw()), " réponses chargées depuis KoBoToolbox.")
       )
-    })
+    }, session, titre = "KoBoToolbox impossible", contexte = "[IMPORT] KoBo"))
 
     # ------------------------------------------------------------------
     # ODK CENTRAL
     # ------------------------------------------------------------------
-    shiny::observeEvent(input$btn_odk_fetch, {
+    shiny::observeEvent(input$btn_odk_fetch, sans_erreur(function() {
       shiny::req(input$odk_server, input$odk_email,
                  input$odk_password, input$odk_form)
 
@@ -706,12 +706,12 @@ mod_import_server <- function(id, con, on_import = NULL) {
           shiny::icon("check"), " ",
           nrow(data_raw()), " soumissions chargées depuis ODK Central.")
       )
-    })
+    }, session, titre = "ODK Central impossible", contexte = "[IMPORT] ODK"))
 
     # ------------------------------------------------------------------
     # DHIS2
     # ------------------------------------------------------------------
-    shiny::observeEvent(input$btn_dhis2_fetch, {
+    shiny::observeEvent(input$btn_dhis2_fetch, sans_erreur(function() {
       shiny::req(input$dhis2_server, input$dhis2_user,
                  input$dhis2_pass, input$dhis2_elements)
 
@@ -740,12 +740,12 @@ mod_import_server <- function(id, con, on_import = NULL) {
           shiny::icon("check"), " ",
           nrow(data_raw()), " lignes extraites de DHIS2.")
       )
-    })
+    }, session, titre = "Extraction DHIS2 impossible", contexte = "[IMPORT] DHIS2"))
 
     # ------------------------------------------------------------------
     # REDCAP
     # ------------------------------------------------------------------
-    shiny::observeEvent(input$btn_redcap_fetch, {
+    shiny::observeEvent(input$btn_redcap_fetch, sans_erreur(function() {
       shiny::req(input$redcap_url, input$redcap_token)
 
       withProgress(message = "Extraction REDCap…", value = 0.4, {
@@ -768,7 +768,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
           shiny::icon("check"), " ",
           nrow(data_raw()), " enregistrements REDCap chargés.")
       )
-    })
+    }, session, titre = "Extraction REDCap impossible", contexte = "[IMPORT] REDCap"))
 
     # ------------------------------------------------------------------
     # FONCTION PARTAGÉE : charger + analyser + reconnaître
@@ -1058,7 +1058,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
     # ------------------------------------------------------------------
     # IMPORT EN BASE
     # ------------------------------------------------------------------
-    shiny::observeEvent(input$btn_import, {
+    shiny::observeEvent(input$btn_import, sans_erreur(function() {
       df <- data_mapped()
 
       # Garde-fou : données non encore analysées
@@ -1200,7 +1200,7 @@ mod_import_server <- function(id, con, on_import = NULL) {
         shinyjs::disable("btn_import")
         if (!is.null(on_import)) on_import()
       }
-    })
+    }, session, titre = "Import en base impossible", contexte = "[IMPORT] base"))
 
     # ------------------------------------------------------------------
     # HISTORIQUE DES IMPORTS

@@ -3,7 +3,7 @@
 # Observers d'authentification — login, inscription, tokens, sécurité
 # SOURCÉ avec local=TRUE DANS mod_authentification_server (hérite du scope)
 # Nécessite : input, output, session, ns, rv_global, con,
-#             remember_token, auto_logue, login_attempts, locked_until
+#             remember_token, auto_logue
 # =============================================================================
 
 
@@ -33,7 +33,7 @@
     auto_logue <- shiny::reactiveVal(FALSE)
 
     # Le navigateur renvoie le cookie au démarrage de session
-    shiny::observeEvent(input$remember_token, {
+    shiny::observeEvent(input$remember_token, sans_erreur(function() {
       tok <- input$remember_token
       if (isTRUE(auto_logue()) || !is.null(rv_global$user) || is.null(tok)) return()
       u <- tryCatch(valider_token_souvenir(con, tok), error = function(e) NULL)
@@ -60,59 +60,37 @@
       })
       logger::log_info("Reconnexion automatique: {u$username} (jeton valide)")
       journaliser_securite(con, u$username, "reconnexion_automatique", "jeton souvenir")
-              shinyjs::hide("login_page")
-        # Délivrance du dashboard via shinyjs::html (custom message toujours
-        # fiable) au lieu de renderUI dont les valeurs >500 Ko ne sont pas
-        # appliquées par le client (constat trace websocket + DOM vide).
-        shinyjs::delay(500, {
-          tryCatch({
-            ui_html <- .render_main_app(
-              rv_global$user, rv_global$user$permissions,
-              rv_global$user$permissions$modules, ns)
-            shinyjs::html("main_app_ui", as.character(ui_html))
-          }, error = function(e) {
-            logger::log_error("[UI] inject dashboard : {e$message}")
-          })
-        })
-    }, ignoreInit = TRUE)
+      # L'interface principale vient de output$main_app_ui (renderUI) : elle
+      # est recalculée dès que rv_global$user change et liée par Shiny. Un
+      # second envoi par shinyjs::html la remplaçait après coup par du HTML
+      # non lié (entrées et boutons inertes).
+      shinyjs::hide("login_page")
+    }, contexte = "[AUTH] jeton souvenir"), ignoreInit = TRUE)
 
     # ── i18n DOM : traduction en direct dès le changement de langue ─────────
     # Sur l'écran de connexion : sélectionner « English » traduit immédiatement
     # toute la page (et le reste de l'application après connexion).
-    shiny::observeEvent(input$lang, {
+    shiny::observeEvent(input$lang, sans_erreur(function() {
       shiny::req(input$lang %in% c("fr", "en"))
       tryCatch(i18n_dom_envoyer(session, input$lang),
                error = function(e) NULL)
-    }, ignoreInit = TRUE)
+    }, contexte = "[AUTH] langue"), ignoreInit = TRUE)
 
     # ── Bascule Connexion ↔ Inscription ────────────────────────────────────
-    shiny::observeEvent(input$link_register, {
-              shinyjs::hide("login_page")
-        # Délivrance du dashboard via shinyjs::html (custom message toujours
-        # fiable) au lieu de renderUI dont les valeurs >500 Ko ne sont pas
-        # appliquées par le client (constat trace websocket + DOM vide).
-        shinyjs::delay(500, {
-          tryCatch({
-            ui_html <- .render_main_app(
-              rv_global$user, rv_global$user$permissions,
-              rv_global$user$permissions$modules, ns)
-            shinyjs::html("main_app_ui", as.character(ui_html))
-          }, error = function(e) {
-            logger::log_error("[UI] inject dashboard : {e$message}")
-          })
-        })
+    shiny::observeEvent(input$link_register, sans_erreur(function() {
+      shinyjs::hide("login_page")
       shinyjs::show("register_page")
-    })
-    shiny::observeEvent(input$btn_back_login, {
+    }, contexte = "[AUTH] bascule inscription"))
+    shiny::observeEvent(input$btn_back_login, sans_erreur(function() {
       shinyjs::hide("register_page")
       shinyjs::show("login_page")
-    })
+    }, contexte = "[AUTH] retour login"))
 
     # ── Création de compte (page d'inscription) ───────────────────────────
     # Honeypot + limite : max 3 inscriptions par session (anti-abus)
     nb_inscriptions <- shiny::reactiveVal(0L)
 
-    shiny::observeEvent(input$btn_register, {
+    shiny::observeEvent(input$btn_register, sans_erreur(function() {
       # Anti-bot : le champ caché ne doit jamais être rempli
       if (nzchar(input$reg_hp %||% "")) {
         # Réponse neutre : ne rien créer, ne rien révéler
@@ -175,7 +153,7 @@
         shinyWidgets::sendSweetAlert(session, "Inscription refusée",
           res$message, type = "error")
       }
-    })
+    }, session, titre = "Inscription impossible", contexte = "[AUTH] inscription"))
 
     # Permissions universelles : tous les rôles ont accès à tous les modules
     tous_les_modules <- c(
@@ -212,22 +190,23 @@
       standard   = droits_lecture
     )
 
-    # ── Anti-bruteforce ──────────────────────────────────────────────────────
-    login_attempts <- shiny::reactiveVal(0)
-    locked_until   <- shiny::reactiveVal(NULL)
-
     # ── Connexion ────────────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_login, {
+    # Le compteur d'échecs est conservé en base, par compte : un rechargement
+    # de page ou une autre session ne l'efface pas.
+    shiny::observeEvent(input$btn_login, sans_erreur(function() {
       logger::log_info("LOGIN_CLICKED username={input$username} password_present={!is.null(input$password) && nzchar(input$password)}")
-      if (!is.null(locked_until()) && Sys.time() < locked_until()) {
+      lang <- input$lang %||% "fr"
+
+      # Compte verrouillé : le mot de passe n'est même pas examiné
+      reste <- duree_verrouillage_restante(con, input$username)
+      if (reste > 0) {
+        logger::log_warn(
+          "Connexion refusée : {input$username} verrouillé ({reste} min)")
         shinyWidgets::sendSweetAlert(
           session,
           title = "Compte temporairement verrouillé",
-          text  = paste(
-            "Réessayez dans",
-            round(difftime(locked_until(), Sys.time(), units = "mins")),
-            "minutes"
-          ),
+          text  = paste("Réessayez dans", reste,
+                        if (reste > 1) "minutes" else "minute"),
           type = "error"
         )
         return()
@@ -242,8 +221,7 @@
         })
 
       if (nrow(user_match) == 1) {
-        login_attempts(0)
-        locked_until(NULL)
+        reinitialiser_echecs_connexion(con, user_match$username)
 
         rv_global$user <- list(
           username     = user_match$username,
@@ -261,20 +239,10 @@
 
         # shinyjs namespacera automatiquement l'id dans un module server :
         # passer ns("login_page") produirait "auth-auth-login_page".
-                shinyjs::hide("login_page")
-        # Délivrance du dashboard via shinyjs::html (custom message toujours
-        # fiable) au lieu de renderUI dont les valeurs >500 Ko ne sont pas
-        # appliquées par le client (constat trace websocket + DOM vide).
-        shinyjs::delay(500, {
-          tryCatch({
-            ui_html <- .render_main_app(
-              rv_global$user, rv_global$user$permissions,
-              rv_global$user$permissions$modules, ns)
-            shinyjs::html("main_app_ui", as.character(ui_html))
-          }, error = function(e) {
-            logger::log_error("[UI] inject dashboard : {e$message}")
-          })
-        })
+        shinyjs::hide("login_page")
+        # L'interface principale vient de output$main_app_ui (renderUI) :
+        # recalculée dès que rv_global$user change, elle est liée par Shiny.
+        # Ne pas la réinjecter par shinyjs::html (HTML non lié).
 
         # Traduire la sidebar côté client une fois qu'elle est rendue
         # (plusieurs tentatives : le rendu du main_app_ui est asynchrone)
@@ -318,9 +286,9 @@
         # sans cela, les outputs dont les dépendances n'ont pas changé
         # restent VIDES dans le DOM reconstruit (constat navigateur).
         # Le client est borné à 2 envois — pas de tempête.
-        shiny::observeEvent(input$ui_rendered, {
+        shiny::observeEvent(input$ui_rendered, sans_erreur(function() {
           trigger_refresh(trigger_refresh() + 1L)
-        }, ignoreInit = TRUE)
+        }, contexte = "[AUTH] ui_rendered"), ignoreInit = TRUE)
 
         # Les serveurs de modules démarrent avec l'application, mais leur UI
         # n'est rendue qu'ici, après connexion. Les update*Input envoyés au
@@ -334,11 +302,9 @@
         # entraînements ML et tuant le websocket. Le calcul à la demande
         # (visited_tabs) remplace ce mécanisme.
       } else {
-        attempts <- login_attempts() + 1
-        login_attempts(attempts)
-        lang <- input$lang %||% "fr"
-        if (attempts >= 5) {
-          locked_until(Sys.time() + 15 * 60)
+        echec    <- enregistrer_echec_connexion(con, input$username)
+        attempts <- echec$n_echecs
+        if (!is.na(echec$verrouille_jusqu)) {
           shinyWidgets::sendSweetAlert(
             session,
             title = i18n_tr("login.trop", lang),
@@ -363,10 +329,10 @@
                              "connexion_echouee",
                              paste("tentative", attempts, "/ 5"))
       }
-    })
+    }, session, titre = "Connexion impossible", contexte = "[AUTH] login"))
 
     # ── Déconnexion ──────────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_logout, {
+    shiny::observeEvent(input$btn_logout, sans_erreur(function() {
       if (!is.null(remember_token())) {
         revoquer_token_souvenir(con, remember_token())
         remember_token(NULL)
@@ -377,10 +343,10 @@
       auto_logue(FALSE)
       shinyjs::show("login_page")
       logger::log_info("Déconnexion utilisateur")
-    })
+    }, session, titre = "Déconnexion impossible", contexte = "[AUTH] logout"))
 
     # ── Réinitialisation du Treeview AdminLTE ────────────────────────────────
-    shiny::observeEvent(rv_global$user, {
+    shiny::observeEvent(rv_global$user, sans_erreur(function() {
       shiny::req(rv_global$user)
       shinyjs::delay(1000, {
         session$sendCustomMessage("reinitAdminLTESidebar", list(delay = 0L))
@@ -388,7 +354,7 @@
       shinyjs::delay(2500, {
         session$sendCustomMessage("reinitAdminLTESidebar", list(delay = 0L))
       })
-    }, ignoreNULL = TRUE, ignoreInit = TRUE)
+    }, contexte = "[AUTH] treeview sidebar"), ignoreNULL = TRUE, ignoreInit = TRUE)
 
     # =====================================================================
     # NAVIGATION : Observer pour gérer le changement d'onglet manuellement
@@ -397,15 +363,15 @@
     # Source secondaire de l'onglet actif : le JS envoie auth-active_tab_js
     # (déduit du DOM) via setInputValue — le binding bs4Dash de la sidebar
     # ne délivre pas input$sidebar_menu de façon fiable.
-    shiny::observeEvent(input$active_tab_js, {
+    shiny::observeEvent(input$active_tab_js, sans_erreur(function() {
       tab_id <- input$active_tab_js
       if (!is.character(tab_id) || !nzchar(tab_id)) return()
       if (identical(tab_id, rv_global$active_tab)) return()
       rv_global$active_tab <- tab_id
       rv_global$visited_tabs <- unique(c(rv_global$visited_tabs, tab_id))
-    }, ignoreInit = TRUE)
+    }, contexte = "[AUTH] onglet actif (JS)"), ignoreInit = TRUE)
 
-    shiny::observeEvent(input$sidebar_menu, {
+    shiny::observeEvent(input$sidebar_menu, sans_erreur(function() {
       shiny::req(input$sidebar_menu)
       # Force bs4Dash à activer le bon tabItem via JavaScript
       tab_id <- input$sidebar_menu
@@ -413,15 +379,16 @@
       rv_global$active_tab <- tab_id
       rv_global$visited_tabs <- unique(c(rv_global$visited_tabs, tab_id))
       shinyjs::runjs(sprintf("
-        // Désactiver tous les tab-pane
-        $('.tab-pane').removeClass('active show');
+        // Désactiver les panneaux de modules uniquement : les onglets
+        // internes d'un module gardent leur panneau actif
+        $('.tab-pane[id^=shiny-tab-]').removeClass('active show');
         // Activer le tab-pane correspondant
         var target = $('[data-value=\"%s\"].tab-pane, #shiny-tab-%s');
         target.addClass('active show');
         // Trigger resize pour les graphiques
         $(window).trigger('resize');
       ", tab_id, tab_id))
-    }, ignoreInit = TRUE)
+    }, contexte = "[AUTH] sidebar menu"), ignoreInit = TRUE)
 
     # =====================================================================
     # UI PRINCIPALE — rendue dynamiquement après login

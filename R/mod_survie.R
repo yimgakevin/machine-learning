@@ -81,7 +81,7 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
     w <- make_waiter(ns("plot_km"), "Analyse Kaplan-Meier…")
 
     # ── Peuplement dynamique ────────────────────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
@@ -92,7 +92,8 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
         choices = choices,
         selected = intersect(c("sexe", "Sexe", "gender", "none"), names(choices))[1]
       )
-    })
+    }, session, titre = "Mise à jour des variables impossible",
+      contexte = "[SURVIE] variables"))
 
     # Analyse de survie
     survie_result <- shiny::eventReactive(input$btn_analyser, {

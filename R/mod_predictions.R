@@ -127,7 +127,7 @@ mod_predictions_server <- function(id, df) {
     w_imp    <- list(show = function() NULL, hide = function() NULL)
 
     # ── Mises à jour variables dynamiques ─────────────────────────────────────
-    shiny::observeEvent(df(), {
+    shiny::observeEvent(df(), sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_num <- names(d)[sapply(d, is.numeric)]
@@ -136,7 +136,8 @@ mod_predictions_server <- function(id, df) {
           session, "cible", choices = cols_num, selected = cols_num[1]
         )
       }
-    })
+    }, session, titre = "Mise à jour des variables impossible",
+      contexte = "[PRED] variables"))
 
     # ── État réactif ──────────────────────────────────────────────────────────
     rv <- shiny::reactiveValues(
@@ -451,7 +452,7 @@ mod_predictions_server <- function(id, df) {
     # =========================================================================
     # Entraînement ASYNCHRONE
     # =========================================================================
-    shiny::observeEvent(input$btn_train, {
+    shiny::observeEvent(input$btn_train, sans_erreur(function() {
 
       # ── Bloquer les clics multiples pendant le calcul ─────────────────────
       shinyjs::disable("btn_train")
@@ -894,7 +895,7 @@ mod_predictions_server <- function(id, df) {
           notify_error(paste("Entraînement échoué :", conditionMessage(e)))
         }
       )
-    })
+    }, session, titre = "Entraînement impossible", contexte = "[PRED] entraînement"))
 
     # ── Tableau de toutes les métriques ML ───────────────────────────────────
     output$metrics_table <- DT::renderDT({

@@ -499,6 +499,89 @@ simulate_cas_temoin <- function(n_cas = 150, n_temoins = 300, seed = 42) {
   )
 }
 
+#' Prépare un jeu de données cas-témoins importé pour l'analyse
+#'
+#' Repère la colonne de statut (« statut », « status », « groupe »…), la
+#' renomme en « statut » et la normalise en « cas » / « temoin » (casse,
+#' accents et pluriels tolérés), puis contrôle que les deux groupes sont
+#' présents. Les lignes au statut manquant sont écartées ; les autres colonnes
+#' sont conservées telles quelles.
+#'
+#' @param d Data frame importé
+#' @return Liste : ok (logique), message, donnees (tibble, ou NULL si le jeu
+#'   est refusé), n_cas, n_temoins, ecartees (lignes au statut manquant)
+#' @export
+preparer_cas_temoin <- function(d) {
+  refus <- function(message) {
+    list(ok = FALSE, message = message, donnees = NULL,
+         n_cas = 0L, n_temoins = 0L, ecartees = 0L)
+  }
+  if (is.null(d) || nrow(d) == 0L) return(refus("Le fichier est vide."))
+  d <- tibble::as_tibble(d)
+
+  candidats <- c("statut", "status", "groupe", "group", "cas_temoin",
+                 "case_control", "case-control", "type_sujet")
+  trouves   <- match(candidats, tolower(trimws(names(d))))
+  col_statut <- names(d)[trouves[!is.na(trouves)]]
+  if (length(col_statut) == 0L) {
+    return(refus(paste0(
+      "Aucune colonne de statut trouvée (colonnes lues : ",
+      paste(utils::head(names(d), 12), collapse = ", "),
+      "). Le jeu de données doit comporter une colonne « statut » ",
+      "valant « cas » ou « temoin » pour chaque ligne.")))
+  }
+  col_statut <- col_statut[1L]
+
+  # Minuscules et sans accents, indépendamment de la locale de la session :
+  # en locale non UTF-8, tolower() ne change pas « É » et chartr() lit les
+  # chaînes octet par octet (« TÉMOIN » n'était pas reconnu).
+  sans_accent <- function(x) {
+    x <- as.character(x)
+    brut <- !is.na(x) & validUTF8(x) & Encoding(x) == "unknown"
+    Encoding(x[brut]) <- "UTF-8"
+    x <- trimws(enc2utf8(x))
+    if (requireNamespace("stringi", quietly = TRUE)) {
+      return(stringi::stri_trans_general(x, "Any-Lower; Latin-ASCII"))
+    }
+    chartr("ÀÂÄÁÃÅÇÈÉÊËÌÍÎÏÑÒÓÔÖÕÙÚÛÜÝŸÆŒàâäáãåçèéêëìíîïñòóôöõùúûüýÿæœ",
+           "aaaaaaceeeeiiiinooooouuuuyyaoaaaaaaceeeeiiiinooooouuuuyyao", tolower(x))
+  }
+  brut  <- as.character(d[[col_statut]])
+  norm  <- sans_accent(brut)
+  statut <- unname(c(
+    cas = "cas", case = "cas", cases = "cas", malade = "cas", malades = "cas",
+    temoin = "temoin", temoins = "temoin", controle = "temoin",
+    controles = "temoin", control = "temoin", controls = "temoin"
+  )[norm])
+  inconnus <- unique(brut[is.na(statut) & !is.na(norm) & nzchar(norm)])
+  if (length(inconnus) > 0L) {
+    return(refus(paste0(
+      "Valeurs de statut non reconnues dans la colonne « ", col_statut, "» : ",
+      paste(utils::head(inconnus, 6), collapse = ", "),
+      ". Attendu : « cas » ou « temoin ».")))
+  }
+
+  ecartees <- sum(is.na(statut))
+  d        <- d[!is.na(statut), , drop = FALSE]
+  names(d)[names(d) == col_statut] <- "statut"
+  d$statut <- statut[!is.na(statut)]
+  n_cas     <- sum(d$statut == "cas")
+  n_temoins <- sum(d$statut == "temoin")
+  if (n_cas == 0L || n_temoins == 0L) {
+    return(refus(paste0("Le fichier ne contient pas à la fois des cas et des ",
+                        "témoins (", n_cas, " cas, ", n_temoins, " témoins).")))
+  }
+  list(
+    ok = TRUE,
+    message = paste0(n_cas, " cas et ", n_temoins, " témoins, ", ncol(d),
+                     " variables.",
+                     if (ecartees > 0L) paste0(" ", ecartees,
+                       " ligne(s) au statut manquant écartée(s).") else ""),
+    donnees = d, n_cas = n_cas, n_temoins = n_temoins,
+    ecartees = as.integer(ecartees)
+  )
+}
+
 #' Simuler données Transversale
 #' @export
 simulate_transversale <- function(n = 500, pays = "Mali", seed = 42) {
@@ -657,93 +740,191 @@ deff_grappes <- function(par_grappe, id_grappe) {
 
 #' Simule une cohorte TES démo conforme au protocole OMS 2009.3
 #' Patients randomisés en 3 bras, visites J0/J1/J2/J3/J7/J14/J21/J28
-#' avec ACPR majoritaire, échecs précoces/tardifs réalistes
+#' avec ACPR majoritaire, échecs précoces/tardifs réalistes.
+#'
+#' Les dates d'inclusion tombent dans la fenêtre par défaut du module
+#' (12 mois) en laissant à chaque patient le temps d'atteindre J28 : la
+#' cohorte simulée est donc entièrement visible dans la cohorte affichée.
+#' Les identifiants portent le lot de simulation : deux cohortes simulées
+#' dans la même base ne se heurtent pas à la clé primaire.
 #' @param n_taille effectif par bras (défaut 120)
 #' @param seed graine aléatoire
 #' @return list(patients = tibble, visites = tibble)
 #' @export
 simulate_cohorte_tes <- function(n_taille = 120, seed = 42) {
   set.seed(seed)
-  bras_list <- c("AL", "ASAQ", "DHP")
+  n            <- n_taille * 3L
+  bras_list    <- c("AL", "ASAQ", "DHP")
   jour_visites <- c(0, 1, 2, 3, 7, 14, 21, 28)
-  date_inclusion <- sample(seq(as.Date("2023-01-01"), Sys.Date() - 60,
-                               by = "day"), n_taille * 3, TRUE)
+  date_inclusion <- Sys.Date() - sample(60:330, n, TRUE)
+  lot <- gsub("[^0-9]", "", format(Sys.time(), "%Y%m%d%H%M%OS3"))
 
   patients <- tibble::tibble(
-    id                = paste0("TES_", seq_len(n_taille * 3)),
+    id                = paste0("TES_", lot, "_", seq_len(n)),
     date_inclusion    = date_inclusion,
     site_id           = sample(c("SITE_CSI_1", "SITE_CSI_2", "SITE_HOP"),
-                               n_taille * 3, TRUE),
-    district_id       = sample(1:7, n_taille * 3, TRUE),
+                               n, TRUE),
+    district_id       = sample(1:7, n, TRUE),
     protocole         = "WHO/HTM/GMP/2009.3",
     bras_traitement   = rep(bras_list, each = n_taille),
-    age_mois          = ifelse(runif(n_taille * 3) < 0.6,
-                               sample(6:59, n_taille * 3, TRUE),
-                               sample(60:177, n_taille * 3, TRUE)),
-    sexe              = sample(c("M", "F"), n_taille * 3, TRUE),
-    poids_kg          = round(runif(n_taille * 3, 6, 60), 1),
-    temperature_j0    = round(runif(n_taille * 3, 37.2, 40.1), 1),
-    parasitemie_j0    = round(runif(n_taille * 3, 1000, 80000), 0),
-    hemoglobine_j0    = round(runif(n_taille * 3, 6, 13), 1),
+    age_mois          = ifelse(runif(n) < 0.6,
+                               sample(6:59, n, TRUE),
+                               sample(60:177, n, TRUE)),
+    sexe              = sample(c("M", "F"), n, TRUE),
+    poids_kg          = round(runif(n, 6, 60), 1),
+    temperature_j0    = round(runif(n, 37.2, 40.1), 1),
+    parasitemie_j0    = round(runif(n, 1000, 80000), 0),
+    hemoglobine_j0    = round(runif(n, 6, 13), 1),
     espece            = "P.falciparum",
-    signes_danger_j0  = sample(c(TRUE, FALSE), n_taille * 3, TRUE, c(.12, .88)),
+    signes_danger_j0  = sample(c(TRUE, FALSE), n, TRUE, c(.12, .88)),
     statut            = "actif",
     saisi_par         = "simulation"
   )
 
   # Issues simulées : ACPR ~93%, échecs réalistes par bras
-  outcomes <- tibble::tibble(
-    id = patients$id,
-    issue = sample(
-      c("ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR",
-        "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "LCF", "LPF", "Retrait"),
-      n_taille * 3, TRUE
-    )
+  issue <- sample(
+    c("ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "ACPR",
+      "ACPR", "ACPR", "ACPR", "ACPR", "ACPR", "LCF", "LPF", "Retrait"),
+    n, TRUE
+  )
+  # Jour de l'événement : échec tardif entre J14 et J28, retrait à J7,
+  # guérison sans incident à J28
+  echec_j <- ifelse(issue == "LCF", 14L + sample(0:7, n, TRUE),
+            ifelse(issue == "LPF", 21L + sample(0:7, n, TRUE),
+            ifelse(issue == "Retrait", 7L, 28L)))
+
+  # Une ligne par patient et par jour d'étude, calculée sur des vecteurs
+  # (une table construite ligne à ligne bloquait le processus R ~20 s)
+  i      <- rep(seq_len(n), each = length(jour_visites))
+  j      <- rep(jour_visites, times = n)
+  iss    <- issue[i]
+  ech    <- echec_j[i]
+  en_echec <- iss %in% c("ETF", "LCF", "LPF")
+  para0  <- patients$parasitemie_j0[i]
+  nb     <- length(j)
+  visites <- tibble::tibble(
+    patient_id    = patients$id[i],
+    jour_etude    = j,
+    date_visite   = patients$date_inclusion[i] + j,
+    present       = !(iss == "Retrait" & j >= ech) & !(iss == "LCF" & j > ech),
+    temperature   = ifelse(j <= 3,
+                           round(runif(nb, 36.6, 38.5), 1),
+                           round(runif(nb, 36.4, 37.4), 1)),
+    parasitemie   = ifelse(j == 0, para0,
+                    ifelse(j >= ech & en_echec,
+                           round(runif(nb, 2000, 60000), 0),
+                           round(pmax(0, para0 * exp(-j * 0.8) +
+                                        runif(nb, 0, 50)), 0))),
+    tdr_positif   = (j == 3L & iss == "ETF") | (j == ech & en_echec) |
+                    (j >= ech & iss %in% c("LCF", "LPF")),
+    hemoglobine   = round(patients$hemoglobine_j0[i] + j * 0.15 +
+                          runif(nb, -0.3, 0.3), 1),
+    fievre        = j <= 2 & runif(nb) > 0.4,
+    signes_danger = FALSE,
+    observations  = ifelse(j == ech & en_echec,
+                           "Échec thérapeutique — traitement de 2e ligne initié (ASMQ)",
+                           ""),
+    saisi_par     = "simulation"
   )
 
-  visites <- purrr::map_dfr(seq_len(nrow(patients)), function(i) {
-    pid <- patients$id[i]
-    incl <- patients$date_inclusion[i]
-    issue <- outcomes$issue[outcomes$id == pid]
-    # échec parasitologique : TDR positif après J3 pour LCF/LPF
-    echec_j <- switch(issue,
-      "ETF" = 3L, "LCF" = 14L + sample(0:7, 1),
-      "LPF" = 21L + sample(0:7, 1),
-      "Retrait" = 7L, 28L)
-    purrr::map_dfr(jour_visites, function(j) {
-      tdr <- if (j <= 2) TRUE
-             else if (j <= echec_j - 1L && issue != "ETF") j <= 3
-             else FALSE
-      tdr <- if (j == 3L && issue == "ETF") TRUE
-             else if (j == echec_j && issue %in% c("LCF", "LPF", "ETF")) TRUE
-             else if (j >= echec_j && issue %in% c("LCF", "LPF")) TRUE
-             else FALSE
-      tibble::tibble(
-        patient_id    = pid,
-        jour_etude    = j,
-        date_visite   = incl + j,
-        present       = !(issue == "Retrait" && j >= echec_j) &&
-                        !(issue == "LCF" && j > echec_j),
-        temperature   = if (j <= 3) round(runif(1, 36.6, 38.5), 1)
-                        else round(runif(1, 36.4, 37.4), 1),
-        parasitemie   = if (j == 0) patients$parasitemie_j0[i]
-                        else if (j >= echec_j && issue %in% c("ETF", "LCF", "LPF"))
-                          round(runif(1, 2000, 60000), 0)
-                        else round(pmax(0, patients$parasitemie_j0[i] *
-                                exp(-j * 0.8) + runif(1, 0, 50)), 0),
-        tdr_positif   = tdr,
-        hemoglobine   = round(patients$hemoglobine_j0[i] + j * 0.15 +
-                              runif(1, -0.3, 0.3), 1),
-        fievre        = j <= 2 && runif(1) > 0.4,
-        signes_danger = FALSE,
-        observations  = if (j == echec_j && issue %in% c("ETF", "LCF", "LPF"))
-          "Échec thérapeutique — traitement de 2e ligne initié (ASMQ)" else "",
-        saisi_par     = "simulation"
-      )
-    })
-  })
-
   list(patients = patients, visites = visites)
+}
+
+#' Parasitémie formatée pour l'affichage (« — » si manquante)
+format_parasitemie <- function(x) {
+  ifelse(is.na(x), "—",
+         format(round(x), big.mark = " ", scientific = FALSE, trim = TRUE))
+}
+
+#' Calendrier de suivi d'une cohorte TES et visites en retard
+#'
+#' Pour chaque patient et chaque jour d'étude du protocole, indique si la
+#' visite a été faite, est en retard (date de visite passée sans visite
+#' présente) ou est à venir. J0 est porté par la fiche patient (données de
+#' l'inclusion) ; une visite saisie présente vaut visite faite.
+#'
+#' @param patients Tibble des patients TES (id, bras_traitement,
+#'   date_inclusion, parasitemie_j0, classification)
+#' @param visites Tibble des visites TES (patient_id, jour_etude, present,
+#'   parasitemie), ou NULL
+#' @param jour_final Dernier jour d'étude pris en compte (28 ou 42)
+#' @param date_ref Date de référence, par défaut aujourd'hui
+#' @return Liste : `calendrier` (une ligne par patient, une colonne par jour
+#'   d'étude : parasitémie, « retard » ou « — » ; NULL si cohorte vide),
+#'   `retards` (une ligne par patient ayant au moins une visite en retard,
+#'   NULL sinon) et `jours` (jours d'étude affichés)
+#' @export
+calendrier_suivi_tes <- function(patients, visites = NULL, jour_final = 28L,
+                                 date_ref = Sys.Date()) {
+  jours <- c(0L, 1L, 2L, 3L, 7L, 14L, 21L, 28L, 42L)
+  jours <- jours[jours <= jour_final]
+  if (is.null(patients) || nrow(patients) == 0L) {
+    return(list(calendrier = NULL, retards = NULL, jours = jours))
+  }
+  present <- NULL
+  if (!is.null(visites) && nrow(visites) > 0L) {
+    present <- visites[visites$present %in% TRUE &
+                         visites$patient_id %in% patients$id, , drop = FALSE]
+  }
+  n      <- nrow(patients)
+  fait   <- matrix(FALSE, nrow = n, ncol = length(jours))
+  valeur <- matrix("", nrow = n, ncol = length(jours))
+  for (k in seq_along(jours)) {
+    j <- jours[k]
+    if (j == 0L) {
+      fait[, k]   <- TRUE
+      valeur[, k] <- format_parasitemie(patients$parasitemie_j0)
+    } else if (!is.null(present) && nrow(present) > 0L) {
+      vk <- present[present$jour_etude == j, , drop = FALSE]
+      m  <- match(patients$id, vk$patient_id)
+      ok <- !is.na(m)
+      fait[, k]   <- ok
+      valeur[ok, k] <- format_parasitemie(vk$parasitemie[m[ok]])
+    }
+  }
+  echue  <- outer(as.integer(date_ref - patients$date_inclusion), jours, ">=")
+  echue[is.na(echue)] <- FALSE
+  retard <- !fait & echue
+
+  calendrier <- data.frame(
+    Patient   = patients$id,
+    Bras      = patients$bras_traitement,
+    Inclusion = as.character(patients$date_inclusion),
+    check.names = FALSE, row.names = NULL, stringsAsFactors = FALSE
+  )
+  for (k in seq_along(jours)) {
+    calendrier[[paste0("J", jours[k])]] <- ifelse(
+      fait[, k], valeur[, k], ifelse(retard[, k], "retard", "—"))
+  }
+
+  derniere <- rep(0L, n)
+  if (!is.null(present) && nrow(present) > 0L) {
+    max_j   <- tapply(present$jour_etude, present$patient_id, max)
+    derniere <- as.integer(max_j[patients$id])
+    derniere[is.na(derniere)] <- 0L
+  }
+  n_retard <- rowSums(retard)
+  retards  <- NULL
+  idx      <- which(n_retard > 0L)
+  if (length(idx) > 0L) {
+    cls <- patients$classification
+    cls[is.na(cls) | !nzchar(cls)] <- "Non classé"
+    retards <- data.frame(
+      Patient             = patients$id[idx],
+      Bras                = patients$bras_traitement[idx],
+      Inclusion           = as.character(patients$date_inclusion[idx]),
+      # Plusieurs visites en retard pour un même patient : liste « J1, J2, J3 »
+      `Visites en retard` = vapply(idx, function(i) {
+        paste0("J", jours[retard[i, ]], collapse = ", ")
+      }, character(1)),
+      Retards             = as.integer(n_retard[idx]),
+      `Dernière visite`   = paste0("J", derniere[idx]),
+      Classification      = cls[idx],
+      check.names = FALSE, row.names = NULL, stringsAsFactors = FALSE
+    )
+    retards <- retards[order(-retards$Retards, retards$Inclusion), , drop = FALSE]
+  }
+  list(calendrier = calendrier, retards = retards, jours = jours)
 }
 
 # =============================================================================

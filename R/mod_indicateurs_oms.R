@@ -350,7 +350,7 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
     ns <- session$ns
 
     # ── Mise à jour des années et districts ───────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
       annees <- sort(unique(lubridate::year(d$date)), decreasing = TRUE)
@@ -365,7 +365,8 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
         choices  = c("Tous" = "", setNames(dists, dists)),
         selected = ""
       )
-    })
+    }, session, titre = "Mise à jour des filtres impossible",
+      contexte = "[OMS] années/districts"))
 
     # ── Données pour l'année sélectionnée ────────────────────────────────
     df_annee <- shiny::eventReactive(

@@ -547,7 +547,7 @@ mod_forecast_server <- function(id, df, rv_global) {
     )
 
     # ── Mise à jour des choix de district ────────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
       dists <- c("Total" = "", setNames(
@@ -556,7 +556,8 @@ mod_forecast_server <- function(id, df, rv_global) {
       ))
       shinyWidgets::updatePickerInput(session, "district",
                                       choices = dists, selected = "")
-    })
+    }, session, titre = "Mise à jour des districts impossible",
+      contexte = "[FORECAST] districts"))
 
     # ── Série temporelle préparée (réactive, synchrone et rapide) ─────────────
     serie_ts <- shiny::reactive({
@@ -654,7 +655,7 @@ mod_forecast_server <- function(id, df, rv_global) {
     # =========================================================================
     # Prévision ASYNCHRONE
     # =========================================================================
-    shiny::observeEvent(input$btn_prevision, {
+    shiny::observeEvent(input$btn_prevision, sans_erreur(function() {
 
       # ── Bloquer les clics multiples ────────────────────────────────────────
       shinyjs::disable("btn_prevision")
@@ -767,7 +768,7 @@ mod_forecast_server <- function(id, df, rv_global) {
           notify_error(paste("Prévision échouée :", conditionMessage(e)))
         }
       )
-    })
+    }, session, titre = "Prévision impossible", contexte = "[FORECAST] prévision"))
 
     # ── Sous-titre du graphique ───────────────────────────────────────────────
     output$forecast_subtitle <- shiny::renderUI({
@@ -1205,7 +1206,7 @@ mod_forecast_server <- function(id, df, rv_global) {
 
     rv_alertes <- shiny::reactiveValues(result = NULL)
 
-    shiny::observeEvent(input$btn_alertes, {
+    shiny::observeEvent(input$btn_alertes, sans_erreur(function() {
       serie   <- tryCatch(serie_ts(), error = function(e) NULL)
       shiny::req(!is.null(serie), length(serie$ts_obj) >= 24)
 
@@ -1244,7 +1245,8 @@ mod_forecast_server <- function(id, df, rv_global) {
           text = paste("Détection d'alertes :", e$message), type = "error"
         )
       })
-    })
+    }, session, titre = "Détection d'alertes impossible",
+      contexte = "[FORECAST] alertes"))
 
     output$plot_canal_epidemique <- plotly::renderPlotly({
       r <- rv_alertes$result

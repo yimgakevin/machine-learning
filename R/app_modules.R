@@ -49,10 +49,10 @@
       )
     })
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       df()
       waiter::waiter_hide()
-    })
+    }, contexte = "[APP] waiter"))
 
     # ── Reactive metadata pour les modules dynamiques ────────────────────────
     metadata_r <- shiny::reactive({

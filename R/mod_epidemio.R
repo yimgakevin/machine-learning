@@ -568,6 +568,142 @@ mod_epidemio_ui <- function(id) {
 
 
 # ===========================================================================
+# COURBE ÉPIDÉMIQUE : agrégation et graphique statique (export PNG)
+# ===========================================================================
+
+#' Libellés des indicateurs de la courbe épidémique
+.indicateurs_epidemio <- c(
+  cas_confirmes    = "Cas confirmés",
+  cas_testes       = "Cas testés",
+  deces            = "Décès",
+  cas_hospitalises = "Hospitalisés",
+  tpr              = "TPR (%)"
+)
+
+#' Libellés des granularités
+.granularites_epidemio <- c(
+  day = "par jour", week = "par semaine", biweek = "par quinzaine",
+  month = "par mois"
+)
+
+#' Date de début de période épidémique de chaque observation
+#'
+#' Semaines commençant le lundi ; quinzaines alignées sur les semaines
+#' paires et impaires de l'année (ISO). Tout autre découpage inconnu tombe
+#' sur la semaine.
+#'
+#' @param date Vecteur de dates (classe Date)
+#' @param granularite « day », « week », « biweek » ou « month »
+#' @return Vecteur de dates (classe Date)
+#' @export
+periode_epidemio <- function(date, granularite = "week") {
+  switch(granularite,
+    day    = date,
+    week   = lubridate::floor_date(date, "week", week_start = 1),
+    biweek = lubridate::floor_date(date, "week", week_start = 1) -
+               ((lubridate::isoweek(date) - 1L) %% 2L) * 7,
+    month  = lubridate::floor_date(date, "month"),
+    lubridate::floor_date(date, "week", week_start = 1)
+  )
+}
+
+#' Agrège les observations par période épidémique, éventuellement par strate
+#'
+#' @param d Tibble de cas (colonnes « date » et de l'indicateur agrégé)
+#' @param var Indicateur agrégé : somme de la colonne, sauf « tpr » (moyenne)
+#' @param granularite « day », « week », « biweek » ou « month »
+#' @param strate Colonne de stratification (NULL : une seule série)
+#' @return Tibble (periode, strate, valeur) triée par période puis strate
+#' @export
+agreger_courbe_epidemique <- function(d, var = "cas_confirmes",
+                                      granularite = "week", strate = NULL) {
+  vide <- tibble::tibble(periode = as.Date(character(0)),
+                         strate = character(0), valeur = numeric(0))
+  if (is.null(d) || nrow(d) == 0L || !"date" %in% names(d)) return(vide)
+  d <- dplyr::mutate(
+    d,
+    periode = periode_epidemio(.data$date, granularite),
+    strate  = if (is.null(strate)) {
+      .indicateurs_epidemio[[var]] %||% var
+    } else {
+      x <- as.character(.data[[strate]])
+      dplyr::if_else(is.na(x) | !nzchar(x), "Non renseigné", x)
+    }
+  )
+  d |>
+    dplyr::group_by(periode, strate) |>
+    dplyr::summarise(
+      valeur = if (identical(var, "tpr")) {
+        mean(.data$tpr, na.rm = TRUE)
+      } else {
+        sum(.data[[var]], na.rm = TRUE)
+      },
+      .groups = "drop"
+    ) |>
+    dplyr::arrange(periode, strate)
+}
+
+#' Graphique statique de la courbe épidémique (export PNG)
+#'
+#' Même données et mêmes couleurs que le graphique interactif.
+#'
+#' @param donnees Tibble (periode, strate, valeur) issu de
+#'   \code{\link{agreger_courbe_epidemique}}
+#' @param var Indicateur agrégé (libellé de l'axe des ordonnées)
+#' @param granularite « day », « week », « biweek » ou « month »
+#' @param periode Dates de début et de fin des données affichées
+#' @return Objet ggplot
+#' @export
+graphique_courbe_epidemique <- function(donnees, var = "cas_confirmes",
+                                        granularite = "week",
+                                        periode = NULL) {
+  libelle   <- .indicateurs_epidemio[[var]] %||% gsub("_", " ", var)
+  strates   <- unique(donnees$strate)
+  ecarts    <- as.numeric(diff(sort(unique(donnees$periode))))
+  largeur   <- if (length(ecarts) > 0L) stats::median(ecarts, na.rm = TRUE) else 1
+  largeur   <- min(max(largeur, 1), 31) * 0.9
+  sous_titre <- paste0(libelle, " ",
+                       .granularites_epidemio[[granularite]] %||% "par période")
+  if (!is.null(periode) && length(periode) == 2L && !any(is.na(periode))) {
+    sous_titre <- paste0(sous_titre, " — du ",
+                         format(periode[1], "%d/%m/%Y"), " au ",
+                         format(periode[2], "%d/%m/%Y"))
+  }
+
+  p <- ggplot2::ggplot(
+    donnees,
+    ggplot2::aes(x = .data$periode, y = .data$valeur)
+  )
+  if (length(strates) > 1L) {
+    couleurs <- grDevices::colorRampPalette(
+      c("#e74c3c", "#e67e22", "#f1c40f", "#2ecc71", "#3498db", "#9b59b6")
+    )(length(strates))
+    p <- p +
+      ggplot2::aes(fill = .data$strate) +
+      ggplot2::geom_col(width = largeur) +
+      ggplot2::scale_fill_manual(values = couleurs, name = NULL)
+  } else {
+    p <- p + ggplot2::geom_col(fill = "#c0392b", width = largeur)
+  }
+  p +
+    ggplot2::scale_x_date(date_labels = "%m/%Y") +
+    ggplot2::labs(
+      title    = "Courbe épidémique",
+      subtitle = sous_titre,
+      x = NULL, y = libelle,
+      caption  = paste0("Malaria AI Decision System — exporté le ",
+                        format(Sys.time(), "%d/%m/%Y %H:%M"))
+    ) +
+    ggplot2::theme_minimal(base_size = 13) +
+    ggplot2::theme(
+      plot.title        = ggplot2::element_text(face = "bold"),
+      panel.grid.minor  = ggplot2::element_blank(),
+      plot.caption      = ggplot2::element_text(colour = "#64748b", size = 9),
+      legend.position   = if (length(strates) > 1L) "bottom" else "none"
+    )
+}
+
+# ===========================================================================
 # SERVER
 # ===========================================================================
 
@@ -581,7 +717,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
     ns <- session$ns
 
     # ── Mise à jour des choix de district ─────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
       dists <- sort(unique(d$district_nom))
@@ -590,7 +726,8 @@ mod_epidemio_server <- function(id, df, rv_global) {
         choices  = c("Tous" = "", setNames(dists, dists)),
         selected = ""
       )
-    })
+    }, session, titre = "Mise à jour des districts impossible",
+      contexte = "[EPI] districts"))
 
     # ── Données filtrées ──────────────────────────────────────────────────
     df_filtered <- shiny::eventReactive(
@@ -630,7 +767,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
     # ── Auto-calibrage de la période sur les données disponibles ────────
     # Le défaut (730 derniers jours) peut ne couvrir aucune observation
     # (base historique) : on recadre la période sur min-max des données.
-    shiny::observeEvent(df(), {
+    shiny::observeEvent(df(), sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0, "date" %in% names(d))
       rng <- suppressWarnings(range(d$date, na.rm = TRUE))
@@ -641,7 +778,8 @@ mod_epidemio_server <- function(id, df, rv_global) {
         shiny::updateDateRangeInput(session, "dates",
           start = rng[1], end = rng[2])
       }
-    })
+    }, session, titre = "Recadrage de la période impossible",
+      contexte = "[EPI] période"))
 
     # ── Incidence agrégée (série temporelle) — calcul async ─────────────
     # Le calcul est déporté dans un worker future_promise pour ne pas
@@ -649,7 +787,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
     incidence_series <- shiny::reactiveVal(NULL)
     epi_computing <- shiny::reactiveVal(FALSE)
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       # Calcul à la demande : ne calcule que si l'onglet a été visité.
       # NOTE : on lit df() DIRECTEMENT (pas df_filtered, dont la chaîne
       # eventReactive + debounce se figeait lorsqu'évaluée depuis un
@@ -730,7 +868,8 @@ mod_epidemio_server <- function(id, df, rv_global) {
           logger::log_error("[EPI] incidence_series : {conditionMessage(e)}")
         })
       )
-    })
+    }, session, titre = "Calcul d'incidence impossible",
+      contexte = "[EPI] incidence"))
 
     # ==================================================================
     # COURBE ÉPIDÉMIQUE
@@ -761,23 +900,9 @@ mod_epidemio_server <- function(id, df, rv_global) {
             hovermode  = "x unified"
           )
       } else {
-        # Stratifié par variable de remplissage
-        d_agg <- d |>
-          dplyr::mutate(
-            periode = dplyr::case_when(
-              gran == "week"  ~ lubridate::floor_date(date, "week",
-                                week_start = 1),
-              gran == "month" ~ lubridate::floor_date(date, "month"),
-              TRUE            ~ lubridate::floor_date(date, "week",
-                                week_start = 1)
-            )
-          ) |>
-          dplyr::group_by(periode, strate = .data[[fill]]) |>
-          dplyr::summarise(
-            valeur = if (var == "tpr") mean(tpr, na.rm = TRUE)
-                     else sum(.data[[var]], na.rm = TRUE),
-            .groups = "drop"
-          )
+        # Stratifié par variable de remplissage (même découpage temporel que
+        # la courbe simple : jour, semaine, quinzaine ou mois)
+        d_agg <- agreger_courbe_epidemique(d, var, gran, strate = fill)
 
         strates <- unique(d_agg$strate)
         couleurs <- grDevices::colorRampPalette(
@@ -802,6 +927,56 @@ mod_epidemio_server <- function(id, df, rv_global) {
         )
       }
     })
+
+    # Export PNG de la courbe : mêmes données que le graphique affiché
+    # (série calculée par le worker, ou agrégation stratifiée à l'identique).
+    # Sans données pour la période, l'image porte la mention « aucune donnée »
+    # plutôt que de rester vide.
+    output$dl_epi_curve <- shiny::downloadHandler(
+      filename = function() {
+        glue::glue("courbe_epidemio_{format(Sys.Date(), '%Y%m%d')}.png")
+      },
+      content = function(file) {
+        var  <- input$variable %||% "cas_confirmes"
+        gran <- input$granularite %||% "week"
+        fill <- input$epi_fill %||% "none"
+        d    <- tryCatch(df_filtered(), error = function(e) NULL)
+        bornes <- if (is.null(d) || nrow(d) == 0L) {
+          rep(Sys.Date(), 2)
+        } else {
+          range(d$date, na.rm = TRUE)
+        }
+        donnees <- if (is.null(d) || nrow(d) == 0L) {
+          agreger_courbe_epidemique(NULL)
+        } else if (identical(fill, "none")) {
+          s <- incidence_series()
+          if (is.null(s) || nrow(s) == 0L) {
+            agreger_courbe_epidemique(d, var, gran)
+          } else {
+            tibble::tibble(periode = s$periode,
+                           strate  = .indicateurs_epidemio[[var]] %||% var,
+                           valeur = s$valeur)
+          }
+        } else {
+          agreger_courbe_epidemique(d, var, gran, strate = fill)
+        }
+
+        p <- if (nrow(donnees) == 0L) {
+          ggplot2::ggplot() +
+            ggplot2::annotate("text", x = 0, y = 0,
+                              label = "Aucune donnée pour la période sélectionnée",
+                              colour = "#64748b", size = 5) +
+            ggplot2::theme_void()
+        } else {
+          graphique_courbe_epidemique(donnees, var, gran, periode = bornes)
+        }
+        grDevices::png(file, width = 2000, height = 760, res = 160,
+                       type = if (capabilities("cairo")) "cairo" else
+                         getOption("bitmapType"))
+        on.exit(grDevices::dev.off(), add = TRUE)
+        print(p)
+      }
+    )
 
     # KPIs Épidémiologie
     output$kpi_epidemio <- shiny::renderUI({
@@ -1620,7 +1795,8 @@ mod_epidemio_server <- function(id, df, rv_global) {
       "plot_saisonnalite",
       "plot_ewma",
       "plot_exhaustivite",
-      "vb_exhaustivite"
+      "vb_exhaustivite",
+      "dl_epi_curve"
     ), function(id) {
       tryCatch(
         outputOptions(output, id, suspendWhenHidden = FALSE),

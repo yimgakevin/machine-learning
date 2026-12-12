@@ -73,7 +73,7 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
     data_map <- shiny::reactiveVal(NULL)
     csm_running <- shiny::reactiveVal(FALSE)
 
-    shiny::observeEvent(list(df(), input$niveau), {
+    shiny::observeEvent(list(df(), input$niveau), sans_erreur(function() {
       if (!onglet_actif()) return()
       d <- df()
       if (!is.data.frame(d) || nrow(d) == 0) { data_map(NULL); return() }
@@ -116,7 +116,7 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
             logger::log_error("[CARTE-STATIQUE] worker : {conditionMessage(e)}")
           })
         )
-    })
+    }, contexte = "[CARTE-STATIQUE] jointure"))
 
     # ── Rendu ────────────────────────────────────────────────────────────────
     output$plot_map <- shiny::renderPlot({

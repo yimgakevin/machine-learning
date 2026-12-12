@@ -470,3 +470,48 @@ kpi_box <- function(value, subtitle,
   )
 }
 
+#' Exécute une action en isolant l'erreur qu'elle pourrait lever
+#'
+#' Lancée par Rscript (session non interactive), l'application ferme la
+#' session Shiny dès qu'une erreur ressort d'un observateur : Shiny ferme le
+#' websocket, la page se recharge et l'utilisateur perd son contexte. Les
+#' gestionnaires d'événements passent donc par ici — une erreur est
+#' journalisée et signalée à l'utilisateur, pas propagée.
+#'
+#' @param action Fonction sans argument
+#' @param session Session Shiny (message à l'utilisateur ; NULL pour ne faire
+#'   que journaliser)
+#' @param titre Titre du message en cas d'erreur
+#' @param message Texte à afficher en cas d'erreur (par défaut, le message de
+#'   l'erreur ; donner un texte neutre quand il ne doit rien révéler)
+#' @param contexte Préfixe du message de journal
+#' @return Le résultat de `action()`, ou NULL en cas d'erreur
+#' @export
+sans_erreur <- function(action, session = NULL, titre = "Opération impossible",
+                        message = NULL, contexte = "erreur") {
+  # `req()` et `validate()` signalent une condition « silencieuse » que Shiny
+  # sait rendre lui-même dans l'interface. On la capture sans la traiter, puis
+  # on la relance HORS du tryCatch : un `stop(e)` dans un gestionnaire serait
+  # rattrapé par le gestionnaire `error` du même bloc et deviendrait une
+  # alerte d'erreur au lieu d'un simple message de validation.
+  resultat <- tryCatch(
+    list(valeur = action()),
+    shiny.silent.error = function(e) list(silencieuse = e),
+    error = function(e) {
+      logger::log_error("{contexte} : {conditionMessage(e)}")
+      if (!is.null(session)) {
+        texte <- message %||% paste0(
+          "L'opération n'a pas abouti : ", conditionMessage(e))
+        tryCatch(
+          shinyWidgets::sendSweetAlert(session, title = titre, text = texte,
+                                       type = "error"),
+          error = function(e2) NULL
+        )
+      }
+      list(valeur = NULL)
+    }
+  )
+  if (!is.null(resultat$silencieuse)) stop(resultat$silencieuse)
+  resultat$valeur
+}
+

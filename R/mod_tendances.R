@@ -145,7 +145,7 @@ mod_tendances_server <- function(id, df, granularite) {
     ns <- session$ns
     
     # ── Peuplement dynamique ────────────────────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_num <- names(d)[sapply(d, is.numeric)]
@@ -155,7 +155,8 @@ mod_tendances_server <- function(id, df, granularite) {
         choices = cols_num,
         selected = intersect(c("cas_confirmes", "deces", "tpr", cols_num[1]), cols_num)[1]
       )
-    })
+    }, session, titre = "Mise à jour des variables impossible",
+      contexte = "[TENDANCES] variables"))
 
     # Données préparées avec marqueurs temporels
     df_base <- shiny::reactive({

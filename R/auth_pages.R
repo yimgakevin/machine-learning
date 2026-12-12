@@ -6,7 +6,8 @@
 mod_authentification_ui <- function(id) {
   ns <- shiny::NS(id)
 
-  shiny::tagList(
+  pages <- list(
+    # ── PAGE DE CONNEXION ────────────────────────────────────────────────────
     shiny::div(
       id = ns("login_page"), class = "login-page",
       shiny::div(class = "login-orb login-orb-one"),
@@ -16,17 +17,17 @@ mod_authentification_ui <- function(id) {
         shiny::tags$section(
           class = "login-hero",
           shiny::div(class = "login-brand-mark", shiny::icon("shield-heart")),
-          shiny::p(class = "login-eyebrow", "DSAMID / SANTE PUBLIQUE"),
-          shiny::h1("Une veille epidemiologique plus rapide, plus sure."),
+          shiny::p(class = "login-eyebrow", "DSAMID / SANTÉ PUBLIQUE"),
+          shiny::h1("Une veille épidémiologique plus rapide, plus sûre."),
           shiny::p(
             class = "login-hero-copy",
-            "Analysez, anticipez et coordonnez la reponse au paludisme depuis une plateforme securisee."
+            "Analysez, anticipez et coordonnez la réponse au paludisme depuis une plateforme sécurisée."
           ),
           shiny::div(
             class = "login-feature-list",
-            shiny::div(shiny::icon("circle-check"), shiny::span("Donnees et analyses centralisees")),
-            shiny::div(shiny::icon("circle-check"), shiny::span("Acces securise par profil utilisateur")),
-            shiny::div(shiny::icon("circle-check"), shiny::span("Aide a la decision en temps reel"))
+            shiny::div(shiny::icon("circle-check"), shiny::span("Données et analyses centralisées")),
+            shiny::div(shiny::icon("circle-check"), shiny::span("Accès sécurisé par profil utilisateur")),
+            shiny::div(shiny::icon("circle-check"), shiny::span("Aide à la décision en temps réel"))
           ),
           shiny::p(class = "login-hero-footer", "Malaria AI Decision System")
         ),
@@ -36,9 +37,9 @@ mod_authentification_ui <- function(id) {
             class = "login-panel",
             shiny::div(
               class = "login-panel-heading",
-              shiny::p(class = "login-kicker", "ESPACE SECURISE"),
+              shiny::p(class = "login-kicker", "ESPACE SÉCURISÉ"),
               shiny::h2("Bon retour"),
-              shiny::p("Connectez-vous pour acceder a votre espace de surveillance.")
+              shiny::p("Connectez-vous pour accéder à votre espace de surveillance.")
             ),
             shiny::div(
               class = "login-fields",
@@ -53,19 +54,19 @@ mod_authentification_ui <- function(id) {
             shiny::div(
               class = "login-options",
               shinyWidgets::materialSwitch(ns("remember_me"), "Se souvenir de moi", value = FALSE, status = "primary"),
-              shiny::actionLink(ns("link_forgot"), "Mot de passe oublie ?")
+              shiny::actionLink(ns("link_forgot"), "Mot de passe oublié ?")
             ),
             shiny::actionButton(
               ns("btn_login"), shiny::tagList("Se connecter", shiny::icon("arrow-right")),
               class = "login-submit"
             ),
             shiny::p(
-              class = "login-access-request", "Vous n'avez pas encore d'acces ? ",
-              shiny::actionLink(ns("link_register"), "Demander un acces")
+              class = "login-access-request", "Vous n'avez pas encore d'accès ? ",
+              shiny::actionLink(ns("link_register"), "Demander un accès")
             ),
             shiny::tags$details(
               class = "login-demo",
-              shiny::tags$summary(shiny::icon("circle-info"), " Comptes de demonstration"),
+              shiny::tags$summary(shiny::icon("circle-info"), " Comptes de démonstration"),
               shiny::tags$div(
                 class = "login-demo-content",
                 shiny::tags$code("admin / admin123"),
@@ -73,7 +74,7 @@ mod_authentification_ui <- function(id) {
                 shiny::tags$code("viewer / viewer123")
               )
             ),
-            shiny::p(class = "login-security-note", shiny::icon("lock"), " Connexion chiffree et acces journalise")
+            shiny::p(class = "login-security-note", shiny::icon("lock"), " Connexion chiffrée et accès journalisé")
           )
         )
       )
@@ -92,7 +93,7 @@ mod_authentification_ui <- function(id) {
         shiny::tags$section(
           class = "login-hero",
           shiny::div(class = "login-brand-mark", shiny::icon("shield-heart")),
-          shiny::p(class = "login-eyebrow", "DSAMID / SANTE PUBLIQUE"),
+          shiny::p(class = "login-eyebrow", "DSAMID / SANTÉ PUBLIQUE"),
           shiny::h1("Rejoignez la plateforme de veille paludisme."),
           shiny::p(class = "login-hero-copy",
             "Créez votre accès en moins d'une minute : surveillance en temps réel, ",
@@ -147,13 +148,23 @@ mod_authentification_ui <- function(id) {
                 "Déjà inscrit ? ",
                 shiny::actionLink(ns("btn_back_login"), "Se connecter"))
             ),
-            shiny::p(class = "login-security-note", shiny::icon("lock"), " Connexion chiffree et acces journalise")
+            shiny::p(class = "login-security-note", shiny::icon("lock"), " Connexion chiffrée et accès journalisé")
           )
         )
       )
-    ),
+    )
+  )
 
+  # Traductions des deux écrans embarquées dans la page : le sélecteur de
+  # langue agit dès le changement, sans attendre le dictionnaire complet
+  # envoyé par le serveur (lors du premier affichage de l'application, celui-ci
+  # peut mettre près d'une minute à arriver).
+  dictionnaire <- shiny::tags$script(
+    i18n_script_dictionnaire_ui(pages)
+  )
 
+  shiny::tagList(
+    pages[[1]], pages[[2]], dictionnaire,
     shiny::uiOutput(ns("main_app_ui"))
   )
 }

@@ -122,7 +122,7 @@ mod_multivariee_server <- function(id, df) {
     ns <- session$ns
 
     # ── Peuplement du sélecteur de groupage ────────────────────────────────
-    shiny::observeEvent(df(), {
+    shiny::observeEvent(df(), sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
@@ -131,7 +131,8 @@ mod_multivariee_server <- function(id, df) {
           choices = c("(Aucune)" = "", cols_cat),
           selected = cols_cat[1])
       }
-    })
+    }, session, titre = "Mise à jour du groupage impossible",
+      contexte = "[MV] groupage"))
 
     # ── Données numériques ──────────────────────────────────────────────────
     d_num <- shiny::reactive({
@@ -179,18 +180,18 @@ mod_multivariee_server <- function(id, df) {
       )
     })
 
-    shiny::observeEvent(input$sel_all, {
+    shiny::observeEvent(input$sel_all, sans_erreur(function() {
       shinyWidgets::updatePickerInput(session, "vars_keep", selected = names(d_num()))
-    })
-    shiny::observeEvent(input$sel_none, {
+    }, session, titre = "Sélection impossible", contexte = "[MV] sel_all"))
+    shiny::observeEvent(input$sel_none, sans_erreur(function() {
       shinyWidgets::updatePickerInput(session, "vars_keep", selected = character(0))
-    })
-    shiny::observeEvent(input$sel_epi, {
+    }, session, titre = "Sélection impossible", contexte = "[MV] sel_none"))
+    shiny::observeEvent(input$sel_epi, sans_erreur(function() {
       epi <- intersect(MARQUEURS_PALU, names(d_num()))
       if (length(epi) > 0) {
         shinyWidgets::updatePickerInput(session, "vars_keep", selected = epi)
       }
-    })
+    }, session, titre = "Sélection impossible", contexte = "[MV] sel_epi"))
 
     # ── Données sélectionnées ────────────────────────────────────────────────
     d_selected <- shiny::reactive({
@@ -389,7 +390,7 @@ mod_multivariee_server <- function(id, df) {
       })
     }
 
-    shiny::observeEvent(input$btn_run, {
+    shiny::observeEvent(input$btn_run, sans_erreur(function() {
       if (isTRUE(mv_running())) return()
 
       d_raw   <- shiny::req(d_selected())
@@ -428,7 +429,7 @@ mod_multivariee_server <- function(id, df) {
             logger::log_error("[MV] worker : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Analyse multivariée impossible", contexte = "[MV] calcul"))
 
     # ── Statut ───────────────────────────────────────────────────────────────
     output$mv_statut <- shiny::renderUI({

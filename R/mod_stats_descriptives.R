@@ -113,13 +113,14 @@ mod_stats_descriptives_server <- function(id, df, df_individuel = NULL) {
     })
     
     # Mise à jour de la variable de groupement
-    shiny::observeEvent(df_filtered(), {
+    shiny::observeEvent(df_filtered(), sans_erreur(function() {
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
       cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
       choices_grp <- c("Aucune" = "none", cols_cat)
       shinyWidgets::updatePickerInput(session, "var_group", choices = choices_grp, selected = "none")
-    })
+    }, session, titre = "Mise à jour du groupement impossible",
+      contexte = "[STATS-DESC] groupement"))
     
     # Statistiques récapitulatives
     output$stats_summary <- shiny::renderUI({

@@ -173,7 +173,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
     })
     
     # Mettre à jour le selectInput de fréquence
-    shiny::observeEvent(var_date()$variables, {
+    shiny::observeEvent(var_date()$variables, sans_erreur(function() {
       freq <- frequence_detectee()
       # frequence_detectee() est NULL hors de l'onglet : sans garde,
       # if (NULL != "unknown") plante en boucle à chaque invalidation de df()
@@ -200,7 +200,8 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
           selected = "auto"
         )
       }
-    })
+    }, session, titre = "Détection de fréquence impossible",
+      contexte = "[TS] fréquence"))
     
     # === Fréquence finale ===
     frequence_finale <- shiny::reactive({
@@ -283,7 +284,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
     )
     
     # === Calcul asynchrone ===
-    shiny::observeEvent(input$btn_prevoir, {
+    shiny::observeEvent(input$btn_prevoir, sans_erreur(function() {
       shiny::req(var_date()$valide, var_valeur()$valide)
       
       serie <- serie_ts()
@@ -388,7 +389,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
           shiny::showNotification(paste("Erreur:", conditionMessage(e)), type = "error")
         }
       )
-    })
+    }, session, titre = "Prévision impossible", contexte = "[TS] prévision"))
     
     # === Interface des résultats ===
     output$ui_resultats <- shiny::renderUI({

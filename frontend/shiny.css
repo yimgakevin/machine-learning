@@ -846,3 +846,170 @@ a:focus-visible, .btn:focus-visible, .nav-link:focus-visible,
   border-radius: 10px !important;
 }
 .btn-file:hover { background: #f2f8f9 !important; color: var(--color-brand) !important; }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   SECTION V4 — LE GRAND ÉCART : plotly, en-têtes hero, valueBox React-look
+   ════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Z1. Plotly : le contenu principal des modules d'analyse ──────────────── */
+/* Toolbar : invisible au repos, apparaît au survol de la carte du graphe */
+.js-plotly-plot .modebar-container {
+  opacity: 0;
+  transition: opacity .2s;
+}
+.card:hover .js-plotly-plot .modebar-container,
+.js-plotly-plot:hover + .modebar-container,
+.js-plotly-plot .modebar-container:hover {
+  opacity: 1;
+}
+/* Typographie des axes : Inter, gris doux, taille lisible */
+.js-plotly-plot .plotly .xtick text,
+.js-plotly-plot .plotly .ytick text {
+  fill: #94a3b8 !important;
+  font-family: var(--font-sans) !important;
+  font-size: 11.5px !important;
+}
+/* Titres d'axes légèrement plus sombres */
+.js-plotly-plot .plotly .g-xtitle text,
+.js-plotly-plot .plotly .g-ytitle text {
+  fill: #64748b !important;
+  font-family: var(--font-sans) !important;
+  font-size: 12.5px !important;
+}
+/* Grilles et zéro-lines : à peine visibles */
+.js-plotly-plot .plotly .grid,
+.js-plotly-plot .plotly .zl {
+  stroke: #eef2f7 !important;
+  stroke-width: 1px !important;
+}
+/* Axes (lignes) : quasi invisibles */
+.js-plotly-plot .plotly .axis line,
+.js-plotly-plot .plotly .xaxis .path,
+.js-plotly-plot .plotly .yaxis .path {
+  stroke: #e2e8f0 !important;
+}
+/* Fond du graphe : blanc pur */
+.js-plotly-plot .plotly .bg {
+  fill: #ffffff !important;
+}
+/* Légende : Inter, gris */
+.js-plotly-plot .plotly .legendtext {
+  fill: #475569 !important;
+  font-family: var(--font-sans) !important;
+  font-size: 12px !important;
+}
+/* Hover labels (tooltips) : arrondis via CSS impossible (dessinés) —
+   mais on peut neutraliser la bordure « hover » trop sombre */
+.js-plotly-plot .plotly .hoverlayer .hovertext path {
+  stroke: rgba(255, 255, 255, .9) !important;
+}
+
+/* ── Z2. Value boxes : icône en puce carrée teintée (silhouette React) ────── */
+.small-box[class*='bg-'] > .icon,
+.small-box[class*='bg-'] .icon,
+.info-box[class*='bg-'] > .icon {
+  position: absolute !important;
+  right: 18px !important;
+  left: auto !important;
+  top: 50% !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 16px !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 127, 116, .10) !important;
+}
+.small-box[class*='bg-'] > .icon > i {
+  font-size: 26px !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+.small-box[class*='bg-']:hover > .icon > i { transform: scale(1.08) !important; opacity: 1 !important; }
+.small-box.bg-primary > .icon   { background: rgba(8, 127, 116, .10) !important; }
+.small-box.bg-primary > .icon > i, .small-box.bg-primary > .icon { color: var(--color-brand) !important; }
+.small-box.bg-info > .icon      { background: rgba(32, 151, 182, .10) !important; }
+.small-box.bg-info > .icon > i, .small-box.bg-info > .icon { color: #2097b6 !important; }
+.small-box.bg-success > .icon   { background: rgba(21, 164, 127, .10) !important; }
+.small-box.bg-success > .icon > i, .small-box.bg-success > .icon { color: #15a47f !important; }
+.small-box.bg-warning > .icon   { background: rgba(232, 169, 76, .12) !important; }
+.small-box.bg-warning > .icon > i, .small-box.bg-warning > .icon { color: #d97706 !important; }
+.small-box.bg-danger > .icon    { background: rgba(217, 83, 79, .10) !important; }
+.small-box.bg-danger > .icon > i, .small-box.bg-danger > .icon { color: #d9534f !important; }
+.small-box.bg-dark > .icon      { background: rgba(40, 85, 102, .10) !important; }
+.small-box.bg-dark > .icon > i, .small-box.bg-dark > .icon { color: #285566 !important; }
+/* info-box : icône à gauche en puce */
+.info-box[class*='bg-'] .info-box-icon {
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 16px !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  margin: 12px !important;
+}
+.info-box[class*='bg-'] .info-box-icon > i { font-size: 24px !important; }
+/* Chiffre plus généreux */
+.small-box[class*='bg-'] h3 { font-size: 34px !important; }
+
+/* ── Z3. En-tête de page « hero » : titre XXL, plus de chrome ─────────────── */
+.content-header {
+  padding: 24px 30px 4px !important;
+}
+.content-header h1 {
+  font-size: 28px !important;
+  font-weight: 800 !important;
+  letter-spacing: -.03em !important;
+  color: var(--color-ink) !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.content-header h1 small { font-weight: 600; font-size: 14px; color: var(--color-muted); }
+/* Fil d'ariane AdminLTE : masqué (bruit visuel) */
+.content-header .breadcrumb { display: none !important; }
+
+/* ── Z4. Boutons : plat moderne au lieu de dégradé 2015 ───────────────────── */
+.btn-primary, .btn-success, .bg-primary.btn, .btn.bg-teal {
+  background: var(--color-brand) !important;
+  box-shadow: 0 1px 2px rgba(8, 127, 116, .35) !important;
+  border: 0 !important;
+}
+.btn-primary:hover, .btn-success:hover, .btn-primary:focus, .btn-success:focus {
+  background: #0a6e65 !important;
+  box-shadow: 0 4px 12px rgba(8, 127, 116, .28) !important;
+  filter: none !important;
+}
+.btn-danger {
+  background: #d9534f !important;
+  box-shadow: 0 1px 2px rgba(176, 58, 48, .35) !important;
+}
+.btn-danger:hover { background: #c04440 !important; box-shadow: 0 4px 12px rgba(176, 58, 48, .28) !important; }
+/* La pilule active des onglets reste en dégradé — c'est un accent volontaire */
+
+/* ── Z5. Espacements verticaux entre rangées de cartes ────────────────────── */
+.content-wrapper .content .row { margin-bottom: 10px; }
+.content-wrapper .content .row > * { margin-bottom: 10px; }
+.fluid-row, .row.dsk-row { margin-bottom: 0; }
+
+/* ── Z6. Notifications Shiny : cartes flottantes modernes ─────────────────── */
+.shiny-notification {
+  border-radius: 16px !important;
+  border: 1px solid var(--color-line) !important;
+  box-shadow: 0 18px 44px rgba(23, 51, 64, .16) !important;
+  padding: 14px 18px !important;
+  font-weight: 600;
+}
+
+/* ── Z7. Canvas général : fond légèrement plus frais ──────────────────────── */
+.content-wrapper { background: #f6f8fa !important; }
+
+/* ── Z8. Tables DT encores plus propres : cellules sans bordures latérales ── */
+table.dataTable tbody td {
+  border-bottom: 1px solid #f1f5f9 !important;
+}
+table.dataTable tbody tr:last-child td {
+  border-bottom: 0 !important;
+}

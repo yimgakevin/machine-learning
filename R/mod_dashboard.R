@@ -276,13 +276,14 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       }))
     })
 
-    shiny::observeEvent(input$btn_reset, {
+    shiny::observeEvent(input$btn_reset, sans_erreur(function() {
       d <- data_f()
       for (col in cols_categorical()) {
         vals <- sort(unique(stats::na.omit(d[[col]])))
         shinyWidgets::updatePickerInput(session, paste0("filter_", col), selected = vals)
       }
-    })
+    }, session, titre = "Réinitialisation des filtres impossible",
+      contexte = "[DASH] reset filtres"))
 
     df_filtered <- shiny::reactive({
       d <- data_f()
@@ -303,7 +304,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     kpi_seq <- shiny::reactiveVal(0L)
     init_kpis <- shiny::reactiveVal(FALSE)
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       if (init_kpis()) return()
@@ -312,7 +313,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       ajouter_kpi("Compter Lignes", NULL)
       if ("cas_positif" %in% num) ajouter_kpi("Somme", "cas_positif")
       else if (length(num)) ajouter_kpi("Somme", num[1])
-    })
+    }, contexte = "[DASH] init KPIs"))
 
     ajouter_kpi <- function(type, var) {
       kpi_seq(kpi_seq() + 1L)
@@ -321,12 +322,12 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       rv_kpis$liste <- c(l, list(list(id = id, type = type, var = var)))
     }
 
-    shiny::observeEvent(input$btn_add_kpi, {
+    shiny::observeEvent(input$btn_add_kpi, sans_erreur(function() {
       num <- cols_numeric()
       ajouter_kpi("Compter Lignes", if (length(num)) num[1] else NULL)
-    })
+    }, session, titre = "Ajout de KPI impossible", contexte = "[DASH] ajout KPI"))
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       l <- isolate(rv_kpis$liste)
       for (k in l) {
         key <- paste0("kpi_del_", k$id)
@@ -335,9 +336,9 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
           break
         }
       }
-    })
+    }, contexte = "[DASH] suppression KPI"))
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       l <- rv_kpis$liste
       for (k in l) {
         t <- input[[paste0("kpi_type_", k$id)]]
@@ -355,7 +356,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
           })
         }
       }
-    })
+    }, contexte = "[DASH] sync KPI"))
 
     output$kpis_ui <- shiny::renderUI({
       l <- rv_kpis$liste
@@ -391,7 +392,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     })
 
     # valeurs des tuiles KPI
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       l <- rv_kpis$liste
       for (kk in l) {
         local({
@@ -417,7 +418,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
           })
         })
       }
-    })
+    }, contexte = "[DASH] valeurs KPI"))
 
     # ── EXPLORATEUR ─────────────────────────────────────────────────────────
     output$chart1_x_ui <- shiny::renderUI({

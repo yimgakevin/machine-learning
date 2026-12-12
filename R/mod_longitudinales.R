@@ -435,7 +435,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
     COLORS <- c("#e74c3c","#3498db","#27ae60","#f39c12","#9b59b6","#1abc9c")
 
     # ── Chargement ────────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_charger, {
+    shiny::observeEvent(input$btn_charger, sans_erreur(function() {
       if ((input$source_data %||% "sim") == "sim") {
         rv$data <- simulate_longitudinale(
           n_sujets  = input$n_sujets %||% 200L,
@@ -480,7 +480,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
           choices = c("Aucun" = "", cols_cat), selected = "")
       shinyWidgets::updatePickerInput(session, "var_present",
         choices = cols_bin)
-    })
+    }, session, titre = "Chargement impossible", contexte = "[LONGI] chargement"))
 
     # ── KPIs ─────────────────────────────────────────────────────────────
     output$kpi_n_sujets <- shiny::renderUI({
@@ -515,7 +515,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
     })
 
     # ── Taux d'Incidence (Tab 1) ───────────────────────────────────────────
-    shiny::observeEvent(input$btn_incidence, {
+    shiny::observeEvent(input$btn_incidence, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       ve <- shiny::req(input$var_event)
       vt <- shiny::req(input$var_temps)
@@ -646,16 +646,16 @@ mod_longitudinales_server <- function(id, df = NULL) {
         shiny::strong("Puissance OBSERVÉE de l'étude : "),
         shiny::strong(paste0(round(pui * 100, 0), "%")),
         shiny::br(),
-        shiny::small(paste0("IRR observé : ", round(irr_obs, 2),
+        shiny::tags$small(paste0("IRR observé : ", round(irr_obs, 2),
           " — événements totaux : ", g1 + g0,
           " — puissance ≥ 80% = conclusion fiable.")))
     })
 
 
-    })
+    }, session, titre = "Calcul d'incidence impossible", contexte = "[LONGI] incidence"))
 
     # ── Rétention (Tab 2) ──────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_retention, {
+    shiny::observeEvent(input$btn_retention, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vp <- shiny::req(input$var_present)
       vg <- input$var_groupe_ret
@@ -709,10 +709,10 @@ mod_longitudinales_server <- function(id, df = NULL) {
                                 color="#e74c3c", width=1.5)))
         )
       })
-    })
+    }, session, titre = "Calcul de rétention impossible", contexte = "[LONGI] rétention"))
 
     # ── Trajectoire biomarqueur (Tab 3) ────────────────────────────────────
-    shiny::observeEvent(input$btn_biomarker, {
+    shiny::observeEvent(input$btn_biomarker, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vb <- shiny::req(input$var_biomarker)
       vt <- shiny::req(input$var_temps_bio)
@@ -763,10 +763,11 @@ mod_longitudinales_server <- function(id, df = NULL) {
           options  = list(pageLength = 15, scrollX = TRUE)
         )
       })
-    })
+    }, session, titre = "Trajectoire de biomarqueur impossible",
+      contexte = "[LONGI] biomarqueur"))
 
     # ── Épisodes par visite (Tab 4) ────────────────────────────────────────
-    shiny::observeEvent(input$btn_episode, {
+    shiny::observeEvent(input$btn_episode, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       ve <- shiny::req(input$var_episode)
       vv <- shiny::req(input$var_visite_ep)
@@ -813,10 +814,11 @@ mod_longitudinales_server <- function(id, df = NULL) {
           hovermode = "x unified"
         )
       })
-    })
+    }, session, titre = "Calcul des épisodes impossible",
+      contexte = "[LONGI] épisodes"))
 
     # ── [EXPERT] Sync pickers ──────────────────────────────────────────────
-    shiny::observeEvent(rv$data, {
+    shiny::observeEvent(rv$data, sans_erreur(function() {
       d <- rv$data; if (is.null(d)) return()
       cols_num <- names(d)[sapply(d, is.numeric)]
       cols_cat <- names(d)[sapply(d, function(x) is.character(x)||is.factor(x))]
@@ -830,10 +832,11 @@ mod_longitudinales_server <- function(id, df = NULL) {
       shinyWidgets::updatePickerInput(session, "nb_var_count", choices=cols_num)
       shinyWidgets::updatePickerInput(session, "nb_covariables", choices=cols_cat,
         selected=utils::head(cols_cat,2))
-    })
+    }, session, titre = "Synchronisation des variables impossible",
+      contexte = "[LONGI] sync variables"))
 
     # ── [EXPERT] Modèle mixte lme4 (Tab 5) ───────────────────────────────
-    shiny::observeEvent(input$btn_lme, {
+    shiny::observeEvent(input$btn_lme, sans_erreur(function() {
       d   <- shiny::req(rv$data)
       vy  <- shiny::req(input$lme_outcome)
       vt  <- shiny::req(input$lme_temps)
@@ -868,10 +871,10 @@ mod_longitudinales_server <- function(id, df = NULL) {
           options=list(pageLength=15, scrollX=TRUE)
         )
       })
-    })
+    }, session, titre = "Modèle mixte impossible", contexte = "[LONGI] lme4"))
 
     # ── [EXPERT] Cochran-Armitage (Tab 6) ────────────────────────────────
-    shiny::observeEvent(input$btn_ca, {
+    shiny::observeEvent(input$btn_ca, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vc <- shiny::req(input$ca_var_cas)
       vo <- shiny::req(input$ca_var_ordinal)
@@ -915,10 +918,11 @@ mod_longitudinales_server <- function(id, df = NULL) {
           ))
         )
       ))
-    })
+    }, session, titre = "Test de Cochran-Armitage impossible",
+      contexte = "[LONGI] Cochran-Armitage"))
 
     # ── [EXPERT] Binomial Négatif (Tab 6) ──────────────────────────────
-    shiny::observeEvent(input$btn_nb, {
+    shiny::observeEvent(input$btn_nb, sans_erreur(function() {
       d   <- shiny::req(rv$data)
       vct <- shiny::req(input$nb_var_count)
       cvs <- shiny::req(input$nb_covariables)
@@ -965,7 +969,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
         ) |> DT::formatStyle("p_value",
           backgroundColor=DT::styleInterval(.05, c("#d4edda","white")))
       )
-    })
+    }, session, titre = "Régression binomiale négative impossible",
+      contexte = "[LONGI] binomial négatif"))
 
     # ── Données brutes (Tab 7) ─────────────────────────────────────────────
     output$table_data <- DT::renderDT({

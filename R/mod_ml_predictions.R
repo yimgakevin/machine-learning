@@ -151,7 +151,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
     })
     
     # Mettre à jour le selectInput quand la cible change
-    shiny::observeEvent(var_cible()$variables, {
+    shiny::observeEvent(var_cible()$variables, sans_erreur(function() {
       type_detecte <- type_probleme_detecte()
       
       # Mettre à jour le label du type détecté
@@ -170,7 +170,8 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
         ),
         selected = "auto"
       )
-    })
+    }, session, titre = "Détection du type de problème impossible",
+      contexte = "[ML] type de problème"))
     
     # === Type de problème final ===
     type_probleme_final <- shiny::reactive({
@@ -249,7 +250,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
     )
     
     # === Entraînement asynchrone ===
-    shiny::observeEvent(input$btn_entrainer, {
+    shiny::observeEvent(input$btn_entrainer, sans_erreur(function() {
       shiny::req(var_cible()$valide, var_features()$valide)
       
       # Capturer les valeurs pour le worker
@@ -365,7 +366,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
           }
         )
       })
-    })
+    }, session, titre = "Entraînement ML impossible", contexte = "[ML] entraînement"))
     
     # === Interface des résultats ===
     output$ui_resultats <- shiny::renderUI({

@@ -52,6 +52,22 @@ mod_cas_temoin_ui <- function(id) {
                   shiny::column(6,
                     shiny::numericInput(ns("n_temoins"), "Nb témoins", 300, 10, 4000))
                 )
+              ),
+              # Jeu de données cas-témoins déposé par l'utilisateur
+              shiny::conditionalPanel(
+                condition = paste0("input['", ns("source_data"), "'] == 'import'"),
+                shiny::fileInput(
+                  ns("fichier_ct"),
+                  "Jeu de données cas-témoins",
+                  accept = c(".csv", ".tsv", ".xlsx", ".xls"),
+                  buttonLabel = "Choisir un fichier",
+                  placeholder = "Aucun fichier sélectionné"
+                ),
+                shiny::div(
+                  class = "text-muted small",
+                  "Une ligne par sujet, une colonne « statut » valant « cas » ou ",
+                  "« temoin » ; les autres colonnes sont les variables d'exposition."
+                )
               )
             ),
             shiny::column(4,
@@ -467,6 +483,47 @@ mod_cas_temoin_ui <- function(id) {
 }
 
 
+#' Variables catégorielles analysables d'un jeu cas-témoins
+#'
+#' Écarte la colonne de statut — c'est la variable de résultat, non une
+#' exposition — et les identifiants (colonnes nommées « id », « *_id »,
+#' « identifiant », ou dont toutes les valeurs sont distinctes).
+#'
+#' @param d Data frame
+#' @return Vecteur de noms de colonnes
+colonnes_analyse_cas_temoin <- function(d) {
+  if (is.null(d) || nrow(d) == 0L) return(character(0))
+  est_cat <- vapply(d, function(x) {
+    is.character(x) || is.factor(x) || is.logical(x)
+  }, logical(1))
+  cat <- names(d)[est_cat]
+  est_id <- grepl("^(id|[a-z0-9_.]*_id|identifiant)$", tolower(cat)) |
+    vapply(cat, function(c) dplyr::n_distinct(d[[c]]) == nrow(d), logical(1))
+  setdiff(cat[!est_id], "statut")
+}
+
+#' Fichier déposé dans un fileInput, quelle que soit la forme reçue
+#'
+#' Un navigateur envoie un tableau de descriptions de fichiers (une table
+#' d'une ligne côté R) ; la valeur peut aussi arriver sous forme de liste
+#' nommée. Un contrôle écrit pour la seule forme « table » levait une erreur
+#' « missing value where TRUE/FALSE needed » avec l'autre.
+#'
+#' @param f Valeur de l'entrée (input$xxx d'un fileInput)
+#' @return Liste `chemin` (fichier temporaire) et `nom`, ou NULL si aucun
+#'   fichier déposé
+ct_fichier_depose <- function(f) {
+  if (is.null(f) || !is.list(f) || is.null(f$datapath)) return(NULL)
+  premier <- function(x) {
+    x <- as.character(x)
+    if (length(x) == 0L || is.na(x[1]) || !nzchar(x[1])) NA_character_ else x[1]
+  }
+  chemin <- premier(f$datapath)
+  if (is.na(chemin)) return(NULL)
+  nom <- premier(f$name)
+  list(chemin = chemin, nom = if (is.na(nom)) "fichier" else nom)
+}
+
 # =============================================================================
 # SERVEUR
 # =============================================================================
@@ -480,10 +537,73 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
-    rv <- shiny::reactiveValues(data = NULL)
+    rv <- shiny::reactiveValues(data = NULL, import = NULL)
+
+    # ── Dépôt d'un jeu de données cas-témoins ───────────────────────────────
+    # Le fichier est lu et contrôlé dès le dépôt ; il devient le jeu de la
+    # source « Données importées » au clic sur « Charger ». Tout le traitement
+    # est sous tryCatch : une erreur ici serait fatale à la session.
+    shiny::observeEvent(input$fichier_ct, {
+      tryCatch({
+        depose <- ct_fichier_depose(input$fichier_ct)
+        if (is.null(depose)) return()
+        nom <- depose$nom
+        ext <- tolower(sub("^.*[.]", "", nom))
+        # Un CSV « français » utilise souvent le point-virgule : si la lecture
+        # par défaut ne donne qu'une colonne, on réessaie avec ce séparateur.
+        lire <- function(sep) {
+          if (identical(sep, ",")) lire_fichier(depose$chemin, ext)
+          else lire_fichier(depose$chemin, "txt", sep = sep)
+        }
+        d <- tryCatch(lire(","), error = function(e) NULL)
+        if (is.data.frame(d) && ext %in% c("csv", "tsv", "txt") && ncol(d) < 2L) {
+          d2 <- tryCatch(lire(";"), error = function(e) NULL)
+          if (is.data.frame(d2) && ncol(d2) > ncol(d)) d <- d2
+        }
+        # Permettre de déposer à nouveau le même fichier
+        shinyjs::reset("fichier_ct")
+
+        if (is.null(d) || !is.data.frame(d)) {
+          shinyWidgets::sendSweetAlert(
+            session, title = "Fichier illisible",
+            text = paste0("« ", nom, "» n'a pas pu être lu (", ext, "). ",
+              "Formats acceptés : CSV, TSV, Excel (.xlsx, .xls)."),
+            type = "error")
+          return()
+        }
+        prepa <- preparer_cas_temoin(d)
+        if (!isTRUE(prepa$ok)) {
+          logger::log_info("[CT-DIAG] fichier refusé : {prepa$message}")
+          shinyWidgets::sendSweetAlert(
+            session, title = "Fichier refusé",
+            text = paste0(prepa$message, " Déposez un fichier dont une colonne ",
+              "« statut » vaut « cas » ou « temoin » pour chaque sujet."),
+            type = "error")
+          return()
+        }
+        rv$import <- prepa$donnees
+        # Le dépôt exprime l'intention d'analyser ce fichier : la source
+        # « Données importées » est sélectionnée
+        shinyWidgets::updateRadioGroupButtons(
+          session, "source_data", selected = "import")
+        logger::log_info("[CT-DIAG] fichier cas-témoins accepté : {prepa$message}")
+        shinyWidgets::sendSweetAlert(
+          session, title = "Fichier pris en compte",
+          text = paste0("« ", nom, "» : ", prepa$message,
+            " Cliquez sur « Charger » pour l'analyser."),
+          type = "success")
+      }, error = function(e) {
+        logger::log_error("[CT-DIAG] dépôt de fichier : {conditionMessage(e)}")
+        shinyWidgets::sendSweetAlert(
+          session, title = "Fichier non traité",
+          text = paste0("Le fichier n'a pas pu être traité : ",
+            conditionMessage(e)),
+          type = "error")
+      })
+    })
 
     # ── Chargement des données ───────────────────────────────────────────
-    shiny::observeEvent(input$btn_charger, {
+    shiny::observeEvent(input$btn_charger, sans_erreur(function() {
       logger::log_info("[CT-DIAG] btn_charger cliqué")
       # Inputs fantômes : source_data/n_cas/n_temoins peuvent ne pas être
       # délivrés (binding capricieux) → défauts UI obligatoires.
@@ -512,35 +632,68 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
           type  = "success"
         )
       } else {
-        logger::log_info("[CT-DIAG] branche données réelles")
-        d <- if (!is.null(df)) tryCatch(df(), error = function(e) NULL) else NULL
-        if (is.null(d) || nrow(d) == 0) {
-          shinyWidgets::sendSweetAlert(
-            session, title = "Aucune donnée",
-            text = "Importez d'abord des données via le module Import.",
-            type = "warning"
-          )
-          return()
+        logger::log_info("[CT-DIAG] branche données importées")
+        if (!is.null(rv$import)) {
+          # Jeu cas-témoins déposé dans le module (déjà contrôlé)
+          rv$data <- rv$import
+        } else {
+          # Sans dépôt de fichier : données de surveillance importées dans
+          # l'application (module Import). Ce n'est un jeu cas-témoins que s'il
+          # comporte une colonne de statut « cas » / « temoin ».
+          d <- if (!is.null(df)) tryCatch(df(), error = function(e) NULL) else NULL
+          if (is.null(d) || nrow(d) == 0L) {
+            shinyWidgets::sendSweetAlert(
+              session, title = "Aucune donnée",
+              text = paste0("Aucun jeu de données disponible. Déposez un ",
+                "fichier cas-témoins (colonne « statut » valant « cas » ou ",
+                "« temoin ») ci-dessus, ou utilisez les données simulées."),
+              type = "warning"
+            )
+            return()
+          }
+          prepa <- preparer_cas_temoin(d)
+          if (!isTRUE(prepa$ok)) {
+            logger::log_info("[CT-DIAG] données de surveillance incompatibles")
+            shinyWidgets::sendSweetAlert(
+              session, title = "Format incompatible",
+              text = paste0("Les données de surveillance importées dans ",
+                "l'application ne constituent pas un jeu cas-témoins : ",
+                prepa$message, " Déposez votre fichier cas-témoins ci-dessus."),
+              type = "warning"
+            )
+            return()
+          }
+          rv$data <- prepa$donnees
         }
-        rv$data <- d
       }
 
-      # Mettre à jour les pickerInputs avec les colonnes disponibles
-      cols <- names(rv$data)
-      cols_cat <- cols[sapply(rv$data, function(x)
-        is.character(x) || is.factor(x) || is.logical(x))]
-
-      shinyWidgets::updatePickerInput(session, "var_exposition",  choices = cols_cat)
-      shinyWidgets::updatePickerInput(session, "var_or_brut",     choices = cols_cat)
+      # Mettre à jour les pickerInputs avec les variables analysables
+      # (ni la colonne de statut, ni les identifiants : les premiers résultats
+      # portent ainsi sur une vraie variable d'exposition)
+      cols_cat <- colonnes_analyse_cas_temoin(rv$data)
+      if (length(cols_cat) == 0L) {
+        shinyWidgets::sendSweetAlert(
+          session, title = "Aucune variable catégorielle",
+          text = paste0("Le jeu de données ne contient aucune variable ",
+            "catégorielle exploitable en dehors du statut."),
+          type = "warning")
+      }
+      premiere <- if (length(cols_cat) > 0L) cols_cat[1] else NULL
+      shinyWidgets::updatePickerInput(session, "var_exposition",
+                                      choices = cols_cat, selected = premiere)
+      shinyWidgets::updatePickerInput(session, "var_or_brut",
+                                      choices = cols_cat, selected = premiere)
       shinyWidgets::updatePickerInput(session, "vars_forest",     choices = cols_cat,
                                      selected = utils::head(cols_cat, 5))
       shinyWidgets::updatePickerInput(session, "vars_logit",      choices = cols_cat,
                                      selected = utils::head(cols_cat, 4))
       shinyWidgets::updatePickerInput(session, "vars_descriptives", choices = cols_cat,
                                      selected = utils::head(cols_cat, 6))
-      shinyWidgets::updatePickerInput(session, "col_cas_expo",    choices = cols_cat)
-      shinyWidgets::updatePickerInput(session, "col_temoin_expo", choices = cols_cat)
-    })
+      shinyWidgets::updatePickerInput(session, "col_cas_expo",    choices = cols_cat,
+                                      selected = premiere)
+      shinyWidgets::updatePickerInput(session, "col_temoin_expo", choices = cols_cat,
+                                      selected = premiere)
+    }, session, titre = "Chargement impossible", contexte = "[CT] chargement"))
 
     # ── KPIs ─────────────────────────────────────────────────────────────
     output$kpi_n_cas <- shiny::renderUI({
@@ -579,7 +732,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     })
 
     # ── Tableau descriptif (Tab 1) ────────────────────────────────────────
-    shiny::observeEvent(input$btn_decrire, {
+    shiny::observeEvent(input$btn_decrire, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_descriptives)
 
@@ -598,10 +751,10 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         DT::datatable(desc, rownames = FALSE,
                       options = list(pageLength = 20, scrollX = TRUE))
       })
-    })
+    }, session, titre = "Description impossible", contexte = "[CT] description"))
 
     # ── OR Brut (Tab 2) ────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_or_brut, {
+    shiny::observeEvent(input$btn_or_brut, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       v  <- shiny::req(input$var_or_brut)
       shiny::validate(shiny::need("statut" %in% names(d), "Colonne 'statut' manquante"))
@@ -657,7 +810,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
           plotly::layout(xaxis = list(title = "Odds Ratio", type = "log"),
                          yaxis = list(title = ""))
       })
-    })
+    }, session, titre = "Calcul OR impossible", contexte = "[CT] OR brut"))
 
     # ── Forest Plot brut (Tab 3) ────────────────────────────────────────────
     # ── Puissance (Schlesselmann) + Newcastle-Ottawa ─────────────────────
@@ -671,7 +824,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         or_cible = input$pwr_or %||% 2.0)
       shiny::div(class = "alert alert-success",
         shiny::h4(shiny::strong(paste0(res$n_cas, " cas + ", res$n_temins, " témoins"))),
-        shiny::small(paste0("Exposition attendue chez cas : ", res$p_cas * 100,
+        shiny::tags$small(paste0("Exposition attendue chez cas : ", res$p_cas * 100,
                             "% — OR à détecter : ", input$pwr_or %||% 2.0)))
     })
 
@@ -687,7 +840,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
         shiny::h3(shiny::strong(paste0(no$score, " / ", no$max, " étoiles"))),
         shiny::strong(no$qualite),
         shiny::br(),
-        shiny::small(paste0("Sélection : ", no$selection, "/3 — ",
+        shiny::tags$small(paste0("Sélection : ", no$selection, "/3 — ",
                             "Comparabilité : ", no$comparabilite, "/2 — ",
                             "Issue : ", no$issue, "/3")))
     })
@@ -695,7 +848,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     ct_running <- shiny::reactiveVal(FALSE)
 
     # ── Forest plot OR bruts — calcul async dans un worker ────────────────
-    shiny::observeEvent(input$btn_forest, {
+    shiny::observeEvent(input$btn_forest, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_forest)
       if (isTRUE(ct_running())) return()
@@ -754,10 +907,10 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
             logger::log_error("[CASE-TEMOIN] forest : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Forest plot impossible", contexte = "[CT] forest"))
 
     # ── OR Ajustés — Régression logistique (Tab 4) — async worker ──────────
-    shiny::observeEvent(input$btn_logit, {
+    shiny::observeEvent(input$btn_logit, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_logit)
       shiny::validate(shiny::need("statut" %in% names(d), "Colonne 'statut' manquante"))
@@ -835,10 +988,10 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
             logger::log_error("[CASE-TEMOIN] logit : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Régression impossible", contexte = "[CT] logit"))
 
     # ── McNemar (Tab 5) ────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_mcnemar, {
+    shiny::observeEvent(input$btn_mcnemar, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       c1 <- shiny::req(input$col_cas_expo)
       c2 <- shiny::req(input$col_temoin_expo)
@@ -884,18 +1037,18 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
           )
         )
       })
-    })
+    }, session, titre = "Test de McNemar impossible", contexte = "[CT] McNemar"))
 
     # ── [EXPERT] Synchroniser vars_roc ────────────────────────────────────────
-    shiny::observeEvent(rv$data, {
+    shiny::observeEvent(rv$data, sans_erreur(function() {
       d <- rv$data; if (is.null(d)) return()
-      cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
+      cols_cat <- colonnes_analyse_cas_temoin(d)
       shinyWidgets::updatePickerInput(session, "vars_roc",
         choices = cols_cat, selected = utils::head(cols_cat, 4))
-    })
+    }, session, titre = "Mise à jour impossible", contexte = "[CT] variables"))
 
     # ── [EXPERT] ROC du modèle logistique (Tab 6) — async worker ──────────────
-    shiny::observeEvent(input$btn_roc, {
+    shiny::observeEvent(input$btn_roc, sans_erreur(function() {
       d  <- shiny::req(rv$data)
       vs <- shiny::req(input$vars_roc)
       shiny::validate(shiny::need("statut" %in% names(d), "Colonne 'statut' manquante"))
@@ -972,10 +1125,10 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
             logger::log_error("[CASE-TEMOIN] roc : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "ROC impossible", contexte = "[CT] ROC"))
 
     # ── [EXPERT] E-value (Tab 7) ──────────────────────────────────────────────
-    shiny::observeEvent(input$btn_evalue, {
+    shiny::observeEvent(input$btn_evalue, sans_erreur(function() {
       or_val <- shiny::req(input$or_evalue)
       lo_val <- input$or_lower_evalue
       ev <- calculate_evalue(or_val, lo_val)
@@ -1023,10 +1176,10 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
               line=list(dash="dot", color="#f39c12", width=1.5)))
           )
       })
-    })
+    }, session, titre = "Calcul E-value impossible", contexte = "[CT] E-value"))
 
     # ── [EXPERT] PAR & NNT (Tab 8) ────────────────────────────────────────────
-    shiny::observeEvent(input$btn_par, {
+    shiny::observeEvent(input$btn_par, sans_erreur(function() {
       or_in <- shiny::req(input$par_or)
       p_exp <- shiny::req(input$par_p_expo) / 100
       p_ctl <- shiny::req(input$nnt_p_ctrl) / 100
@@ -1060,7 +1213,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
           ))
         )
       ))
-    })
+    }, session, titre = "Calcul PAR/NNT impossible", contexte = "[CT] PAR-NNT"))
 
     # ── Données brutes (Tab 9) ─────────────────────────────────────────────
 

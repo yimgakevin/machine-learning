@@ -111,7 +111,7 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
       sort(unique(format(as.Date(geo$date), "%Y-%m")))
     })
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       p <- periodes_dispo()
       if (length(p) < 1) return()
       # GUARD anti-boucle : ne mettre à jour que si les bornes changent
@@ -125,7 +125,7 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
                                  min = 1, max = length(p),
                                  value = want)
       }
-    })
+    }, contexte = "[CARTE] période"))
 
     geo_filtre <- shiny::reactive({
       geo <- data_geo()
@@ -150,7 +150,7 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
     .carto_env <- new.env(parent = emptyenv())
     .carto_env$cle <- NULL
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       if (!onglet_actif()) return()
       geo <- tryCatch(data_geo(), error = function(e) NULL)
       if (is.null(geo) || nrow(geo) == 0) return()
@@ -184,7 +184,7 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
             logger::log_error("[CARTO] worker districts : {conditionMessage(e)}")
           })
         )
-    })
+    }, contexte = "[CARTE] districts"))
 
     # ── Polygones pays (GADM L1) — calcul léger, réactif simple ────────────
     sf_pays <- shiny::reactive({
@@ -203,11 +203,11 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
     })
 
     # Changement de fond de carte
-    shiny::observeEvent(input$base_map, {
+    shiny::observeEvent(input$base_map, sans_erreur(function() {
       leaflet::leafletProxy("map") |>
         leaflet::clearTiles() |>
         leaflet::addProviderTiles(fonds[[input$base_map]])
-    })
+    }, session, titre = "Changement de fond impossible", contexte = "[CARTE] fond"))
 
     # ── Mise à jour réactive selon le mode ───────────────────────────────────
     # Pendant la phase d'initialisation de session (jointures spatiales des
@@ -218,12 +218,12 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
     # FALSE après un dessin réussi — empêche le redraw perpétuel qui, avec
     # future::sequential, annulait les calculs lourds des autres modules
     redraw_needed <- shiny::reactiveVal(TRUE)
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       df()
       redraw_needed(TRUE)
-    })
+    }, contexte = "[CARTE] redraw"))
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       # dépendance à df() : après login, main_app_ui et les bindings leaflet
       # sont reconstruits — sans cette dépendance l'observer ne re-jouerait
       # pas et les polygones ne seraient jamais dessinés sur le nouveau widget
@@ -406,6 +406,6 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
           )
         })
       }
-    })
+    }, contexte = "[CARTE] dessin"))
   })
 }

@@ -181,7 +181,7 @@ mod_selecteur_variables_server <- function(id,
     })
     
     # Mettre à jour les choix quand les métadonnées changent
-    shiny::observeEvent(metadata_r(), {
+    shiny::observeEvent(metadata_r(), sans_erreur(function() {
       choices <- choices_groupees()
       
       # Déterminer la sélection par défaut
@@ -195,12 +195,12 @@ mod_selecteur_variables_server <- function(id,
       }
       
       shinyWidgets::updatePickerInput(
-        session, 
+        session,
         "selection",
         choices = choices,
         selected = sel
       )
-    })
+    }, contexte = "[SELECTEUR] choix"))
     
     # Validation de la sélection
     validation <- shiny::reactive({
@@ -388,7 +388,7 @@ mod_selecteur_avance_server <- function(id,
     )
     
     # Afficher la distribution dans un modal
-    shiny::observeEvent(input$btn_voir_dist, {
+    shiny::observeEvent(input$btn_voir_dist, sans_erreur(function() {
       shiny::req(selection()$variables)
       
       var <- selection()$variables[1]
@@ -406,7 +406,7 @@ mod_selecteur_avance_server <- function(id,
         
         footer = shiny::modalButton("Fermer")
       ))
-    })
+    }, session, titre = "Distribution impossible", contexte = "[SELECTEUR] distribution"))
     
     output$plot_dist <- shiny::renderPlot({
       shiny::req(selection()$variables)

@@ -245,7 +245,7 @@ mod_manipulation_r_server <- function(id, df = NULL) {
     exec_env <- new.env(parent = globalenv())
 
     # Pré-charger les packages dans l'environnement
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       tryCatch({
         suppressPackageStartupMessages({
           for (pkg in c("dplyr", "tidyr", "ggplot2", "stringr",
@@ -259,16 +259,16 @@ mod_manipulation_r_server <- function(id, df = NULL) {
       }, error = function(e) {
         logger::log_warn("Chargement packages manipulation: {e$message}")
       })
-    })
+    }, contexte = "[MANIP-R] packages"))
 
     # Injecter les données dans l'environnement d'exécution
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       shiny::req(df)
       d <- tryCatch(df(), error = function(e) NULL)
       if (!is.null(d) && nrow(d) > 0) {
         exec_env$donnees <- d
       }
-    })
+    }, contexte = "[MANIP-R] injection données"))
 
     # ── Exécution du code ──────────────────────────────────────────────────
     run_code <- function() {
@@ -383,26 +383,27 @@ mod_manipulation_r_server <- function(id, df = NULL) {
     }
 
     # ── Bouton exécuter ────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_exec, run_code())
+    shiny::observeEvent(input$btn_exec, sans_erreur(function() run_code(),
+      contexte = "[MANIP-R] exécution"))
 
     # ── Raccourci Ctrl+Entrée ──────────────────────────────────────────────
-    shiny::observeEvent(input$code_editor_shinyAce_hotkey, {
+    shiny::observeEvent(input$code_editor_shinyAce_hotkey, sans_erreur(function() {
       run_code()
-    })
+    }, contexte = "[MANIP-R] hotkey"))
 
     # ── Effacer le code ────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_clear_code, {
+    shiny::observeEvent(input$btn_clear_code, sans_erreur(function() {
       shinyAce::updateAceEditor(session, "code_editor", value = "")
-    })
+    }, contexte = "[MANIP-R] clear code"))
 
     # ── Vider la console ───────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_clear_console, {
+    shiny::observeEvent(input$btn_clear_console, sans_erreur(function() {
       console_history("")
       last_result(NULL)
       last_plot(NULL)
       last_table(NULL)
       exec_msg(NULL)
-    })
+    }, contexte = "[MANIP-R] clear console"))
 
     # ── Snippets prédéfinis ────────────────────────────────────────────────
     snippets <- list(
@@ -534,9 +535,9 @@ mod_manipulation_r_server <- function(id, df = NULL) {
 
     # Observer chaque snippet
     purrr::iwalk(snippets, function(code, name) {
-      shiny::observeEvent(input[[name]], {
+      shiny::observeEvent(input[[name]], sans_erreur(function() {
         shinyAce::updateAceEditor(session, "code_editor", value = code)
-      })
+      }, contexte = "[MANIP-R] snippet"))
     })
 
     # ── Bibliothèque de codes AED ────────────────────────────────────────

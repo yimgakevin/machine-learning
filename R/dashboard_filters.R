@@ -67,7 +67,7 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
     # df() via rv_global → une mise à jour inconditionnelle créerait une
     # boucle d'invalidation infinie.
     memo_dates <- shiny::reactiveVal(NULL)
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0, "date" %in% names(d))
       dt <- suppressWarnings(as.Date(d$date))
@@ -81,11 +81,11 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
       shiny::updateDateRangeInput(session, "dates",
         start = per[1], end = per[2],
         min = per[1], max = per[2])
-    })
+    }, contexte = "[FILTRES] période"))
 
     # ── Cascade géographique : Région → District ────────────────────────────
     memo_regions <- shiny::reactiveVal(NULL)
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       col_r <- dash_col(d, c("region_nom", "region", "province"))
@@ -97,11 +97,11 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
       shinyWidgets::updatePickerInput(session, "region", choices = regs,
                                       selected = intersect(input$region %||%
                                         character(0), regs))
-    })
+    }, contexte = "[FILTRES] régions"))
 
     # Districts disponibles : tous, ou ceux de la région sélectionnée (cascade)
     memo_dists <- shiny::reactiveVal(NULL)
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       col_d <- dash_col(d, c("district_nom", "district_sanitaire", "district"))
@@ -120,7 +120,7 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
       sel_d <- intersect(input$district %||% character(0), dists)
       shinyWidgets::updatePickerInput(session, "district", choices = dists,
                                       selected = sel_d)
-    })
+    }, contexte = "[FILTRES] districts"))
 
     # ── Données filtrées (réactif central partagé aux 8 sous-vues) ──────────
     data_f <- shiny::reactive({
@@ -176,16 +176,16 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
     })
 
     # Sync avec rv_global (période partagée entre modules)
-    shiny::observeEvent(input$dates, {
+    shiny::observeEvent(input$dates, sans_erreur(function() {
       if (!is.null(rv_global) && length(input$dates) == 2 &&
           all(!is.na(input$dates))) {
         rv_global$date_debut <- as.Date(input$dates[1])
         rv_global$date_fin <- as.Date(input$dates[2])
       }
-    }, ignoreInit = TRUE)
+    }, contexte = "[FILTRES] sync dates"), ignoreInit = TRUE)
 
     # ── Réinitialisation ─────────────────────────────────────────────────────
-    shiny::observeEvent(input$reset, {
+    shiny::observeEvent(input$reset, sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       dt <- suppressWarnings(as.Date(d$date))
@@ -197,7 +197,7 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
       if ("sexe" %in% names(d)) {
         shinyWidgets::updatePickerInput(session, "sexe", selected = character(0))
       }
-    })
+    }, session, titre = "Réinitialisation impossible", contexte = "[FILTRES] reset"))
 
     list(
       data = data_f,

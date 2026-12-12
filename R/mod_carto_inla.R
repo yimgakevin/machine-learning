@@ -219,7 +219,7 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
     # ── Lancement du modèle (spatial classique) — async worker ──────────────
     # Les fits INLA sont les plus lourds de l'application (minutes) : ils
     # tournent dans un worker future_promise, le websocket reste vivant.
-    shiny::observeEvent(input$btn_run, {
+    shiny::observeEvent(input$btn_run, sans_erreur(function() {
       if (!inla_dispo()) return()
       agg <- donnees_spatiales()
       shiny::req(agg, nrow(agg) > 2)
@@ -327,10 +327,10 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
             logger::log_error("[INLA] worker : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Modèle INLA impossible", contexte = "[INLA] modèle"))
 
     # ── Construction du mesh ────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_mesh, {
+    shiny::observeEvent(input$btn_mesh, sans_erreur(function() {
       if (!inla_dispo()) return()
       agg <- donnees_spatiales()
       shiny::req(agg, nrow(agg) > 2)
@@ -350,10 +350,10 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
         return()
       }
       mesh_obj(m)
-    })
+    }, session, titre = "Construction du mesh impossible", contexte = "[INLA] mesh"))
 
     # ── SPDE : modèle continu + prédictions sur grille — async worker ──────
-    shiny::observeEvent(list(input$btn_run, input$btn_mesh), {
+    shiny::observeEvent(list(input$btn_run, input$btn_mesh), sans_erreur(function() {
       if (!inla_dispo()) return()
       m <- mesh_obj()
       shiny::req(m)
@@ -410,7 +410,7 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
             logger::log_error("[SPDE] worker : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Modèle SPDE impossible", contexte = "[INLA] SPDE"))
 
     # ── Sorties ──────────────────────────────────────────────────────────────
     output$plot_mesh <- shiny::renderPlot({

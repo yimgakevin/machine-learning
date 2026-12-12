@@ -147,7 +147,7 @@ mod_aide_server <- function(id) {
     })
 
     # ── Guide complet en fenêtre modale ───────────────────────────────────
-    shiny::observeEvent(input$btn_guide, {
+    shiny::observeEvent(input$btn_guide, sans_erreur(function() {
       shiny::showModal(shiny::modalDialog(
         title = shiny::tagList(shiny::icon("book-open"), " Guide Utilisateur"),
         size = "xl", easyClose = TRUE, fade = TRUE,
@@ -176,7 +176,7 @@ mod_aide_server <- function(id) {
           )
         )
       ))
-    })
+    }, session, titre = "Affichage du guide impossible", contexte = "[AIDE] guide"))
 
     # ── Tour guidé interactif (rintrojs) ──────────────────────────────────
     tour_steps <- list(
@@ -204,7 +204,7 @@ mod_aide_server <- function(id) {
            intro = "Admin : utilisateurs, rôles et sauvegarde. Bonne exploration !")
     )
 
-    shiny::observeEvent(input$btn_walkthrough, {
+    shiny::observeEvent(input$btn_walkthrough, sans_erreur(function() {
       shiny::removeModal()
       rintrojs::introjs(
         session,
@@ -216,6 +216,6 @@ mod_aide_server <- function(id) {
           overlayOpacity = 0.55
         )
       )
-    })
+    }, session, titre = "Tour guidé impossible", contexte = "[AIDE] walkthrough"))
   })
 }

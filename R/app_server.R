@@ -76,12 +76,12 @@ app_server <- function(input, output, session) {
   # www/i18n_dom.js envoie need_i18n_dict si une langue mémorisée
   # (localStorage) est autre que le français — permet de traduire aussi
   # l'écran de connexion dès le premier affichage.
-  shiny::observeEvent(input$need_i18n_dict, {
+  shiny::observeEvent(input$need_i18n_dict, sans_erreur(function() {
     lang <- input$need_i18n_dict
     if (!is.character(lang) || length(lang) != 1) lang <- "en"
     tryCatch(i18n_dom_envoyer(session, lang),
              error = function(e) logger::log_warn("i18n DOM : {e$message}"))
-  })
+  }, contexte = "[APP] i18n dictionnaire"))
 
   # ── 4. Module d'aide flottant ──────────────────────────────────────────────
   # Disponible sur toutes les pages
@@ -98,10 +98,10 @@ app_server <- function(input, output, session) {
   # watchdog de session décrète la connexion morte et ferme la socket
   # (mort silencieuse observée après ~2-3 min de repos). L'écho maintient
   # le flux serveur→client et l'existence de la session.
-  shiny::observeEvent(input$keepalive_ts, {
+  shiny::observeEvent(input$keepalive_ts, sans_erreur(function() {
     session$sendCustomMessage("malaria-keepalive",
                               list(ts = input$keepalive_ts %||% 0L))
-  }, ignoreNULL = TRUE)
+  }, contexte = "[APP] keepalive"), ignoreNULL = TRUE)
 
   # ── 5. Helpers shinyhelper (icônes ? sur les inputs) ──────────────────────
   shinyhelper::observe_helpers(withMathJax = FALSE)

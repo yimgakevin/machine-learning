@@ -62,7 +62,7 @@ mod_admin_server <- function(id, rv_global, con) {
   shiny::moduleServer(id, function(input, output, session) {
 
     # Chargement des données de démonstration à la demande
-    shiny::observeEvent(input$btn_demo, {
+    shiny::observeEvent(input$btn_demo, sans_erreur(function() {
       if (!identical(Sys.getenv("MALARIA_ENABLE_DEMO"), "1")) return()
       shiny::withProgress(message = "Chargement de la démonstration…", {
         n <- tryCatch(precharger_donnees_csv(con), error = function(e) NULL)
@@ -80,7 +80,8 @@ mod_admin_server <- function(id, rv_global, con) {
           text = "Le chargement n'a rien ajouté — vérifiez le CSV de démonstration.",
           type = "error")
       }
-    })
+    }, session, titre = "Chargement de démonstration impossible",
+      contexte = "[ADMIN] démo"))
 
     output$table_logs <- DT::renderDT({
       # Logs fictifs pour l'interface

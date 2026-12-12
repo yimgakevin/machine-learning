@@ -139,16 +139,16 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       p
     })
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       p <- pays_gadm()
       shiny::req(nrow(p) > 0)
       choix <- stats::setNames(p$pays, paste0(p$pays, " (", p$gid0, ")"))
       shinyWidgets::updatePickerInput(session, "geo_pays", choices = choix,
                                       selected = choix[1])
-    })
+    }, contexte = "[MAP-DEC] pays"))
 
     # ── Niveaux disponibles pour le pays sélectionné ─────────────────────────
-    shiny::observeEvent(input$geo_pays, {
+    shiny::observeEvent(input$geo_pays, sans_erreur(function() {
       gid0 <- pays_gadm()$gid0[match(input$geo_pays, pays_gadm()$pays)]
       shiny::req(gid0)
       nivs <- gadm_niveaux_pays(gid0)
@@ -156,7 +156,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       shinyWidgets::updatePickerInput(session, "geo_niveau",
         choices = stats::setNames(lab[nivs], unname(lab[nivs])),
         selected = nivs[1])
-    })
+    }, session, titre = "Changement de pays impossible", contexte = "[MAP-DEC] pays"))
 
     # ── Résolution temporelle + périodes ────────────────────────────────────
     periodes <- shiny::reactive({
@@ -169,7 +169,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       sort(unique(lubridate::floor_date(dt, unit = res)))
     })
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       p <- periodes()
       shiny::req(length(p) > 0)
       lab <- format(p, "%Y-%m")
@@ -182,7 +182,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
                            choices = stats::setNames(lab, lab),
                            selected = lab[length(lab)])
       })
-    })
+    }, contexte = "[MAP-DEC] périodes"))
 
     periode_courante <- shiny::reactive({
       p <- periodes()
@@ -195,13 +195,15 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
 
     # ── Animation (play / pause / prev / next) ──────────────────────────────
     anime <- shiny::reactiveVal(FALSE)
-    shiny::observeEvent(input$btn_play, {
+    shiny::observeEvent(input$btn_play, sans_erreur(function() {
       anime(!anime())
       shiny::updateActionButton(session, "btn_play",
         icon = shiny::icon(if (anime()) "pause" else "play"))
-    })
-    shiny::observeEvent(input$btn_next, { animer_pas(1) })
-    shiny::observeEvent(input$btn_prev, { animer_pas(-1) })
+    }, contexte = "[MAP-DEC] play"))
+    shiny::observeEvent(input$btn_next, sans_erreur(function() animer_pas(1),
+      contexte = "[MAP-DEC] pas suivant"))
+    shiny::observeEvent(input$btn_prev, sans_erreur(function() animer_pas(-1),
+      contexte = "[MAP-DEC] pas précédent"))
     animer_pas <- function(sens) {
       p <- periodes()
       shiny::req(length(p) > 1)
@@ -211,11 +213,11 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       idx <- pmin(length(p), pmax(1, (idx %||% 1) + sens))
       shiny::updateSelectInput(session, "periode_a", selected = lab[idx])
     }
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       shiny::req(anime())
       isolate(animer_pas(1))
       shiny::invalidateLater(1200, session)
-    })
+    }, contexte = "[MAP-DEC] animation"))
 
     # ── Agrégation par unité administrative ─────────────────────────────────
     # cache : (pays, niveau) → mapping district → unité
@@ -323,14 +325,14 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
     })
 
     # ── KPI disponibles selon les données ───────────────────────────────────
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
       disp <- kpis_disponibles(names(d))
       shiny::req(length(disp) > 0)
       shinyWidgets::updatePickerInput(session, "kpi", choices = disp,
                                       selected = disp[1])
-    })
+    }, contexte = "[MAP-DEC] KPIs"))
 
     # ── Construction de la carte ────────────────────────────────────────────
     sortie_carte <- shiny::reactive({
@@ -392,7 +394,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
         leaflet::setView(lng = 20, lat = 4, zoom = 3)
     })
 
-    shiny::observe({
+    shiny::observe(sans_erreur(function() {
       sfz <- shiny::req(sortie_carte())
       cls <- shiny::req(classification_valeurs())
       pal <- palette_courante()
@@ -453,10 +455,10 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
           leaflet::addControl(html = html, position = "bottomright",
                               className = "map-legend-decisionnel")
       }
-    })
+    }, contexte = "[MAP-DEC] carte"))
 
     # ── Drill-down : clic sur un polygone → descendre d'un niveau ───────────
-    shiny::observeEvent(input$carte_shape_click, {
+    shiny::observeEvent(input$carte_shape_click, sans_erreur(function() {
       clic <- input$carte_shape_click
       shiny::req(clic$id)
       niv <- input$geo_niveau %||% "admin1"
@@ -479,7 +481,8 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
         leaflet::leafletProxy("carte") |>
           leaflet::fitBounds(bb[["xmin"]], bb[["ymin"]], bb[["xmax"]], bb[["ymax"]])
       }
-    })
+    }, session, titre = "Navigation dans la carte impossible",
+      contexte = "[MAP-DEC] drill-down"))
 
     # ── Fil d'Ariane ────────────────────────────────────────────────────────
     output$breadcrumb <- shiny::renderUI({

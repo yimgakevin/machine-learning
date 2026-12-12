@@ -125,7 +125,7 @@ mod_regression_expert_server <- function(id, df) {
     )
 
     # ── Mises à jour variables ────────────────────────────────────────────────
-    shiny::observeEvent(df(), {
+    shiny::observeEvent(df(), sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols <- names(d)
@@ -137,10 +137,11 @@ mod_regression_expert_server <- function(id, df) {
         session, "var_x", choices = cols,
         selected = intersect(cols_num, setdiff(cols_num, cols_num[1]))
       )
-    })
+    }, session, titre = "Mise à jour des variables impossible",
+      contexte = "[REG] variables"))
 
     # ── Moteur de calcul ──────────────────────────────────────────────────────
-    shiny::observeEvent(input$btn_calc, {
+    shiny::observeEvent(input$btn_calc, sans_erreur(function() {
       d <- df()
       y <- input$var_y
       x_list <- input$var_x
@@ -178,7 +179,7 @@ mod_regression_expert_server <- function(id, df) {
       if (input$auto_step && m_type %in% c("gaussian", "binomial")) {
         rv$model_final <- stats::step(rv$model_final, trace = FALSE)
       }
-    })
+    }, session, titre = "Calcul du modèle impossible", contexte = "[REG] modèle"))
 
     # ── Rendu Table gtsummary ─────────────────────────────────────────────────
     output$tab_results <- gt::render_gt({

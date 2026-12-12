@@ -146,7 +146,7 @@ mod_tests_statistiques_server <- function(id, df) {
     ns <- session$ns
     
     # Mise à jour dynamique des pickers
-    shiny::observeEvent(df(), {
+    shiny::observeEvent(df(), sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols <- names(d)
@@ -172,7 +172,8 @@ mod_tests_statistiques_server <- function(id, df) {
       if(length(cols_bin) > 0) {
         shinyWidgets::updatePickerInput(session, "var_binaire", choices = cols_bin, selected = cols_bin[1])
       }
-    })
+    }, session, titre = "Mise à jour des variables impossible",
+      contexte = "[TESTS] variables"))
     
     # Résultat du test réactif — calcul async dans un worker (future_promise)
     # Le thread principal reste libre (websocket vivant) pendant les tests.
@@ -180,7 +181,7 @@ mod_tests_statistiques_server <- function(id, df) {
     test_result <- shiny::reactiveVal(NULL)
     ts_running <- shiny::reactiveVal(FALSE)
 
-    shiny::observeEvent(input$btn_run_test, {
+    shiny::observeEvent(input$btn_run_test, sans_erreur(function() {
       if (isTRUE(ts_running())) return()
 
       d <- df()
@@ -228,7 +229,7 @@ mod_tests_statistiques_server <- function(id, df) {
             logger::log_error("[TESTS] worker : {conditionMessage(e)}")
           })
         )
-    })
+    }, session, titre = "Test statistique impossible", contexte = "[TESTS] calcul"))
     
     # Affichage des résultats
     output$resultat_test <- shiny::renderPrint({

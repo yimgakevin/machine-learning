@@ -302,8 +302,12 @@ app_ui <- function(request) {
               var tabName = $(this).attr('data-value');
               if (!tabName) return;
 
-              // Désactiver tous les tab-pane
-              $('.content-wrapper .tab-pane').removeClass('active show');
+              // Désactiver les panneaux de MODULES uniquement (id
+              // shiny-tab-*) : les panneaux des onglets internes d'un module
+              // (TES, Cas-Témoin, Import…) gardent leur onglet actif — sans
+              // cette restriction, un module arrivé ici par le menu affichait
+              // un onglet souligné au contenu vide.
+              $('.content-wrapper .tab-pane[id^=shiny-tab-]').removeClass('active show');
 
               // Chercher le tab-pane correspondant
               var tabPane = $('.content-wrapper .tab-pane').filter(function() {
@@ -331,7 +335,8 @@ app_ui <- function(request) {
               var tabName = $(this).attr('data-value');
               if (!tabName) return;
 
-              $('.content-wrapper .tab-pane').removeClass('active show');
+              // Modules uniquement (voir ci-dessus)
+              $('.content-wrapper .tab-pane[id^=shiny-tab-]').removeClass('active show');
 
               var tabPane = $('.content-wrapper .tab-pane').filter(function() {
                 return $(this).attr('data-value') === tabName ||
