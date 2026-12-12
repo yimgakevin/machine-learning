@@ -470,6 +470,57 @@ kpi_box <- function(value, subtitle,
   )
 }
 
+# ── Compteurs d'observabilité (sessions, erreurs interceptées, workers) ──
+# Alimentés par sans_erreur() et les handlers async ; lus par l'onglet Admin.
+.compteurs_app <- new.env(parent = emptyenv())
+
+compteur_incrementer <- function(nom, delta = 1L) {
+  courant <- .compteurs_app[[nom]] %||% 0L
+  .compteurs_app[[nom]] <- courant + as.integer(delta)
+  invisible(.compteurs_app[[nom]])
+}
+
+compteur_erreur <- function(contexte = "erreur") {
+  compteur_incrementer("erreurs")
+  compteur_incrementer(paste0("err_", contexte))
+  invisible(NULL)
+}
+
+compteurs_snapshot <- function() {
+  as.list(.compteurs_app)
+}
+
+# ── Composants design partagés (patron commun des modules) ────────────────
+#' Carte de module standard
+#' @param title Titre de la carte
+#' @param status Couleur bs4 du bandeau
+#' @param solidHeader Bandeau plein ou non
+#' @param width Largeur (12 = pleine colonne)
+#' @param ... Arguments transmis à bs4Dash::bs4Card()
+#' @export
+carte_module <- function(title, status = "primary", solidHeader = TRUE,
+                         width = 12, ...) {
+  bs4Dash::bs4Card(title = title, status = status,
+                   solidHeader = solidHeader, width = width, ...)
+}
+
+#' Bloc « Lecture » : interprétation factuelle sous un résultat
+#' @param ... Contenu textuel (ou tags)
+#' @export
+bloc_lecture <- function(...) {
+  shiny::div(class = "alert alert-info mt-2",
+             shiny::strong("Lecture : "), ...)
+}
+
+#' Placeholder avant premier calcul
+#' @param message Message affiché
+#' @export
+placeholder_resultat <- function(
+  message = "Lancez le calcul avec les paramètres ci-dessus.") {
+  shiny::div(class = "alert alert-info",
+             shiny::icon("calculator"), " ", message)
+}
+
 #' Exécute une action en isolant l'erreur qu'elle pourrait lever
 #'
 #' Lancée par Rscript (session non interactive), l'application ferme la
@@ -498,6 +549,7 @@ sans_erreur <- function(action, session = NULL, titre = "Opération impossible",
     list(valeur = action()),
     shiny.silent.error = function(e) list(silencieuse = e),
     error = function(e) {
+      compteur_erreur(contexte)
       logger::log_error("{contexte} : {conditionMessage(e)}")
       if (!is.null(session)) {
         texte <- message %||% paste0(

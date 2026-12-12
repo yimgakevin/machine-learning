@@ -241,21 +241,29 @@ mod_manipulation_r_server <- function(id, df = NULL) {
     last_table <- shiny::reactiveVal(NULL)
     exec_msg <- shiny::reactiveVal(NULL)
 
-    # ── Environnement d'exécution isolé ────────────────────────────────────
-    exec_env <- new.env(parent = globalenv())
+    # ── Environnement d'exécution isolé (sandbox) ─────────────────────────
+    # parent = baseenv() : le code utilisateur n'hérite ni de l'environnement
+    # de l'application (con, session, rv...) ni de la search path globale.
+    # Les fonctions des packages courants sont exposées explicitement
+    # (même patron que le sandbox de l'agent IA).
+    exec_env <- new.env(parent = baseenv())
 
-    # Pré-charger les packages dans l'environnement
+    # Pré-charger les packages dans l'environnement (exports assignés)
     shiny::observe(sans_erreur(function() {
       tryCatch({
-        suppressPackageStartupMessages({
-          for (pkg in c("dplyr", "tidyr", "ggplot2", "stringr",
-                        "forcats", "lubridate", "purrr", "tibble",
-                        "readr", "scales")) {
-            if (requireNamespace(pkg, quietly = TRUE)) {
-              eval(parse(text = paste0("library(", pkg, ")")), envir = exec_env)
+        for (pkg in c("dplyr", "tidyr", "ggplot2", "stringr", "forcats",
+                      "lubridate", "purrr", "tibble", "readr", "scales",
+                      "stats", "utils", "grDevices", "graphics", "MASS",
+                      "zoo", "survival", "forecast", "data.table",
+                      "classInt", "RColorBrewer")) {
+          if (!requireNamespace(pkg, quietly = TRUE)) next
+          ns_pkg <- asNamespace(pkg)
+          for (fn in getNamespaceExports(ns_pkg)) {
+            if (!exists(fn, envir = exec_env, inherits = FALSE)) {
+              assign(fn, get(fn, envir = ns_pkg), envir = exec_env)
             }
           }
-        })
+        }
       }, error = function(e) {
         logger::log_warn("Chargement packages manipulation: {e$message}")
       })

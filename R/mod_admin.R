@@ -27,6 +27,19 @@ mod_admin_ui <- function(id) {
     ),
 
     shiny::fluidRow(
+      shiny::column(12,
+        bs4Dash::bs4Card(
+          title = shiny::tagList(shiny::icon("heart-pulse"), " Santé des sessions"),
+          status = "info", solidHeader = TRUE, width = 12,
+          shiny::p(class = "text-muted small",
+            "Compteurs du processus (onglet rechargé à chaque visite) : sessions, ",
+            "erreurs interceptées par sans_erreur(), workers asynchrones."),
+          shiny::uiOutput(ns("sante"))
+        )
+      )
+    ),
+
+    shiny::fluidRow(
       shiny::column(3,
         bs4Dash::bs4Card(
           title = "Gestion Utilisateurs", status = "primary", width = 12,
@@ -82,6 +95,25 @@ mod_admin_server <- function(id, rv_global, con) {
       }
     }, session, titre = "Chargement de démonstration impossible",
       contexte = "[ADMIN] démo"))
+
+    output$sante <- shiny::renderUI({
+      cp <- compteurs_snapshot()
+      err_ctx <- cp[grepl("^err_", names(cp))]
+      shiny::tagList(
+        shiny::p(paste0("Sessions démarrées : ", cp$sessions %||% 0L,
+                        " — terminées : ", cp$sessions_terminees %||% 0L)),
+        shiny::p(paste0("Erreurs interceptées (sans_erreur) : ",
+                        cp$erreurs %||% 0L,
+                        " — workers asynchrones actifs : ",
+                        cp$workers_actifs %||% 0L,
+                        " / total lancés : ", cp$workers_total %||% 0L)),
+        if (length(err_ctx)) shiny::p(
+          class = "text-muted small",
+          paste0("Erreurs par contexte : ",
+                 paste0(sub("^err_", "", names(err_ctx)), "=", err_ctx,
+                        collapse = " ; ")))
+      )
+    })
 
     output$table_logs <- DT::renderDT({
       # Logs fictifs pour l'interface

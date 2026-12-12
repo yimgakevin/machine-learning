@@ -100,6 +100,7 @@ v2_app_ui <- function() {
 
 #' Serveur de la présentation v2
 v2_server <- function(input, output, session) {
+  compteur_incrementer("sessions")
 
   # ── État global (mêmes champs que R/app_server.R) ─────────────────────────
   rv_global <- shiny::reactiveValues(
@@ -250,6 +251,7 @@ v2_server <- function(input, output, session) {
   }, contexte = "[V2] keepalive"))
 
   shiny::onSessionEnded(function() {
+    compteur_incrementer("sessions_terminees")
     logger::log_info("[SESSION v2] session terminée (websocket fermé)")
   })
 }

@@ -27,6 +27,31 @@ format_ic <- function(e, l, u, d = 2) {
   paste0(f(e), " (IC\u00a095\u00a0%\u00a0: ", f(l), "\u00a0\u2013\u00a0", f(u), ")")
 }
 
+#' Diagnostic de conformité d'un jeu de données à un schéma attendu
+#'
+#' @param d Jeu de données
+#' @param groupes Liste (éventuellement nommée) de vecteurs de noms
+#'   alternatifs acceptés, un vecteur par exigence (ex.
+#'   `list(sujet = c("sujet_id", "id_sujet"), temps = c("visite_num", "jours_suivi"))`)
+#' @return Liste `ok`, `manquantes` (libellés des exigences non satisfaites), `message`
+#' @export
+diagnostiquer_schema <- function(d, groupes = list()) {
+  etiquettes <- names(groupes)
+  if (is.null(etiquettes))
+    etiquettes <- vapply(groupes, function(g) paste(g, collapse = " / "),
+                         character(1))
+  manquantes <- character(0)
+  for (i in seq_along(groupes)) {
+    if (!any(groupes[[i]] %in% names(d)))
+      manquantes <- c(manquantes, etiquettes[i])
+  }
+  list(ok = length(manquantes) == 0,
+       manquantes = manquantes,
+       message = if (length(manquantes))
+         paste0("Manquant(s) : ", paste(manquantes, collapse = ", "))
+       else "Schéma conforme.")
+}
+
 # =============================================================================
 # ÉTUDES CAS-TÉMOIN
 # =============================================================================

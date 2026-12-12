@@ -8,6 +8,22 @@
 # ou via test_check avec la variable d'environnement positionnée.
 # =============================================================================
 
+test_that("dictionnaire DOM fusionné intègre (source unique)", {
+  racine <- getwd()
+  for (i in 1:5) {
+    if (file.exists(file.path(racine, "R", "i18n_dict_dom.R"))) break
+    racine <- dirname(racine)
+  }
+  skip_if_not(file.exists(file.path(racine, "R", "i18n_dict_dom.R")))
+  dict <- new.env(parent = emptyenv())
+  source(file.path(racine, "R", "i18n_dict_dom.R"), encoding = "UTF-8",
+         local = dict)
+  d <- dict$I18N_DOM_FR_EN
+  expect_true(length(d) > 1000)
+  expect_false(anyNA(d))
+  expect_true(all(nzchar(names(d))))
+})
+
 test_that("transversales et longitudinales produisent toutes leurs sorties", {
   skip_if(Sys.getenv("MALARIA_MODULE_SMOKE") != "1",
           "Smoke modules opt-in : MALARIA_MODULE_SMOKE=1 requis")
@@ -67,6 +83,7 @@ test_that("transversales et longitudinales produisent toutes leurs sorties", {
     check("poisson", output$poisson_resultats)
     session$setInputs(mv_var_cas = "tdr_positif", mv_var_expo = "milieu",
                       mv_vars_ajust = c("sexe", "saison"), btn_mv = 1)
+    for (i in 1:120) { later::run_now(0.2); Sys.sleep(0.05) }
     check("table_mv", output$table_mv)
     check("mv_result", output$mv_result)
     check("plot_mv", output$plot_mv)
@@ -97,6 +114,7 @@ test_that("transversales et longitudinales produisent toutes leurs sorties", {
     session$setInputs(cox_temps = "jours_suivi", cox_event = "episode",
                       cox_groupe = "groupe", cox_vars = c("sexe", "age"),
                       btn_cox = 1)
+    for (i in 1:120) { later::run_now(0.2); Sys.sleep(0.05) }
     check("table_cox", output$table_cox)
     check("cox_result", output$cox_result)
     check("plot_cox_forest", output$plot_cox_forest)

@@ -4,7 +4,9 @@
   "ignored.packages": [
     "devtools",
     "plumber",
-    "malaria.shiny"
+    "malaria.shiny",
+    "INLA",
+    "malariaAISystem"
   ],
   "package.dependency.fields": [
     "Imports",

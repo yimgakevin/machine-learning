@@ -6,6 +6,7 @@
 
 #' @export
 app_server <- function(input, output, session) {
+  compteur_incrementer("sessions")
 
   # ── 1. État global & Base de données ──────────────────────────────────────
   # Partagé avec tous les modules via le module d'authentification
@@ -90,6 +91,7 @@ app_server <- function(input, output, session) {
   # ── Journalisation de fin de session ──────────────────────────────────────
   # Trace les fermetures côté serveur (coupures websocket, arrêt applicatif)
   shiny::onSessionEnded(function() {
+    compteur_incrementer("sessions_terminees")
     logger::log_info("[SESSION] session terminée (websocket fermé)")
   })
 

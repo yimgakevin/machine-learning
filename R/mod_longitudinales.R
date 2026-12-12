@@ -30,7 +30,7 @@ mod_longitudinales_ui <- function(id) {
     # ── Source des données ─────────────────────────────────────────────────
     shiny::fluidRow(
       shiny::column(12,
-        bs4Dash::bs4Card(
+        carte_module(
           title = shiny::tagList(shiny::icon("database"), " Source de données"),
           status = "primary", solidHeader = FALSE, width = 12,
           collapsible = TRUE,
@@ -97,7 +97,7 @@ mod_longitudinales_ui <- function(id) {
         shiny::tagList(shiny::icon("table"), " Description"),
         shiny::fluidRow(
           shiny::column(12,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Caractéristiques de la cohorte à l'inclusion (1 ligne par sujet)",
               status = "primary", solidHeader = TRUE, width = 12,
               shiny::p(class = "text-muted small",
@@ -118,7 +118,7 @@ mod_longitudinales_ui <- function(id) {
         shiny::tagList(shiny::icon("chart-line"), " Taux d'Incidence"),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Paramètres", status = "success",
               solidHeader = TRUE, width = 12,
               shinyWidgets::pickerInput(
@@ -147,7 +147,7 @@ mod_longitudinales_ui <- function(id) {
           shiny::column(9,
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Taux d'incidence pour 1 000 unités-temps (Poisson exact)",
                   status = "success", solidHeader = TRUE, width = 12,
                   shiny::p(class = "text-muted small",
@@ -161,7 +161,7 @@ mod_longitudinales_ui <- function(id) {
             ),
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Tableau des taux d'incidence",
                   status = "secondary", solidHeader = FALSE, width = 12,
                   shiny::downloadButton(ns("dl_incidence"), "CSV",
@@ -172,7 +172,7 @@ mod_longitudinales_ui <- function(id) {
             ),
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = shiny::tagList(shiny::icon("balance-scale"),
                     " IRR — ratio de taux d'incidence entre groupes (person-temps)"),
                   status = "info", solidHeader = TRUE, width = 12,
@@ -183,7 +183,7 @@ mod_longitudinales_ui <- function(id) {
                 )
               ),
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = shiny::tagList(shiny::icon("battery-three-quarters"),
                     " Puissance OBSERVÉE de l'étude"),
                   status = "success", solidHeader = TRUE, width = 12,
@@ -200,7 +200,7 @@ mod_longitudinales_ui <- function(id) {
         shiny::tagList(shiny::icon("people-group"), " Rétention"),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Paramètres", status = "warning",
               solidHeader = TRUE, width = 12,
               shinyWidgets::pickerInput(
@@ -217,7 +217,7 @@ mod_longitudinales_ui <- function(id) {
             )
           ),
           shiny::column(9,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Courbe de rétention par visite",
               status = "warning", solidHeader = TRUE, width = 12,
               shiny::p(class = "text-muted small",
@@ -235,7 +235,7 @@ mod_longitudinales_ui <- function(id) {
         shiny::tagList(shiny::icon("dna"), " Biomarqueurs"),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Paramètres", status = "danger",
               solidHeader = TRUE, width = 12,
               shinyWidgets::pickerInput(
@@ -258,7 +258,7 @@ mod_longitudinales_ui <- function(id) {
           shiny::column(9,
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Trajectoire longitudinale du biomarqueur (Moyenne ± IC 95%)",
                   status = "danger", solidHeader = TRUE, width = 12,
                   shiny::p(class = "text-muted small",
@@ -271,7 +271,7 @@ mod_longitudinales_ui <- function(id) {
             ),
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Tableau de résumé par visite",
                   status = "secondary", solidHeader = FALSE, width = 12,
                   shiny::downloadButton(ns("dl_biomarker"), "CSV",
@@ -289,7 +289,7 @@ mod_longitudinales_ui <- function(id) {
         shiny::tagList(shiny::icon("calendar-days"), " Suivi des épisodes"),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Paramètres", status = "info",
               solidHeader = TRUE, width = 12,
               shinyWidgets::pickerInput(
@@ -310,7 +310,7 @@ mod_longitudinales_ui <- function(id) {
             )
           ),
           shiny::column(9,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Incidence cumulée des épisodes par visite",
               status = "info", solidHeader = TRUE, width = 12,
               plotly::plotlyOutput(ns("plot_episode"), height = "420px")
@@ -335,7 +335,7 @@ mod_longitudinales_ui <- function(id) {
         ),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Paramètres", status = "danger",
               solidHeader = TRUE, width = 12,
               shinyWidgets::pickerInput(ns("lme_outcome"), "Variable réponse (continue)", choices = NULL),
@@ -351,21 +351,21 @@ mod_longitudinales_ui <- function(id) {
           shiny::column(9,
             shiny::fluidRow(
               shiny::column(4,
-                bs4Dash::bs4Card(title="ICC", status="danger", solidHeader=TRUE, width=12,
+                carte_module(title="ICC", status="danger", solidHeader=TRUE, width=12,
                   shiny::uiOutput(ns("lme_icc")))
               ),
               shiny::column(4,
-                bs4Dash::bs4Card(title="AIC", status="secondary", solidHeader=FALSE, width=12,
+                carte_module(title="AIC", status="secondary", solidHeader=FALSE, width=12,
                   shiny::uiOutput(ns("lme_aic")))
               ),
               shiny::column(4,
-                bs4Dash::bs4Card(title="Formule", status="secondary", solidHeader=FALSE, width=12,
+                carte_module(title="Formule", status="secondary", solidHeader=FALSE, width=12,
                   shiny::uiOutput(ns("lme_formula")))
               )
             ),
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Effets fixes (modèle mixte)",
                   status = "danger", solidHeader = TRUE, width = 12,
                   DT::DTOutput(ns("table_lme"))
@@ -392,7 +392,7 @@ mod_longitudinales_ui <- function(id) {
         ),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title="Cochran-Armitage", status="warning",
               solidHeader=TRUE, width=12,
               shinyWidgets::pickerInput(ns("ca_var_cas"),     "Variable binaire (cas)", choices=NULL),
@@ -401,7 +401,7 @@ mod_longitudinales_ui <- function(id) {
                 shiny::tagList(shiny::icon("arrow-trend-up"), " Tester"),
                 class="btn-warning btn-block mt-2")
             ),
-            bs4Dash::bs4Card(
+            carte_module(
               title="Binomial Négatif", status="info",
               solidHeader=TRUE, width=12,
               shinyWidgets::pickerInput(ns("nb_var_count"), "Variable comptage",  choices=NULL),
@@ -414,12 +414,12 @@ mod_longitudinales_ui <- function(id) {
             )
           ),
           shiny::column(9,
-            bs4Dash::bs4Card(
+            carte_module(
               title="Résultat Cochran-Armitage", status="warning",
               solidHeader=TRUE, width=12,
               shiny::uiOutput(ns("ca_result"))
             ),
-            bs4Dash::bs4Card(
+            carte_module(
               title="Incidence Rate Ratios (IR — Binomial Négatif)",
               status="info", solidHeader=TRUE, width=12,
               plotly::plotlyOutput(ns("plot_nb"), height="320px"),
@@ -445,7 +445,7 @@ mod_longitudinales_ui <- function(id) {
         ),
         shiny::fluidRow(
           shiny::column(3,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Paramètres", status = "danger",
               solidHeader = TRUE, width = 12,
               shinyWidgets::pickerInput(ns("cox_temps"), "Variable temps", choices = NULL),
@@ -464,7 +464,7 @@ mod_longitudinales_ui <- function(id) {
           shiny::column(9,
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Résumé du modèle de Cox",
                   status = "primary", solidHeader = TRUE, width = 12,
                   shiny::uiOutput(ns("cox_result"))
@@ -473,14 +473,14 @@ mod_longitudinales_ui <- function(id) {
             ),
             shiny::fluidRow(
               shiny::column(6,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Courbes de survie (Kaplan-Meier par groupe)",
                   status = "success", solidHeader = TRUE, width = 12,
                   plotly::plotlyOutput(ns("plot_cox_km"), height = "340px")
                 )
               ),
               shiny::column(6,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Hazard Ratios (HR) ajustés",
                   status = "warning", solidHeader = TRUE, width = 12,
                   plotly::plotlyOutput(ns("plot_cox_forest"), height = "340px")
@@ -489,7 +489,7 @@ mod_longitudinales_ui <- function(id) {
             ),
             shiny::fluidRow(
               shiny::column(12,
-                bs4Dash::bs4Card(
+                carte_module(
                   title = "Tableau du modèle de Cox",
                   status = "secondary", solidHeader = FALSE, width = 12,
                   shiny::downloadButton(ns("dl_cox"), "CSV",
@@ -507,7 +507,7 @@ mod_longitudinales_ui <- function(id) {
         shiny::tagList(shiny::icon("table"), " Données"),
         shiny::fluidRow(
           shiny::column(12,
-            bs4Dash::bs4Card(
+            carte_module(
               title = "Données longitudinales (format long)",
               status = "secondary", solidHeader = FALSE, width = 12,
               shiny::downloadButton(ns("dl_data"), "CSV",
@@ -576,20 +576,23 @@ mod_longitudinales_server <- function(id, df = NULL) {
         bin <- names(d)[sapply(d, function(x) {
           u <- sort(unique(na.omit(x))); length(u) == 2 && all(u %in% c(0L, 1L))
         })]
-        a_sujet <- any(c("sujet_id", "id_sujet", "patient_id") %in% names(d))
-        a_temps <- any(c("visite_num", "jours_suivi", "visite", "temps",
-                         "duree_suivi") %in% names(d))
-        ok_glob <- a_sujet && a_temps && length(bin) > 0
+        diag_schema <- diagnostiquer_schema(d, list(
+          sujet = c("sujet_id", "id_sujet", "patient_id"),
+          temps = c("visite_num", "jours_suivi", "temps_jours", "visite",
+                    "temps", "duree_suivi")))
+        if (!length(bin))
+          diag_schema$manquantes <- c(diag_schema$manquantes,
+                                      "événement binaire 0/1")
+        ok_glob <- length(diag_schema$manquantes) == 0
         shinyWidgets::sendSweetAlert(session, title = "Fichier pris en compte",
           text = paste0(dep$name, " — ", nrow(d), " lignes × ", ncol(d),
                         " colonnes. ",
                         if (ok_glob)
                           "Identifiant sujet, variable de temps et événement binaire détectés. Cliquez « Charger »."
                         else
-                          paste0("Diagnostic : sujet ",
-                                 ifelse(a_sujet, "OK", "manquant (sujet_id)"), ", temps ",
-                                 ifelse(a_temps, "OK", "manquant (visite_num/jours_suivi)"), ", événement binaire ",
-                                 ifelse(length(bin), "OK", "manquant (0/1)"), ".")),
+                          paste0("Diagnostic : ",
+                                 paste(diag_schema$manquantes, collapse = ", "),
+                                 ".")),
           type = if (ok_glob) "success" else "warning")
       }, error = function(e) {
         logger::log_error("[LONGI] dépôt de fichier : {conditionMessage(e)}")
@@ -1233,6 +1236,8 @@ mod_longitudinales_server <- function(id, df = NULL) {
       }
       grp <- if (nchar(vg) > 0 && vg %in% names(d)) vg else NULL
       lme_running(TRUE)
+      compteur_incrementer("workers_actifs")
+      compteur_incrementer("workers_total")
       lme_res(NULL)
       promises::future_promise({
         tryCatch(
@@ -1243,6 +1248,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
         promises::then(
           onFulfilled = promises_sans_risque(function(res) {
             lme_running(FALSE)
+            compteur_incrementer("workers_actifs", -1L)
             if (!is.null(res$erreur)) {
               shinyWidgets::sendSweetAlert(session, title = "Erreur lme4",
                 text = res$erreur, type = "error")
@@ -1252,6 +1258,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
           }),
           onRejected = promises_sans_risque(function(e) {
             lme_running(FALSE)
+            compteur_incrementer("workers_actifs", -1L)
             shinyWidgets::sendSweetAlert(session, title = "Erreur lme4",
               text = conditionMessage(e), type = "error")
             logger::log_error("[LONGI] lme4 worker : {conditionMessage(e)}")
@@ -1276,18 +1283,18 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
       output$ca_result <- shiny::renderUI(shiny::tagList(
         shiny::fluidRow(
-          shiny::column(4, bs4Dash::bs4Card(
+          shiny::column(4, carte_module(
             title="Statistique T", status="warning",
             solidHeader=TRUE, width=12,
             shiny::h2(round(res$statistic,3), class="text-center text-warning")
           )),
-          shiny::column(4, bs4Dash::bs4Card(
+          shiny::column(4, carte_module(
             title="p-valeur",
             status=if(res$p_value<.05)"danger" else "secondary",
             solidHeader=TRUE, width=12,
             shiny::h2(round(res$p_value,5), class="text-center")
           )),
-          shiny::column(4, bs4Dash::bs4Card(
+          shiny::column(4, carte_module(
             title="Interprétation", status="info",
             solidHeader=TRUE, width=12,
             shiny::p(res$interpretation, class="text-center font-weight-bold small")
@@ -1360,9 +1367,78 @@ mod_longitudinales_server <- function(id, df = NULL) {
     }, session, titre = "Régression binomiale négative impossible",
       contexte = "[LONGI] binomial négatif"))
 
-    # ── [EXPERT] Cox temps-à-événement (Tab 7) ─────────────────────────────
+    # ── [EXPERT] Cox temps-à-événement (Tab 7) — async worker ─────────────
+    cox_res <- shiny::reactiveVal(NULL)
+    cox_running <- shiny::reactiveVal(FALSE)
+
+    output$table_cox <- DT::renderDT({
+      res <- shiny::req(cox_res())
+      DT::datatable(res$tab, rownames = FALSE,
+        options = list(pageLength = 20, scrollX = TRUE)) |>
+        DT::formatStyle("p_value",
+          backgroundColor = DT::styleInterval(.05, c("#d4edda", "white")))
+    })
+
+    output$plot_cox_forest <- plotly::renderPlotly({
+      res <- shiny::req(cox_res()); tab <- res$tab
+      plotly::plot_ly(tab,
+        x = ~HR, y = ~terme, type = "scatter", mode = "markers",
+        error_x = list(type = "data", symmetric = FALSE,
+                       arrayminus = ~HR - IC95_inf, array = ~IC95_sup - HR),
+        marker = list(size = 11, color = "#c0392b"),
+        text = ~paste0(terme, "<br>HR = ", HR, "<br>IC95 : [", IC95_inf,
+                       " ; ", IC95_sup, "]<br>p = ", p_value),
+        hoverinfo = "text") |>
+        plotly::add_lines(x = c(1, 1), y = c(0, nrow(tab) + 1),
+          line = list(color = "#7f8c8d", dash = "dash"), inherit = FALSE,
+          showlegend = FALSE, yref = "paper") |>
+        plotly::layout(xaxis = list(title = "Hazard Ratio (IC 95%)", type = "log"),
+                       yaxis = list(title = ""))
+    })
+
+    output$cox_result <- shiny::renderUI({
+      if (isTRUE(cox_running())) return(shiny::div(class = "alert alert-info",
+        shiny::icon("spinner fa-spin"), " Ajustement en cours…"))
+      res <- shiny::req(cox_res())
+      coul <- if (any(!is.na(res$tab$p_value) & res$tab$p_value < .05))
+        "success" else "secondary"
+      shiny::div(class = paste0("alert alert-", coul),
+        shiny::strong("Modèle de Cox ajusté — "),
+        paste0(res$n, " sujets, ", res$n_event, " événement(s) : ",
+               if (isTRUE(res$avec_groupe))
+                 paste0("HR du groupe ", res$vg, " et des covariables dans le forest plot ci-contre.")
+               else "HR des covariables dans le forest plot ci-contre."),
+        shiny::br(),
+        shiny::tags$small(paste0(
+          "Temps = ", res$vt, " ; événement = ", res$ve,
+          " (premier épisode par sujet). HR > 1 : risque instantané plus élevé.")))
+    })
+
+    output$plot_cox_km <- plotly::renderPlotly({
+      res <- shiny::req(cox_res()); sf <- res$sf
+      shiny::validate(shiny::need(!is.null(sf),
+        "Sélectionnez un groupe pour afficher les courbes de Kaplan-Meier."))
+      grp_sf <- sf$strata
+      p_km <- plotly::plot_ly()
+      for (g in unique(grp_sf)) {
+        sel <- grp_sf == g
+        tt <- c(0, sf$time[sel]); ss <- c(1, sf$surv[sel])
+        p_km <- p_km |> plotly::add_lines(
+          x = tt, y = ss, name = g, mode = "lines",
+          line = list(width = 2.5),
+          text = ~paste0("Temps : ", tt, "<br>Survie : ", round(100 * ss, 1), "%"),
+          hoverinfo = "text")
+      }
+      p_km |> plotly::layout(
+        xaxis = list(title = res$vt),
+        yaxis = list(title = "Survie sans événement (%)",
+                     range = c(0, 1.05), tickformat = ".0%"),
+        hovermode = "x unified")
+    })
+
     shiny::observeEvent(input$btn_cox, sans_erreur(function() {
       if (!exige_donnees()) return()
+      if (isTRUE(cox_running())) return()
       d <- rv$data
       vt <- input$cox_temps %||% ""
       ve <- input$cox_event %||% ""
@@ -1385,123 +1461,81 @@ mod_longitudinales_server <- function(id, df = NULL) {
           type = "warning")
         return()
       }
-      temps_num <- suppressWarnings(as.numeric(d[[vt]]))
-      est_ev <- !is.na(d[[ve]]) & d[[ve]] == 1
-      idx <- split(seq_len(nrow(d)), d[[id_col]])
-      t_event <- vapply(idx, function(ii) {
-        tt <- temps_num[ii]; ee <- est_ev[ii]
-        if (any(ee)) min(tt[ee], na.rm = TRUE) else max(tt, na.rm = TRUE)
-      }, numeric(1))
-      ev_any <- vapply(idx, function(ii) any(est_ev[ii]), logical(1))
-      base <- d[!duplicated(d[[id_col]]), , drop = FALSE]
-      cle <- match(as.character(base[[id_col]]), names(t_event))
-      dat <- base
-      dat$.time <- t_event[cle]
-      dat$.event <- as.integer(ev_any[cle])
-      dat <- dat[!is.na(dat$.time) & dat$.time > 0, , drop = FALSE]
-      if (nrow(dat) < 10 || sum(dat$.event) < 2) {
-        shinyWidgets::sendSweetAlert(session, title = "Données insuffisantes",
-          text = "Au moins 10 sujets et 2 événements sont requis pour un modèle de Cox.",
-          type = "warning")
-        return()
-      }
-      vars_mod <- c(if (nzchar(vg) && vg %in% names(dat)) vg,
-                    setdiff(covs, vg))
-      keep <- character(0)
-      for (v in vars_mod) {
-        if (is.character(dat[[v]]) || is.logical(dat[[v]]))
-          dat[[v]] <- as.factor(dat[[v]])
-        nv <- length(unique(na.omit(dat[[v]])))
-        if (nv >= 2 && nv <= 25) keep <- c(keep, v)
-      }
-      if (!length(keep)) {
-        shinyWidgets::sendSweetAlert(session, title = "Aucune covariable valide",
-          text = "Sélectionnez un groupe et/ou des covariables avec au moins 2 modalités.",
-          type = "warning")
-        return()
-      }
-      form <- stats::as.formula(paste("survival::Surv(.time, .event) ~",
-                                      paste(keep, collapse = " + ")))
-      fit <- tryCatch(survival::coxph(form, data = dat), error = function(e) e)
-      if (inherits(fit, "error")) {
-        shinyWidgets::sendSweetAlert(session, title = "Échec du modèle de Cox",
-          text = conditionMessage(fit), type = "error")
-        return()
-      }
-      sm <- summary(fit)
-      co <- sm$coefficients; ci <- sm$conf.int
-      tab <- data.frame(
-        terme = rownames(co),
-        HR = round(ci[, "exp(coef)"], 3),
-        IC95_inf = round(ci[, "lower .95"], 3),
-        IC95_sup = round(ci[, "upper .95"], 3),
-        p_value = signif(co[, "Pr(>|z|)"], 3),
-        stringsAsFactors = FALSE, check.names = FALSE)
-      rv$cox_tab <- tab
-
-      output$table_cox <- DT::renderDT({
-        DT::datatable(tab, rownames = FALSE,
-          options = list(pageLength = 20, scrollX = TRUE)) |>
-          DT::formatStyle("p_value",
-            backgroundColor = DT::styleInterval(.05, c("#d4edda", "white")))
-      })
-
-      output$plot_cox_forest <- plotly::renderPlotly({
-        plotly::plot_ly(tab,
-          x = ~HR, y = ~terme, type = "scatter", mode = "markers",
-          error_x = list(type = "data", symmetric = FALSE,
-                         arrayminus = ~HR - IC95_inf, array = ~IC95_sup - HR),
-          marker = list(size = 11, color = "#c0392b"),
-          text = ~paste0(terme, "<br>HR = ", HR, "<br>IC95 : [", IC95_inf,
-                         " ; ", IC95_sup, "]<br>p = ", p_value),
-          hoverinfo = "text") |>
-          plotly::add_lines(x = c(1, 1), y = c(0, nrow(tab) + 1),
-            line = list(color = "#7f8c8d", dash = "dash"), inherit = FALSE,
-            showlegend = FALSE, yref = "paper") |>
-          plotly::layout(xaxis = list(title = "Hazard Ratio (IC 95%)", type = "log"),
-                         yaxis = list(title = ""))
-      })
-
-      output$cox_result <- shiny::renderUI({
-        coul <- if (any(!is.na(tab$p_value) & tab$p_value < .05)) "success" else "secondary"
-        shiny::div(class = paste0("alert alert-", coul),
-          shiny::strong("Modèle de Cox ajusté — "),
-          paste0(nrow(dat), " sujets, ", sum(dat$.event), " événement(s) : ",
-                 if (nzchar(vg) && vg %in% keep)
-                   paste0("HR du groupe ", vg, " et des covariables dans le forest plot ci-contre.")
-                 else "HR des covariables dans le forest plot ci-contre."),
-          shiny::br(),
-          shiny::tags$small(paste0(
-            "Temps = ", vt, " ; événement = ", ve, " (premier épisode par sujet). ",
-            "HR > 1 : risque instantané plus élevé.")))
-      })
-
-      if (nzchar(vg) && vg %in% keep) {
-        sf <- tryCatch(
-          survival::survfit(stats::as.formula(
-            paste("survival::Surv(.time, .event) ~", vg)), data = dat),
-          error = function(e) NULL)
-        output$plot_cox_km <- plotly::renderPlotly({
-          shiny::req(!is.null(sf))
-          # survfit : sf$time/sf$surv déjà alignés par strate successive
-          grp_sf <- sf$strata
-          p_km <- plotly::plot_ly()
-          for (g in unique(grp_sf)) {
-            sel <- grp_sf == g
-            tt <- c(0, sf$time[sel]); ss <- c(1, sf$surv[sel])
-            p_km <- p_km |> plotly::add_lines(
-              x = tt, y = ss, name = g, mode = "lines",
-              line = list(width = 2.5),
-              text = ~paste0("Temps : ", tt, "<br>Survie : ", round(100 * ss, 1), "%"),
-              hoverinfo = "text")
+      cox_running(TRUE)
+      compteur_incrementer("workers_actifs")
+      compteur_incrementer("workers_total")
+      cox_res(NULL)
+      promises::future_promise({
+        tryCatch({
+          temps_num <- suppressWarnings(as.numeric(d[[vt]]))
+          est_ev <- !is.na(d[[ve]]) & d[[ve]] == 1
+          idx <- split(seq_len(nrow(d)), d[[id_col]])
+          t_event <- vapply(idx, function(ii) {
+            tt <- temps_num[ii]; ee <- est_ev[ii]
+            if (any(ee)) min(tt[ee], na.rm = TRUE) else max(tt, na.rm = TRUE)
+          }, numeric(1))
+          ev_any <- vapply(idx, function(ii) any(est_ev[ii]), logical(1))
+          base <- d[!duplicated(d[[id_col]]), , drop = FALSE]
+          cle <- match(as.character(base[[id_col]]), names(t_event))
+          dat <- base
+          dat$.time <- t_event[cle]
+          dat$.event <- as.integer(ev_any[cle])
+          dat <- dat[!is.na(dat$.time) & dat$.time > 0, , drop = FALSE]
+          if (nrow(dat) < 10 || sum(dat$.event) < 2)
+            return(list(erreur = "Au moins 10 sujets et 2 événements sont requis pour un modèle de Cox."))
+          vars_mod <- c(if (nzchar(vg) && vg %in% names(dat)) vg,
+                        setdiff(covs, vg))
+          keep <- character(0)
+          for (v in vars_mod) {
+            if (is.character(dat[[v]]) || is.logical(dat[[v]]))
+              dat[[v]] <- as.factor(dat[[v]])
+            nv <- length(unique(na.omit(dat[[v]])))
+            if (nv >= 2 && nv <= 25) keep <- c(keep, v)
           }
-          p_km |> plotly::layout(
-            xaxis = list(title = vt),
-            yaxis = list(title = "Survie sans événement (%)",
-                         range = c(0, 1.05), tickformat = ".0%"),
-            hovermode = "x unified")
-        })
-      }
+          if (!length(keep))
+            return(list(erreur = "Sélectionnez un groupe et/ou des covariables avec au moins 2 modalités."))
+          form <- stats::as.formula(paste("survival::Surv(.time, .event) ~",
+                                          paste(keep, collapse = " + ")))
+          fit <- survival::coxph(form, data = dat)
+          sm <- summary(fit)
+          co <- sm$coefficients; ci <- sm$conf.int
+          tab <- data.frame(
+            terme = rownames(co),
+            HR = round(ci[, "exp(coef)"], 3),
+            IC95_inf = round(ci[, "lower .95"], 3),
+            IC95_sup = round(ci[, "upper .95"], 3),
+            p_value = signif(co[, "Pr(>|z|)"], 3),
+            stringsAsFactors = FALSE, check.names = FALSE)
+          sf <- if (nzchar(vg) && vg %in% keep) {
+            tryCatch(
+              survival::survfit(stats::as.formula(
+                paste("survival::Surv(.time, .event) ~", vg)), data = dat),
+              error = function(e) NULL)
+          } else NULL
+          list(tab = tab, sf = sf, vg = vg, vt = vt, ve = ve,
+               n = nrow(dat), n_event = sum(dat$.event),
+               avec_groupe = nzchar(vg) && vg %in% keep)
+        }, error = function(e) list(erreur = conditionMessage(e)))
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            cox_running(FALSE)
+            compteur_incrementer("workers_actifs", -1L)
+            if (!is.null(res$erreur)) {
+              shinyWidgets::sendSweetAlert(session, title = "Échec du modèle de Cox",
+                text = res$erreur, type = "error")
+              return()
+            }
+            cox_res(res)
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            cox_running(FALSE)
+            compteur_incrementer("workers_actifs", -1L)
+            shinyWidgets::sendSweetAlert(session, title = "Échec du modèle de Cox",
+              text = conditionMessage(e), type = "error")
+            logger::log_error("[LONGI] Cox worker : {conditionMessage(e)}")
+          })
+        )
     }, session, titre = "Modèle de Cox impossible",
       contexte = "[LONGI] Cox"))
 
@@ -1524,8 +1558,9 @@ mod_longitudinales_server <- function(id, df = NULL) {
     output$dl_cox <- shiny::downloadHandler(
       filename = function() paste0("cox_longi_", Sys.Date(), ".csv"),
       content  = function(file) {
-        shiny::req(rv$cox_tab)
-        utils::write.csv(rv$cox_tab, file, row.names = FALSE)
+        res <- tryCatch(cox_res()$tab, error = function(e) NULL)
+        shiny::req(res)
+        utils::write.csv(res, file, row.names = FALSE)
       }
     )
 
