@@ -5,3 +5,14 @@
 ^\.positai$
 ^\.claude$
 ^\.posit/assistant$
+^\.git$
+^\.github$
+^data$
+^docs$
+^frontend$
+^renv/
+^\.git/
+^data/
+^docs/
+^frontend/
+^\.github/

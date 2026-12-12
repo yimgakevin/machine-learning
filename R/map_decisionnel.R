@@ -626,6 +626,15 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
         coul <- ramp((grp[okv] - 1) / pmax(length(cls$labels) - 1, 1))
         col[okv] <- coul
       }
+      sfz$classe <- if (is.null(cls$labels)) {
+        factor(rep("No data", length(v)), levels = "No data")
+      } else {
+        grp_lbl <- cut(v, breaks = cls$brks, include.lowest = TRUE,
+                       labels = FALSE)
+        factor(ifelse(is.na(grp_lbl), "No data",
+                      cls$labels[pmin(grp_lbl, length(cls$labels))]),
+               levels = c(cls$labels, "No data"))
+      }
       ggplot2::ggplot(sfz) +
         ggplot2::geom_sf(ggplot2::aes(fill = .data[["classe"]]),
                          color = "#4a646e", linewidth = 0.2) +

@@ -62,7 +62,7 @@ mod_multivariee_ui <- function(id) {
           ),
           shiny::conditionalPanel(
             condition = sprintf("input['%s'] == 'kmeans'", ns("methode")),
-            shiny::sliderInput(ns("n_clust"), "Nombre de clusters",
+            shiny::sliderInput(ns("n_clust_km"), "Nombre de clusters",
               min = 2, max = 10, value = 3),
             shiny::selectInput(ns("standardisation"), "Standardisation",
               choices = c("Z-score" = "scale", "Centrage seul" = "center",
@@ -84,8 +84,7 @@ mod_multivariee_ui <- function(id) {
           shiny::actionButton(ns("btn_run"),
             shiny::tagList(shiny::icon("play"), " Lancer l'analyse"),
             class = "btn-success btn-block"),
-          shiny::br(),
-          shiny::uiOutput(ns("statut_analyse"))
+          shiny::br()
         ),
 
         # ── Sélection de variables ────────────────────────────────────────
@@ -395,7 +394,8 @@ mod_multivariee_server <- function(id, df) {
 
       d_raw   <- shiny::req(d_selected())
       methode <- input$methode %||% "pca"
-      n_cl    <- input$n_clust %||% 3
+      n_cl    <- if (identical(methode, "kmeans"))
+        (input$n_clust_km %||% input$n_clust %||% 3) else (input$n_clust %||% 3)
       std_m   <- input$standardisation %||% "scale"
       do_varimax <- isTRUE(input$varimax)
       dist_m  <- input$dist_methode %||% "euclidean"
@@ -658,7 +658,7 @@ mod_multivariee_server <- function(id, df) {
         format(Sys.Date(), "%Y%m%d"), ".csv"),
       content = function(file) {
         r <- result()
-        shiny::req(r, !is.null(r$erreur))
+        shiny::req(r, is.null(r$erreur))
         if (r$methode == "pca") {
           out <- data.frame(Observation = rownames(r$scores), r$scores,
                             Cluster = as.character(r$grp))
@@ -681,7 +681,7 @@ mod_multivariee_server <- function(id, df) {
         format(Sys.Date(), "%Y%m%d"), ".xlsx"),
       content = function(file) {
         r <- result()
-        shiny::req(r, !is.null(r$erreur))
+        shiny::req(r, is.null(r$erreur))
         sheets <- list()
         if (r$methode == "pca") {
           sheets$Scores <- data.frame(Observation = rownames(r$scores), r$scores)

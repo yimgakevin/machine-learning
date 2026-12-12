@@ -173,11 +173,18 @@
 
     # Études
     mod_tes_server("tes", df = df, con = con)
+    # Cohorte TES dédiée pour les KPI avancés (même source que le module TES,
+    # gatée par l'import de session comme le reste)
+    tes_patients <- shiny::reactive({
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
+      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+      tryCatch(
+        requeter_patients_tes(con, Sys.Date() - 3650, Sys.Date(), NULL),
+        error = function(e) tibble::tibble())
+    })
     mod_tes_kpis_avances_server(
       "tes_kpis",
-      reactive_data = shiny::reactive({
-        if (nrow(df_individuel()) > 0) df_individuel() else df()
-      })
+      reactive_data = tes_patients
     )
     mod_cas_temoin_server("cas_temoin", df = df, con = con)
     mod_longitudinales_server("longitudinales", df = df)

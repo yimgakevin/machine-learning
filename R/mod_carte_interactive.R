@@ -174,8 +174,8 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
           onFulfilled = promises_sans_risque(function(res) {
             carto_geo_running(FALSE)
             if (!is.null(res) && nrow(res) > 0) {
+              sf_districts_cache(res)
               districts_computed_for(nrow(geo_snapshot))
-              logger::log_info("[CARTO] cache districts: {nrow(res)} polygones (worker)")
               logger::log_info("[CARTO] cache districts: {nrow(res)} polygones (worker)")
             }
           }),

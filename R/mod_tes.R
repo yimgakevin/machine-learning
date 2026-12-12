@@ -133,7 +133,7 @@ mod_tes_ui <- function(id) {
                                value = Sys.Date(), language = "fr"),
               shiny::textInput(ns("pat_site"), "Site / Centre de santé"),
               shiny::selectInput(ns("pat_bras"), "Bras de traitement",
-                                 choices = .tes_bras),
+                                 choices = NULL),
               shiny::textInput(ns("pat_protocole"), "Nom du protocole",
                                value = "TES 2026"),
               shiny::hr(),
@@ -435,16 +435,8 @@ mod_tes_ui <- function(id) {
               title = shiny::tagList(shiny::icon("archive"),
                 " Registre du protocole (métadonnées)"),
               status = "secondary", solidHeader = FALSE, width = 12,
-              shiny::fluidRow(
-                shiny::column(3, shiny::textInput(ns("reg_num"),
-                  "N° protocole", "WHO/HTM/GMP/2009.3")),
-                shiny::column(3, shiny::textInput(ns("reg_sponsor"),
-                  "Promoteur", "OMS / Programme national")),
-                shiny::column(3, shiny::textInput(ns("reg_zone"),
-                  "Zone de résistance", "Zone 1 — sensible")),
-                shiny::column(3, shiny::textInput(ns("reg_version"),
-                  "Version protocole", "v1.0"))
-              )
+              shiny::p(class = "text-muted small",
+                "Métadonnées du protocole OMS de référence (WHO/HTM/GMP/2009.3) : les valeurs du registre sont documentaires, non saisies ni persistées.")
             )
           )
         )
@@ -502,12 +494,16 @@ mod_tes_server <- function(id, df, con) {
     })
 
     # Bras proposés = ceux présents dans les données (aucun traitement codé en dur)
+    memo_bras <- shiny::reactiveVal(NULL)
     shiny::observeEvent(patients(), sans_erreur(function() {
       bras <- sort(unique(as.character(patients()$bras_traitement)))
       bras <- bras[!is.na(bras) & nzchar(bras)]
-      if (length(bras)) {
+      if (length(bras) && !identical(memo_bras(), bras)) {
+        memo_bras(bras)
         shinyWidgets::updatePickerInput(session, "filtre_bras",
                                         choices = bras, selected = bras)
+        shiny::updateSelectInput(session, "pat_bras",
+                                 choices = bras, selected = bras[1])
       }
     }, contexte = "[TES] bras dynamiques"))
 
@@ -1219,30 +1215,5 @@ mod_tes_server <- function(id, df, con) {
         DT::datatable(rownames = FALSE, options = list(pageLength = 10))
     })
 
-    # Analyses Efficacité par bras
-    output$plot_efficacite_bras <- plotly::renderPlotly({
-      shiny::req(nrow(patients()) > 0)
-      o <- outcomes()
-      shiny::req(nrow(o) > 0)
-      ev <- o |>
-        dplyr::filter(
-          classification %in% c("ACPR", "ETF", "LCF", "LPF")
-        )
-      if (nrow(ev) == 0) return(NULL)
-      stats <- ev |>
-        dplyr::group_by(bras_traitement) |>
-        dplyr::summarise(
-          n_total_bras = dplyr::n(),
-          n_acpr_bras = sum(classification == "ACPR"),
-          eff_bras = round(n_acpr_bras /
-                             n_total_bras * 100, 1),
-          .groups = "drop"
-        )
-      plotly::plot_ly(
-        stats, x = ~bras_traitement, y = ~eff_bras, type = "bar",
-        marker = list(color = "#1C9950")
-      ) |>
-        plotly::layout(yaxis = list(range = c(0, 100)))
-    })
   })
 }

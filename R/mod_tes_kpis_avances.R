@@ -629,14 +629,15 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       data <- reactive_data()
       if (nrow(data) == 0) return(NULL)
 
-      rrr_df <- data.frame(
-        "Bras" = c("AL", "ASAQ", "DHP", "Placebo"),
-        "Efficacité %" = c(95, 93, 97, "-"),
-        "RRR vs Placebo" = c("N/A", "N/A", "N/A", "-"),
-        "IC 95%" = c("N/A", "N/A", "N/A", "-")
-      )
-
-      rrr_df
+      if (!all(c("bras_traitement", "premier_episode") %in% names(data))) {
+        return(data.frame(
+          Message = "Données TES requises absentes (bras_traitement, premier_episode)."))
+      }
+      rrr_reel <- tryCatch(calculate_rrr(data), error = function(e) NULL)
+      if (is.null(rrr_reel)) {
+        return(data.frame(Message = "RRR non calculable sur ces données."))
+      }
+      rrr_reel
     }, striped = TRUE, hover = TRUE)
 
     # ── KM réel : délai avant récidive par sujet + log-rank ───────────────
@@ -896,6 +897,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # Tableau AE
     output$table_adverse_events <- shiny::renderTable({
       data <- reactive_data()
+      if (!all(c("bras_traitement", "evenement_indesirable") %in% names(data))) {
+        return(data.frame(Message = "Données TES requises absentes (événements indésirables non suivis)."))
+      }
+      data <- reactive_data()
       if (nrow(data) == 0) return(NULL)
 
       ae_df <- data.frame(
@@ -1006,6 +1011,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
 
     # Plot churn mensuel
     output$plot_churn_monthly <- plotly::renderPlotly({
+      data <- reactive_data()
+      if (!all(c("bras_traitement", "statut_final", "date_inclusion") %in% names(data))) {
+        return(plotly::plot_ly() |> plotly::layout(title = "Données TES requises absentes"))
+      }
       # Exemple statique
       churn_data <- data.frame(
         Mois = 1:12,
@@ -1030,6 +1039,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
 
     # Plot taille de cohorte
     output$plot_cohort_size <- plotly::renderPlotly({
+      data <- reactive_data()
+      if (!all(c("bras_traitement", "date_inclusion") %in% names(data))) {
+        return(plotly::plot_ly() |> plotly::layout(title = "Données TES requises absentes"))
+      }
       cohort_data <- data.frame(
         Mois = 0:12,
         AL = c(150, 148, 146, 145, 144, 143, 142, 140, 138, 137, 135, 133, 131),
@@ -1053,6 +1066,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
 
     # Plot typologie des sorties
     output$plot_dropout_categories <- plotly::renderPlotly({
+      data <- reactive_data()
+      if (!all(c("bras_traitement", "classification") %in% names(data))) {
+        return(plotly::plot_ly() |> plotly::layout(title = "Données TES requises absentes"))
+      }
       dropout_data <- data.frame(
         Bras = c("AL", "AL", "AL", "ASAQ", "ASAQ", "ASAQ", "DHP", "DHP", "DHP", "Placebo", "Placebo", "Placebo"),
       Categorie = c(
@@ -1146,10 +1163,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     output$kpi_parasitemia_clearance <- shiny::renderUI({
       data <- reactive_data()
       if (nrow(data) == 0) {
-        clear_txt <- "N/A"
+        clear_txt <- "N/D"
       } else {
-        clear_pct <- 90  # Placeholder
-        clear_txt <- paste0(clear_pct, "%")
+        # Clairance J3 : nécessite les visites journalières (non jointes ici)
+        clear_txt <- "N/D"
       }
 
       kpi_box(
@@ -1163,6 +1180,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
 
     # Plot parasitémie
     output$plot_parasitemia_trend <- plotly::renderPlotly({
+      data <- reactive_data()
+      if (!all(c("bras_traitement", "parasitemie_j0", "mois_suivi") %in% names(data))) {
+        return(plotly::plot_ly() |> plotly::layout(title = "Données TES requises absentes"))
+      }
       para_trend <- data.frame(
         Jour = c(0, 1, 2, 3, 7, 14, 28),
         AL = c(50000, 5000, 100, 10, 5, 0, 0),
@@ -1186,6 +1207,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
 
     # Plot Hb
     output$plot_hb_trend <- plotly::renderPlotly({
+      data <- reactive_data()
+      if (!all(c("bras_traitement", "hemoglobine_j0", "mois_suivi") %in% names(data))) {
+        return(plotly::plot_ly() |> plotly::layout(title = "Données TES requises absentes"))
+      }
       hb_trend <- data.frame(
         Jour = c(0, 7, 14, 28, 60, 90, 180, 365),
         AL = c(9.5, 9.8, 10.2, 10.8, 11.2, 11.5, 12.0, 12.3),
@@ -1209,6 +1234,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
 
     # Tableau clinique
     output$table_clinical_summary <- shiny::renderTable({
+      data <- reactive_data()
+      if (!all(c("bras_traitement", "classification") %in% names(data))) {
+        return(data.frame(Message = "Données TES requises absentes (bras_traitement, classification)."))
+      }
       clinical_df <- data.frame(
         "Bras" = c("AL", "ASAQ", "DHP", "Placebo"),
         "Parasitémie J0 (p/µL)" = c("50 000", "52 000", "48 000", "51 000"),

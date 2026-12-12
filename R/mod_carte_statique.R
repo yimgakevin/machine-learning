@@ -91,8 +91,8 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
           # normaliser les colonnes d'indicateurs
           sf$pos <- sf$cas_confirmes
           sf$consult <- sf$consultations %||% NA_real_
-          sf$deces_v <- sf$deces
-          sf$tpr_v <- 100 * (sf$tpr_moyen %||% NA_real_)
+          sf$deces <- sf$deces
+          sf$tpr <- 100 * (sf$tpr_moyen %||% NA_real_)
           sf
         } else {
           poly <- charger_polygones_gadm(2)
@@ -101,8 +101,8 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
           if (is.null(sf)) return(NULL)
           sf$pos <- sf$Positifs
           sf$consult <- sf$Consultations
-          sf$deces_v <- sf$Deces
-          sf$tpr_v <- sf$Tpr
+          sf$deces <- sf$Deces
+          sf$tpr <- sf$Tpr
           sf
         }
       }, seed = TRUE) |>

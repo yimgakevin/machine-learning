@@ -1534,6 +1534,8 @@ verifier_utilisateur_db <- function(con, identifiant, mot_de_passe) {
 #' Amorce les comptes de démonstration (hachage salé en base, une fois)
 #' @export
 seed_comptes_demo <- function(con) {
+  # Production : aucun compte par défaut sauf opt-in explicite (dev/démo).
+  if (!identical(Sys.getenv("MALARIA_ENABLE_DEMO"), "1")) return(invisible(NULL))
   comptes <- data.frame(
     identifiant = c("admin", "analyste", "viewer", "supervisor"),
     mdp         = c("admin123", "analyste123", "viewer123", "supervisor123"),
@@ -1546,14 +1548,13 @@ seed_comptes_demo <- function(con) {
       DBI::dbGetQuery(con, "SELECT identifiant, salt FROM utilisateurs WHERE lower(identifiant) = lower(?)",
                       params = list(comptes$identifiant[i])),
       error = function(e) NULL)
-    salt <- paste0(sample(c(letters, LETTERS, 0:9), 24, replace = TRUE), collapse = "")
     if (!is.null(row) && nrow(row) == 1) {
       # Compte existant SANS salt (créé avant le hachage salé) : le re-saler
       # avec le mot de passe de démonstration connu.
       if (is.na(row$salt) || row$salt == "") {
         tryCatch(DBI::dbExecute(con,
           "UPDATE utilisateurs SET salt = ?, mot_de_passe_hash = ? WHERE lower(identifiant) = lower(?)",
-          params = list(salt, hasher_mdp(salt, comptes$mdp[i]), comptes$identifiant[i])),
+          params = list("sodium", hasher_mdp(comptes$mdp[i]), comptes$identifiant[i])),
           error = function(e) NULL)
       }
       next
@@ -1564,7 +1565,7 @@ seed_comptes_demo <- function(con) {
        VALUES (?, ?, ?, ?, ?, 'DSAMID', 'Toutes', ?, 'actif')",
       params = list(comptes$identifiant[i],
                     paste0(comptes$identifiant[i], "@dsamid-malaria.org"),
-                    hasher_mdp(salt, comptes$mdp[i]), salt,
+                    hasher_mdp(comptes$mdp[i]), "sodium",
                     comptes$nom_complet[i], comptes$role[i])),
       error = function(e) NULL)
   }

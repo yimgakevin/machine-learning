@@ -135,13 +135,6 @@ mod_stats_descriptives_server <- function(id, df, df_individuel = NULL) {
       # Test de normalité
       norm_test <- test_normalite(x)
       
-      bs4Dash::bs4ValueBox(
-        value = fmt_nombre(stats$moyenne),
-        subtitle = "Moyenne",
-        icon = shiny::icon("chart-line"),
-        color = "primary", width = 2
-      ) -> vb1
-      
       shiny::fluidRow(
         shiny::column(2, bs4Dash::bs4ValueBox(
           value = fmt_nombre(stats$moyenne),

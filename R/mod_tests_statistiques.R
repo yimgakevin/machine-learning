@@ -28,8 +28,6 @@ mod_tests_statistiques_ui <- function(id) {
               "Test de McNemar" = "mcnemar",
               "Test du Chi²" = "chi2",
               "ANOVA" = "anova",
-              "ANCOVA" = "ancova",
-              "ANOVA mesures répétées" = "anova_rep",
               "Test de Kruskal-Wallis" = "kruskal",
               "Test de Friedman" = "friedman",
               "Corrélation de Pearson" = "cor_pearson",
@@ -45,7 +43,7 @@ mod_tests_statistiques_ui <- function(id) {
           ),
           
           shiny::conditionalPanel(
-            condition = sprintf("input['%s'] == 't_test' || input['%s'] == 'wilcoxon'", ns("type_test"), ns("type_test")),
+            condition = sprintf("input['%s'] == 't_test' || input['%s'] == 'wilcoxon' || input['%s'] == 't_paired' || input['%s'] == 'shapiro' || input['%s'] == 'ks_test'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
               ns("var_quant"),
               "Variable quantitative",
@@ -59,7 +57,7 @@ mod_tests_statistiques_ui <- function(id) {
           ),
           
           shiny::conditionalPanel(
-            condition = sprintf("input['%s'] == 'anova' || input['%s'] == 'kruskal'", ns("type_test"), ns("type_test")),
+            condition = sprintf("input['%s'] == 'anova' || input['%s'] == 'kruskal' || input['%s'] == 'friedman' || input['%s'] == 'tukey_hsd' || input['%s'] == 'manova' || input['%s'] == 'levene' || input['%s'] == 'bartlett'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
               ns("var_quant_anova"),
               "Variable dépendante",
@@ -72,6 +70,18 @@ mod_tests_statistiques_ui <- function(id) {
             )
           ),
           
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'chi2' || input['%s'] == 'fisher' || input['%s'] == 'mcnemar'", ns("type_test"), ns("type_test"), ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_chi2_a"), "Variable 1",
+              choices = NULL, options = list(`live-search` = TRUE)
+            ),
+            shinyWidgets::pickerInput(
+              ns("var_chi2_b"), "Variable 2",
+              choices = NULL, options = list(`live-search` = TRUE)
+            )
+          ),
+
           shiny::conditionalPanel(
             condition = sprintf("input['%s'] == 'cor_pearson' || input['%s'] == 'cor_spearman'", ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
@@ -172,6 +182,13 @@ mod_tests_statistiques_server <- function(id, df) {
       if(length(cols_bin) > 0) {
         shinyWidgets::updatePickerInput(session, "var_binaire", choices = cols_bin, selected = cols_bin[1])
       }
+
+      cols_chi2 <- unique(c(cols_cat, cols_bin))
+      if (length(cols_chi2) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_chi2_a", choices = cols_chi2, selected = cols_chi2[1])
+        shinyWidgets::updatePickerInput(session, "var_chi2_b", choices = cols_chi2,
+                                        selected = if (length(cols_chi2) > 1) cols_chi2[2] else cols_chi2[1])
+      }
     }, session, titre = "Mise à jour des variables impossible",
       contexte = "[TESTS] variables"))
     
@@ -195,6 +212,8 @@ mod_tests_statistiques_server <- function(id, df) {
       v_q_anova <- input$var_quant_anova
       v_x <- input$var_x
       v_y <- input$var_y
+      v_chi_a <- input$var_chi2_a
+      v_chi_b <- input$var_chi2_b
 
       ts_running(TRUE)
       test_result(NULL)
@@ -204,9 +223,19 @@ mod_tests_statistiques_server <- function(id, df) {
           res <- switch(type,
             "t_test" = run_t_test(d, v_quant, v_bin),
             "wilcoxon" = run_wilcoxon(d, v_quant, v_bin),
-            "chi2" = run_chi2(d, v_bin, v_factor),
+            "t_paired" = run_t_paired(d, v_quant, v_bin),
+            "fisher" = run_fisher(d, v_chi_a, v_chi_b),
+            "mcnemar" = run_mcnemar(d, v_chi_a, v_chi_b),
+            "chi2" = run_chi2(d, v_chi_a, v_chi_b),
             "anova" = run_anova(d, v_q_anova, v_factor),
             "kruskal" = run_kruskal(d, v_q_anova, v_factor),
+            "friedman" = run_friedman(d, v_q_anova, v_factor, v_bin),
+            "shapiro" = run_shapiro(d, v_quant),
+            "ks_test" = run_ks(d, v_quant, v_bin),
+            "levene" = run_levene(d, v_q_anova, v_factor),
+            "bartlett" = run_bartlett(d, v_q_anova, v_factor),
+            "tukey_hsd" = run_tukey(d, v_q_anova, v_factor),
+            "manova" = run_manova(d, v_q_anova, v_factor),
             "cor_pearson" = run_correlation(d, v_x, v_y, "pearson"),
             "cor_spearman" = run_correlation(d, v_x, v_y, "spearman"),
             list(erreur = "Type de test non reconnu")
