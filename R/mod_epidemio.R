@@ -717,14 +717,21 @@ mod_epidemio_server <- function(id, df, rv_global) {
     ns <- session$ns
 
     # ── Mise à jour des choix de district ─────────────────────────────────
+    memo_districts <- shiny::reactiveVal(NULL)
     shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
       dists <- sort(unique(d$district_nom))
+      # Garde anti-boucle : ne mettre à jour que si la liste change, et
+      # conserver la sélection en cours (sinon reset à chaque invalidation
+      # de df(), qui invalide df_filtered() en cascade).
+      if (identical(memo_districts(), dists)) return()
+      memo_districts(dists)
+      sel_act <- shiny::isolate(input$district %||% "")
       shinyWidgets::updatePickerInput(
         session, "district",
         choices  = c("Tous" = "", setNames(dists, dists)),
-        selected = ""
+        selected = if (sel_act %in% dists) sel_act else ""
       )
     }, session, titre = "Mise à jour des districts impossible",
       contexte = "[EPI] districts"))
@@ -1099,8 +1106,13 @@ mod_epidemio_server <- function(id, df, rv_global) {
     output$canal_interpretation <- shiny::renderUI({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
-      canal <- canal_epidemique(d, "cas_confirmes", input$canal_annees %||% 5L)
-      shiny::req(nrow(canal) > 0)
+      canal <- tryCatch(
+        canal_epidemique(d, "cas_confirmes", input$canal_annees %||% 5L),
+        error = function(e) {
+          logger::log_error("[EPI] canal_interpretation : {conditionMessage(e)}")
+          NULL
+        })
+      shiny::req(!is.null(canal), nrow(canal) > 0)
 
       n_ep  <- sum(canal$zone == "Épidémie", na.rm = TRUE)
       n_al  <- sum(canal$zone == "Alerte",   na.rm = TRUE)
@@ -1145,10 +1157,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
       rt <- rt_data()
       shiny::req(nrow(rt) > 0)
 
-      # Couleur selon Rt > 1
-      rt$color <- ifelse(rt$Rt_mean > 1, "#e74c3c", "#1C9950")
+      p_rt <- tryCatch({
+        # Couleur selon Rt > 1
+        rt$color <- ifelse(rt$Rt_mean > 1, "#e74c3c", "#1C9950")
 
-      plotly::plot_ly(rt, x = ~date) |>
+        plotly::plot_ly(rt, x = ~date) |>
         # IC 95%
         plotly::add_ribbons(
           ymin = ~Rt_lower, ymax = ~Rt_upper,
@@ -1180,6 +1193,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
           hovermode = "x unified",
           legend    = list(orientation = "h", y = -0.2)
         )
+      }, error = function(e) {
+        logger::log_error("[EPI] plot_rt : {conditionMessage(e)}")
+        plotly::plot_ly()
+      })
+      p_rt
     })
 
     output$rt_summary <- shiny::renderUI({
