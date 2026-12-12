@@ -441,7 +441,7 @@ app_ui <- function(request) {
                                   { priority: 'event' });
             }
           }
-        }, 15000);
+        }, 5000);
 
         // Réception de l'écho serveur : tout message entrant réarme le
         // watchdog de session de shiny.js (fermeture silencieuse sinon).

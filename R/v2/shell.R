@@ -351,7 +351,7 @@ v2_js <- function() {
             window.Shiny && Shiny.setInputValue) {
           Shiny.setInputValue('keepalive_ts', Date.now(), { priority: 'event' });
         }
-      }, 15000);
+      }, 5000);
       if (window.Shiny && Shiny.addCustomMessageHandler) {
         Shiny.addCustomMessageHandler('malaria-keepalive', function(msg) {});
       }
