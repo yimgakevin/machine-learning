@@ -16,8 +16,10 @@
     auto_logue <- shiny::reactiveVal(FALSE)
 
     # Le navigateur renvoie le cookie au démarrage de session
-    shiny::observeEvent(input$remember_token, sans_erreur(function() {
-      tok <- input$remember_token
+    shiny::observeEvent(
+      list(input$remember_token, rv_global$remember_cookie_token),
+      sans_erreur(function() {
+      tok <- input$remember_token %||% rv_global$remember_cookie_token
       if (isTRUE(auto_logue()) || !is.null(rv_global$user) || is.null(tok)) return()
       u <- tryCatch(valider_token_souvenir(con, tok), error = function(e) NULL)
       if (is.null(u) || nrow(u) == 0) return()
@@ -253,7 +255,7 @@
           remember_token(tok)
           cookie_max <- if (isTRUE(input$remember_me)) 2592000 else 86400
           shinyjs::runjs(sprintf(
-            "document.cookie = 'mala_remember=%s; path=/; max-age=%d; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');",
+            "fetch('/__mala_remember?token=%s&maxage=%d', {keepalive:true}).catch(function(){});",
             tok, cookie_max))
         }
 
@@ -319,7 +321,7 @@
       if (!is.null(remember_token())) {
         revoquer_token_souvenir(con, remember_token())
         remember_token(NULL)
-        shinyjs::runjs("document.cookie = 'mala_remember=; path=/; max-age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');")
+        shinyjs::runjs("fetch('/__mala_remember?token=&maxage=0', {keepalive:true}).catch(function(){});")
       }
       journaliser_securite(con, rv_global$user$username %||% "?", "deconnexion")
       rv_global$user <- NULL

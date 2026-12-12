@@ -23,6 +23,9 @@ app_server <- function(input, output, session) {
     active_tab   = "import",
     visited_tabs = c("import")
   )
+  # Jeton de mémorisation HttpOnly : lu dans l'en-tête Cookie de la session
+  rv_global$remember_cookie_token <- cookie_depuis_requete(
+    session$request, "mala_remember")
 
   # ── 2. Connexion DuckDB ────────────────────────────────────────────────────
   # Réutilise la connexion app-level ouverte dans run_app().

@@ -269,6 +269,30 @@ mod_manipulation_r_server <- function(id, df = NULL) {
       })
     }, contexte = "[MANIP-R] packages"))
 
+    # library()/require() dans le sandbox : exposent les exports du package
+    # dans exec_env (le library() de base attacherait hors du sandbox).
+    assign("library", function(package, ...) {
+      pkg <- deparse(substitute(package))
+      if (!requireNamespace(pkg, quietly = TRUE))
+        stop("Package non installé : ", pkg)
+      ns_pkg <- asNamespace(pkg)
+      for (fn in getNamespaceExports(ns_pkg)) {
+        if (!exists(fn, envir = exec_env, inherits = FALSE))
+          assign(fn, get(fn, envir = ns_pkg), envir = exec_env)
+      }
+      invisible(pkg)
+    }, envir = exec_env)
+    assign("require", function(package, ...) {
+      pkg <- deparse(substitute(package))
+      if (!requireNamespace(pkg, quietly = TRUE)) return(FALSE)
+      ns_pkg <- asNamespace(pkg)
+      for (fn in getNamespaceExports(ns_pkg)) {
+        if (!exists(fn, envir = exec_env, inherits = FALSE))
+          assign(fn, get(fn, envir = ns_pkg), envir = exec_env)
+      }
+      TRUE
+    }, envir = exec_env)
+
     # Injecter les données dans l'environnement d'exécution
     shiny::observe(sans_erreur(function() {
       shiny::req(df)

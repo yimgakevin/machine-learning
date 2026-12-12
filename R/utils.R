@@ -490,6 +490,72 @@ compteurs_snapshot <- function() {
   as.list(.compteurs_app)
 }
 
+# ── Cookie de mémorisation HttpOnly (endpoint compagnon httpuv) ───────────
+# Le jeton de reconnexion est posé par le serveur (Set-Cookie HttpOnly via
+# un petit endpoint POST intercepte avant le handler Shiny), jamais en JS :
+# illisible par le JS, envoyé automatiquement par le navigateur, et relu
+# côté serveur dans l'en-tête Cookie de la session (cookie_depuis_requete).
+cookie_depuis_requete <- function(req, nom) {
+  hdr <- tryCatch(req$HTTP_COOKIE %||% "", error = function(e) "")
+  if (!nzchar(hdr)) return(NULL)
+  motif <- paste0("(?:^|;\\s*)", nom, "=([^;]+)")
+  m <- regmatches(hdr, regexpr(motif, hdr))
+  if (!length(m) || !nzchar(m)) return(NULL)
+  sub(".*=", "", m)
+}
+
+cookie_endpoint <- function(req, nom_cookie) {
+  raw <- ""
+  inp <- req$rook.input
+  if (!is.null(inp)) {
+    raw <- tryCatch(paste(inp$read_lines(), collapse = "\n"),
+                    error = function(e) "")
+  }
+  # Repli query string : le mode runApp("app.R") rejette les POST avant le
+  # handler (400 httpuv générique) alors que les GET passent.
+  if (!nzchar(raw)) raw <- req$QUERY_STRING %||% ""
+  parametre <- function(nm) {
+    m <- regmatches(raw, regexpr(paste0("(?:^|[?&])", nm, "=([^&]*)"), raw))
+    if (!length(m) || !nzchar(m)) return("")
+    utils::URLdecode(sub("^[^=]*=", "", m))
+  }
+  token <- parametre("token")
+  maxage <- suppressWarnings(as.integer(parametre("maxage")))
+  if (is.na(maxage) || maxage < 0L) maxage <- 0L
+  if (maxage > 0L && !grepl("^[A-Za-z0-9_\\-]{16,128}$", token)) {
+    return(list(status = 400L,
+                headers = list("Content-Type" = "text/plain"),
+                body = "jeton invalide"))
+  }
+  scheme <- tolower(req$rook.url_scheme %||% req$HTTP_X_FORWARDED_PROTO %||% "http")
+  secure <- if (identical(scheme, "https")) "; Secure" else ""
+  hdr <- sprintf("%s=%s; Path=/; Max-Age=%d; SameSite=Lax%s; HttpOnly",
+                 nom_cookie, token, maxage, secure)
+  list(status = 204L,
+       headers = list("Set-Cookie" = hdr, "Content-Length" = "0"),
+       body = "")
+}
+
+#' Enveloppe le handler HTTP d'une shinyApp pour servir l'endpoint cookie
+#' @param app Objet shinyApp
+#' @param nom_cookie Nom du cookie de mémorisation
+#' @export
+wrap_cookie_app <- function(app, nom_cookie) {
+  handler_orig <- app$httpHandler
+  if (!is.function(handler_orig)) return(app)
+  app$httpHandler <- function(req) {
+    if (identical(req$PATH_INFO, "/__mala_remember")) {
+      return(tryCatch(
+        cookie_endpoint(req, nom_cookie),
+        error = function(e) list(status = 400L,
+                                 headers = list("Content-Type" = "text/plain"),
+                                 body = "requête invalide")))
+    }
+    handler_orig(req)
+  }
+  app
+}
+
 # ── Composants design partagés (patron commun des modules) ────────────────
 #' Carte de module standard
 #' @param title Titre de la carte

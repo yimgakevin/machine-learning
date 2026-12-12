@@ -117,6 +117,11 @@ initialize_schema <- function(con) {
     .init_schema_impl(con),
     error = function(e) logger::log_error("initialize_schema: {e$message}")
   )
+  # Comptes de démonstration (idempotent : ne touche pas aux comptes existants)
+  tryCatch(
+    seed_comptes_demo(con),
+    error = function(e) logger::log_warn("seed_comptes_demo: {e$message}")
+  )
 }
 
 .init_schema_impl <- function(con) {
@@ -1538,8 +1543,6 @@ verifier_utilisateur_db <- function(con, identifiant, mot_de_passe) {
 #' Amorce les comptes de démonstration (hachage salé en base, une fois)
 #' @export
 seed_comptes_demo <- function(con) {
-  warning("Les comptes de demonstration sont desactives.", call. = FALSE)
-  return(invisible(NULL))
   comptes <- data.frame(
     identifiant = c("admin", "analyste", "viewer", "supervisor"),
     mdp         = c("admin123", "analyste123", "viewer123", "supervisor123"),

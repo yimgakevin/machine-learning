@@ -103,7 +103,7 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
     # soit créé et deviennent sa valeur initiale. L'observateur ci-dessous
     # s'exécute donc aussi à sa création, avec la valeur déjà présente.
     tenter_reconnexion <- function() {
-      tok <- input$remember_token
+      tok <- input$remember_token %||% rv_global$remember_cookie_token
       if (isTRUE(auto_logue()) || !is.null(rv_global$user) || is.null(tok)) {
         return(invisible(NULL))
       }
@@ -121,7 +121,9 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
     # ou NULL, auquel cas il ne se passe rien), puis à chaque nouvel envoi.
     # Ces lectures doivent rester dans un contexte réactif : hors observateur,
     # input$remember_token est une erreur.
-    shiny::observeEvent(input$remember_token, sans_erreur(function() tenter_reconnexion(),
+    shiny::observeEvent(
+      list(input$remember_token, rv_global$remember_cookie_token),
+      sans_erreur(function() tenter_reconnexion(),
                         contexte = "[V2-AUTH] jeton souvenir"), ignoreNULL = FALSE)
 
     # ── Langue ─────────────────────────────────────────────────────────────
@@ -246,8 +248,8 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
           remember_token(tok)
           duree_cookie <- if (isTRUE(input$remember_me)) 2592000 else 86400
           shinyjs::runjs(sprintf(
-            "document.cookie = '%s=%s; path=/; max-age=%d; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');",
-            .v2_cookie_souvenir, tok, duree_cookie))
+            "fetch('/__mala_remember?token=%s&maxage=%d', {keepalive:true}).catch(function(){});",
+            tok, duree_cookie))
         }
       } else {
         echec    <- enregistrer_echec_connexion(con, input$username)
@@ -280,9 +282,8 @@ v2_auth_server <- function(id, rv_global, con = NULL) {
       if (!is.null(remember_token())) {
         revoquer_token_souvenir(con, remember_token())
         remember_token(NULL)
-        shinyjs::runjs(sprintf(
-          "document.cookie = '%s=; path=/; max-age=0; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');",
-          .v2_cookie_souvenir))
+        shinyjs::runjs(
+          "fetch('/__mala_remember?token=&maxage=0', {keepalive:true}).catch(function(){});")
       }
       journaliser_securite(con, rv_global$user$username %||% "?", "deconnexion")
       montrer_coquille(FALSE)

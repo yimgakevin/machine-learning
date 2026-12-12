@@ -113,6 +113,9 @@ v2_server <- function(input, output, session) {
     active_tab = .v2_pilote[[1]]$id,
     visited_tabs = character(0)
   )
+  # Jeton de mémorisation HttpOnly : lu dans l'en-tête Cookie de la session
+  rv_global$remember_cookie_token <- cookie_depuis_requete(
+    session$request, .v2_cookie_souvenir)
 
   # ── Base de données ───────────────────────────────────────────────────────
   # Connexion partagée par les sessions du processus ; fermée à l'arrêt.
@@ -315,7 +318,7 @@ run_app_v2 <- function(port = 3840, rafraichir_copie = FALSE,
   future::plan(future::multisession, workers = 2)
 
   .app_con <<- NULL
-  shiny::shinyApp(
+  app <- shiny::shinyApp(
     ui = v2_app_ui,
     server = v2_server,
     onStart = function() {
@@ -327,4 +330,5 @@ run_app_v2 <- function(port = 3840, rafraichir_copie = FALSE,
     options = list(port = port, host = "127.0.0.1", launch.browser = FALSE),
     ...
   )
+  wrap_cookie_app(app, .v2_cookie_souvenir)
 }
