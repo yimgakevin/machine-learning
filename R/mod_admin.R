@@ -84,9 +84,10 @@ mod_admin_server <- function(id, rv_global, con) {
         DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM cas_individuels")$n,
         error = function(e) 0)
       if (n_rows > 0) {
+        rv_global$data_imported <- TRUE
         shinyWidgets::sendSweetAlert(session, title = "Données chargées",
           text = paste(n_rows, "enregistrements de démonstration disponibles.",
-                       "Rechargez la page (F5) pour les afficher."),
+                       "Les modules sont déverrouillés pour cette session."),
           type = "success")
       } else {
         shinyWidgets::sendSweetAlert(session, title = "Échec",

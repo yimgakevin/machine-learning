@@ -21,7 +21,8 @@ app_server <- function(input, output, session) {
     last_refresh = Sys.time(),
     lang         = "fr",
     active_tab   = "import",
-    visited_tabs = c("import")
+    visited_tabs = c("import"),
+    data_imported = FALSE
   )
   # Jeton de mémorisation HttpOnly : lu dans l'en-tête Cookie de la session
   rv_global$remember_cookie_token <- cookie_depuis_requete(

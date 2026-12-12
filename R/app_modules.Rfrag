@@ -15,6 +15,7 @@
 
     df <- shiny::reactive({
       trigger_refresh()
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
       if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
       tryCatch(
         requeter_cas(con, date_debut_r(), date_fin_r()),
@@ -27,6 +28,7 @@
 
     df_individuel <- shiny::reactive({
       trigger_refresh()
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
       if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
       tryCatch(
         # Limite interactive : au-delà, la sérialisation vers le navigateur
@@ -42,6 +44,7 @@
 
     alertes <- shiny::reactive({
       trigger_refresh()
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
       if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
       tryCatch(
         requeter_alertes(con, date_debut_r(), date_fin_r()),
@@ -84,6 +87,7 @@
 
     # Import
     mod_import_server("import", con = con, on_import = function() {
+      rv_global$data_imported <- TRUE
       trigger_refresh(trigger_refresh() + 1L)
     })
 

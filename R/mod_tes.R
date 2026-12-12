@@ -489,6 +489,8 @@ mod_tes_server <- function(id, df, con) {
       bras_sel <- input$filtre_bras
       if (!is.null(bras_sel)) bras_sel <- bras_sel[nzchar(bras_sel)]
       p <- requeter_patients_tes(con, d_rng[1], d_rng[2], bras_sel)
+      # Porte d'import de session : rien n'est visible avant une importation
+      if (nrow(df()) == 0) return(p[0, , drop = FALSE])
       if (nrow(p) == 0L) return(p)
 
       # Filtre de classification : appliqué dès ici, pour que les KPI, les
