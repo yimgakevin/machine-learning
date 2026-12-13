@@ -34,6 +34,39 @@ dash_positif <- function(v) {
                  grepl("^positif", tolower(v)))
 }
 
+#' Vecteur booléen « cas positif » unifié pour un jeu de données dashboard
+#'
+#' Source unique de vérité (remplace les recopies par onglet) : colonne de cas
+#' numérique (== 1) si présente, sinon colonne texte via `dash_positif()`,
+#' sinon combinaison TDR / goutte épaisse textuelle.
+#' @noRd
+dash_est_positif <- function(d, col_cas = NULL) {
+  if (is.null(d) || nrow(d) == 0) return(logical(0))
+  col <- col_cas %||% dash_col(d, c("cas_positif", "tdr_positif", "test_tdr",
+                                    "resultat_tdr", "test_positif", "tdr"))
+  if (!is.null(col)) {
+    v <- d[[col]]
+    if (is.numeric(v)) return(!is.na(v) & v == 1)
+    vc <- suppressWarnings(as.numeric(v))
+    if (!all(is.na(vc))) return(!is.na(vc) & vc == 1)
+    return(dash_positif(v))
+  }
+  ct <- dash_col(d, c("test_TDR", "tdr"))
+  cg <- dash_col(d, c("goutte_epaisse"))
+  r <- rep(FALSE, nrow(d))
+  if (!is.null(ct)) r <- r | dash_positif(d[[ct]])
+  if (!is.null(cg)) r <- r | dash_positif(d[[cg]])
+  r
+}
+
+#' Libellés canoniques des tranches d'âge du filtre dashboard
+#' @noRd
+TRANCHE_AGE_LABELS <- c(
+  "0-11m" = "0–11 mois", "12-23m" = "12–23 mois", "24-59m" = "24–59 mois",
+  "5-14" = "5–14 ans", "15-24" = "15–24 ans", "25-49" = "25–49 ans",
+  "50+" = "50+ ans"
+)
+
 #' Vecteur booléen « oui » depuis une colonne Oui/Non
 #' @noRd
 dash_oui <- function(v) {

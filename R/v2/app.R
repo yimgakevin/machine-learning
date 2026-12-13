@@ -318,11 +318,12 @@ run_app_v2 <- function(port = 3840, rafraichir_copie = FALSE,
   future::plan(future::multisession, workers = 2)
 
   .app_con <<- NULL
+  shiny::enableBookmarking(store = "url")
   app <- shiny::shinyApp(
     ui = v2_app_ui,
     server = v2_server,
     onStart = function() {
-      options(expressions = 10000)
+      options(expressions = 10000, shiny.maxRequestSize = 100 * 1024^2)
       shiny::onStop(function() {
         if (!is.null(.app_con)) close_db(.app_con)
         logger::log_info("Connexion DuckDB du pilote fermée (onStop)")

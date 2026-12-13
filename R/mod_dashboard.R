@@ -25,7 +25,20 @@
 #' @export
 mod_dashboard_ui <- function(id) {
   ns <- shiny::NS(id)
-  shiny::uiOutput(ns("contenu"))
+  shiny::tagList(
+    shiny::fluidRow(
+      shiny::column(12,
+        shiny::div(
+          class = "d-flex justify-content-end mb-2",
+          shiny::actionButton(ns("btn_print"), "Imprimer / PDF",
+                              icon = shiny::icon("print"),
+                              class = "btn-outline-secondary btn-sm mr-2"),
+          shiny::bookmarkButton(label = "Lien de cette vue")
+        )
+      )
+    ),
+    shiny::uiOutput(ns("contenu"))
+  )
 }
 
 # =============================================================================
@@ -598,7 +611,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
       DT::datatable(
-        d,
+        d, server = TRUE,
         options = list(
           pageLength = 15,
           scrollX = TRUE,
@@ -620,6 +633,9 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
         class = "table-striped table-hover table-sm"
       )
     })
+
+    # ── Bouton Imprimer / PDF (impression navigateur de la vue courante) ───
+    shiny::observeEvent(input$btn_print, shiny::runjs("window.print();"))
 
     # ── EXPORTS CSV / EXCEL ─────────────────────────────────────────────────
     output$dl_csv <- shiny::downloadHandler(

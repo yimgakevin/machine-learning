@@ -130,11 +130,12 @@ run_app <- function(...) {
   # construction fast and avoids a file lock before the server is listening.
   .app_con <<- NULL
 
+  shiny::enableBookmarking(store = "url")
   app <- shiny::shinyApp(
     ui     = app_ui,
     server = app_server,
     onStart = function() {
-      options(expressions = 10000)
+      options(expressions = 10000, shiny.maxRequestSize = 100 * 1024^2)
       # Fermeture propre quand l'app s'arrête (bouton Stop inclus)
       shiny::onStop(function() {
         if (!is.null(.app_con)) close_db(.app_con)

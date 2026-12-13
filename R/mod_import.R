@@ -51,10 +51,8 @@ lire_fichier <- function(path, ext, has_header = TRUE,
       "parquet"  = arrow::read_parquet(path),
       "feather"  = arrow::read_feather(path),
       "orc"      = arrow::read_orc(path),
-      # ── Sérialisation R ──────────────────────────────────────────────────
-      "rds"      = readRDS(path),
-      "rdata"    = ,
-      "rda"      = { load(path); get(ls()[1]) },
+      # ── Sérialisation R : volontairement non supportée (load()/readRDS()
+      # ── exécutent le contenu du fichier) — exporter en CSV/Excel.
       # ── Structuré ────────────────────────────────────────────────────────
       "json"     = {
         d <- jsonlite::fromJSON(path, flatten = TRUE)
@@ -74,6 +72,7 @@ fetch_kobo <- function(server, token, asset_id, fmt = "json") {
   resp <- httr2::request(url) |>
     httr2::req_headers(Authorization = glue::glue("Token {token}")) |>
     httr2::req_timeout(60) |>
+    httr2::req_retry(max_tries = 2, delay = 1) |>
     httr2::req_perform()
   d <- httr2::resp_body_json(resp, simplifyVector = TRUE)
   results <- d$results %||% d
@@ -88,6 +87,7 @@ fetch_odk <- function(server, email, password, project_id, form_id) {
   sess <- httr2::request(glue::glue("{server}/v1/sessions")) |>
     httr2::req_body_json(list(email = email, password = password)) |>
     httr2::req_timeout(30) |>
+    httr2::req_retry(max_tries = 2, delay = 1) |>
     httr2::req_perform() |>
     httr2::resp_body_json()
 
@@ -101,6 +101,7 @@ fetch_odk <- function(server, email, password, project_id, form_id) {
   resp <- httr2::request(url) |>
     httr2::req_headers(Authorization = glue::glue("Bearer {token}")) |>
     httr2::req_timeout(60) |>
+    httr2::req_retry(max_tries = 2, delay = 1) |>
     httr2::req_perform()
   d <- httr2::resp_body_json(resp, simplifyVector = TRUE)
   tibble::as_tibble(d$value %||% d)
@@ -123,6 +124,7 @@ fetch_dhis2 <- function(server, username, password,
       hideEmptyRows = "true"
     ) |>
     httr2::req_timeout(60) |>
+    httr2::req_retry(max_tries = 2, delay = 1) |>
     httr2::req_perform()
 
   d <- httr2::resp_body_json(resp, simplifyVector = TRUE)
@@ -149,6 +151,7 @@ fetch_redcap <- function(api_url, token, fields = NULL, events = NULL) {
     httr2::req_method("POST") |>
     httr2::req_body_form(!!!body) |>
     httr2::req_timeout(60) |>
+    httr2::req_retry(max_tries = 2, delay = 1) |>
     httr2::req_perform()
 
   d <- httr2::resp_body_json(resp, simplifyVector = TRUE)
@@ -204,7 +207,7 @@ mod_import_ui <- function(id) {
                          ".xlsx", ".xls", ".xlsm", ".ods",
                          ".dta", ".sav", ".zsav", ".sas7bdat", ".por",
                          ".parquet", ".feather",
-                         ".json", ".rds", ".rdata", ".rda"),
+                         ".json"),
               multiple = FALSE,
               width = "400px",
               buttonLabel = shiny::tagList(
@@ -378,7 +381,7 @@ mod_import_ui <- function(id) {
                 condition = paste0("input['", ns("kobo_server"), "'] == 'custom'"),
                 shiny::textInput(ns("kobo_server_custom"), "URL du serveur")
               ),
-              shiny::textInput(ns("kobo_token"), "Token API",
+              shiny::passwordInput(ns("kobo_token"), "Token API",
                                placeholder = "Votre token KoBoToolbox"),
               shiny::textInput(ns("kobo_asset"),
                                "ID du formulaire (Asset ID)",
@@ -502,7 +505,7 @@ mod_import_ui <- function(id) {
 
               shiny::textInput(ns("redcap_url"), "URL de l'API REDCap",
                                placeholder = "https://redcap.university.edu/api/"),
-              shiny::textInput(ns("redcap_token"), "Token API"),
+              shiny::passwordInput(ns("redcap_token"), "Token API"),
               shiny::br(),
               shiny::actionButton(
                 ns("btn_redcap_fetch"),
@@ -577,6 +580,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     data_mapped     <- shiny::reactiveVal(NULL)
     detection_info  <- shiny::reactiveVal(NULL)
     source_label    <- shiny::reactiveVal("Fichier")
+    purge_autorisee <- shiny::reactiveVal(FALSE)
 
     # btn_import désactivé tant qu'aucune donnée n'est analysée
     shinyjs::disable("btn_import")
@@ -624,15 +628,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         setProgress(0.7)
         shiny::req(df)
 
-        # Nettoyage noms de colonnes
-        names(df) <- normaliser_noms_colonnes_simple(names(df))
-
-        # Harmonisation via le dictionnaire de synonymes FR/EN/DHIS2 +
-        # normalisation des valeurs catégorielles (sexe, TDR, oui/non...)
-        df <- tryCatch(as.data.frame(harmoniser_noms_colonnes(df)),
-                       error = function(e) df)
-        df <- tryCatch(as.data.frame(normaliser_valeurs_categorielles(df)),
-                       error = function(e) df)
+        # (harmonisation centralisée dans charger_donnees)
 
         source_label(input$file_upload$name)
         charger_donnees(df)
@@ -645,32 +641,39 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     # ------------------------------------------------------------------
     shiny::observeEvent(input$btn_kobo_fetch, sans_erreur(function() {
       shiny::req(input$kobo_token, input$kobo_asset)
-
       server <- if (input$kobo_server == "custom")
         input$kobo_server_custom else input$kobo_server
-
-      withProgress(message = "Connexion à KoBoToolbox…", value = 0.4, {
-        df <- tryCatch(
-          fetch_kobo(server, input$kobo_token, input$kobo_asset),
-          error = function(e) {
-            shinyWidgets::sendSweetAlert(
-              session, title = "Erreur KoBoToolbox",
-              text = e$message, type = "error"
+      tok_kobo <- input$kobo_token; asset_kobo <- input$kobo_asset
+      shinyjs::disable("btn_kobo_fetch")
+      promises::future_promise({
+        tryCatch(fetch_kobo(server, tok_kobo, asset_kobo),
+                 error = function(e) e)
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(df_res) {
+            shinyjs::enable("btn_kobo_fetch")
+            if (inherits(df_res, "error")) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur KoBoToolbox",
+                text = conditionMessage(df_res), type = "error")
+              return()
+            }
+            shiny::req(df_res)
+            source_label(glue::glue("KoBoToolbox — {asset_kobo}"))
+            charger_donnees(df_res)
+            output$kobo_status <- shiny::renderUI(
+              shiny::div(class = "alert alert-success",
+                shiny::icon("check"), " ",
+                nrow(data_raw()), " réponses chargées depuis KoBoToolbox.")
             )
-            NULL
-          }
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            shinyjs::enable("btn_kobo_fetch")
+            logger::log_error("[IMPORT] KoBo worker : {conditionMessage(e)}")
+            shinyWidgets::sendSweetAlert(session, title = "Erreur KoBoToolbox",
+              text = conditionMessage(e), type = "error")
+          })
         )
-        shiny::req(df)
-        source_label(glue::glue("KoBoToolbox — {input$kobo_asset}"))
-        charger_donnees(df)
-      })
-
-      output$kobo_status <- shiny::renderUI(
-        shiny::div(class = "alert alert-success",
-          shiny::icon("check"), " ",
-          nrow(data_raw()), " réponses chargées depuis KoBoToolbox.")
-      )
-    }, session, titre = "KoBoToolbox impossible", contexte = "[IMPORT] KoBo"))
+    }, session, titre = "Extraction KoBoToolbox impossible", contexte = "[IMPORT] KoBo (async)"))
 
     # ------------------------------------------------------------------
     # ODK CENTRAL
@@ -678,30 +681,39 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     shiny::observeEvent(input$btn_odk_fetch, sans_erreur(function() {
       shiny::req(input$odk_server, input$odk_email,
                  input$odk_password, input$odk_form)
-
-      withProgress(message = "Connexion à ODK Central…", value = 0.4, {
-        df <- tryCatch(
-          fetch_odk(input$odk_server, input$odk_email,
-                    input$odk_password,
-                    input$odk_project, input$odk_form),
-          error = function(e) {
-            shinyWidgets::sendSweetAlert(
-              session, title = "Erreur ODK",
-              text = e$message, type = "error")
-            NULL
-          }
+      srv_odk <- input$odk_server; eml_odk <- input$odk_email
+      pwd_odk <- input$odk_password; prj_odk <- input$odk_project
+      frm_odk <- input$odk_form
+      shinyjs::disable("btn_odk_fetch")
+      promises::future_promise({
+        tryCatch(fetch_odk(srv_odk, eml_odk, pwd_odk, prj_odk, frm_odk),
+                 error = function(e) e)
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(df_res) {
+            shinyjs::enable("btn_odk_fetch")
+            if (inherits(df_res, "error")) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur ODK",
+                text = conditionMessage(df_res), type = "error")
+              return()
+            }
+            shiny::req(df_res)
+            source_label(glue::glue("ODK — {frm_odk}"))
+            charger_donnees(df_res)
+            output$odk_status <- shiny::renderUI(
+              shiny::div(class = "alert alert-success",
+                shiny::icon("check"), " ",
+                nrow(data_raw()), " soumissions chargées depuis ODK Central.")
+            )
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            shinyjs::enable("btn_odk_fetch")
+            logger::log_error("[IMPORT] ODK worker : {conditionMessage(e)}")
+            shinyWidgets::sendSweetAlert(session, title = "Erreur ODK",
+              text = conditionMessage(e), type = "error")
+          })
         )
-        shiny::req(df)
-        source_label(glue::glue("ODK — {input$odk_form}"))
-        charger_donnees(df)
-      })
-
-      output$odk_status <- shiny::renderUI(
-        shiny::div(class = "alert alert-success",
-          shiny::icon("check"), " ",
-          nrow(data_raw()), " soumissions chargées depuis ODK Central.")
-      )
-    }, session, titre = "ODK Central impossible", contexte = "[IMPORT] ODK"))
+    }, session, titre = "Extraction ODK impossible", contexte = "[IMPORT] ODK (async)"))
 
     # ------------------------------------------------------------------
     # DHIS2
@@ -709,61 +721,77 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     shiny::observeEvent(input$btn_dhis2_fetch, sans_erreur(function() {
       shiny::req(input$dhis2_server, input$dhis2_user,
                  input$dhis2_pass, input$dhis2_elements)
-
       elements <- strsplit(input$dhis2_elements, "\n")[[1]]
       elements <- trimws(elements[nzchar(trimws(elements))])
-
-      withProgress(message = "Extraction DHIS2…", value = 0.4, {
-        df <- tryCatch(
-          fetch_dhis2(input$dhis2_server, input$dhis2_user,
-                      input$dhis2_pass, input$dhis2_ou,
-                      elements, input$dhis2_period),
-          error = function(e) {
-            shinyWidgets::sendSweetAlert(
-              session, title = "Erreur DHIS2",
-              text = e$message, type = "error")
-            NULL
-          }
+      srv_d2 <- input$dhis2_server; usr_d2 <- input$dhis2_user
+      pwd_d2 <- input$dhis2_pass; ou_d2 <- input$dhis2_ou
+      per_d2 <- input$dhis2_period
+      shinyjs::disable("btn_dhis2_fetch")
+      promises::future_promise({
+        tryCatch(fetch_dhis2(srv_d2, usr_d2, pwd_d2, ou_d2, elements, per_d2),
+                 error = function(e) e)
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(df_res) {
+            shinyjs::enable("btn_dhis2_fetch")
+            if (inherits(df_res, "error")) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur DHIS2",
+                text = conditionMessage(df_res), type = "error")
+              return()
+            }
+            shiny::req(df_res)
+            source_label(glue::glue("DHIS2 — {srv_d2}"))
+            charger_donnees(df_res)
+            output$dhis2_status <- shiny::renderUI(
+              shiny::div(class = "alert alert-success",
+                shiny::icon("check"), " ",
+                nrow(data_raw()), " lignes extraites de DHIS2.")
+            )
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            shinyjs::enable("btn_dhis2_fetch")
+            logger::log_error("[IMPORT] DHIS2 worker : {conditionMessage(e)}")
+            shinyWidgets::sendSweetAlert(session, title = "Erreur DHIS2",
+              text = conditionMessage(e), type = "error")
+          })
         )
-        shiny::req(df)
-        source_label(glue::glue("DHIS2 — {input$dhis2_server}"))
-        charger_donnees(df)
-      })
-
-      output$dhis2_status <- shiny::renderUI(
-        shiny::div(class = "alert alert-success",
-          shiny::icon("check"), " ",
-          nrow(data_raw()), " lignes extraites de DHIS2.")
-      )
-    }, session, titre = "Extraction DHIS2 impossible", contexte = "[IMPORT] DHIS2"))
+    }, session, titre = "Extraction DHIS2 impossible", contexte = "[IMPORT] DHIS2 (async)"))
 
     # ------------------------------------------------------------------
     # REDCAP
     # ------------------------------------------------------------------
     shiny::observeEvent(input$btn_redcap_fetch, sans_erreur(function() {
       shiny::req(input$redcap_url, input$redcap_token)
-
-      withProgress(message = "Extraction REDCap…", value = 0.4, {
-        df <- tryCatch(
-          fetch_redcap(input$redcap_url, input$redcap_token),
-          error = function(e) {
-            shinyWidgets::sendSweetAlert(
-              session, title = "Erreur REDCap",
-              text = e$message, type = "error")
-            NULL
-          }
+      url_rc <- input$redcap_url; tok_rc <- input$redcap_token
+      shinyjs::disable("btn_redcap_fetch")
+      promises::future_promise({
+        tryCatch(fetch_redcap(url_rc, tok_rc), error = function(e) e)
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(df_res) {
+            shinyjs::enable("btn_redcap_fetch")
+            if (inherits(df_res, "error")) {
+              shinyWidgets::sendSweetAlert(session, title = "Erreur REDCap",
+                text = conditionMessage(df_res), type = "error")
+              return()
+            }
+            shiny::req(df_res)
+            source_label(glue::glue("REDCap — {url_rc}"))
+            charger_donnees(df_res)
+            output$redcap_status <- shiny::renderUI(
+              shiny::div(class = "alert alert-success",
+                shiny::icon("check"), " ",
+                nrow(data_raw()), " enregistrements REDCap chargés.")
+            )
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            shinyjs::enable("btn_redcap_fetch")
+            logger::log_error("[IMPORT] REDCap worker : {conditionMessage(e)}")
+            shinyWidgets::sendSweetAlert(session, title = "Erreur REDCap",
+              text = conditionMessage(e), type = "error")
+          })
         )
-        shiny::req(df)
-        source_label(glue::glue("REDCap — {input$redcap_url}"))
-        charger_donnees(df)
-      })
-
-      output$redcap_status <- shiny::renderUI(
-        shiny::div(class = "alert alert-success",
-          shiny::icon("check"), " ",
-          nrow(data_raw()), " enregistrements REDCap chargés.")
-      )
-    }, session, titre = "Extraction REDCap impossible", contexte = "[IMPORT] REDCap"))
+    }, session, titre = "Extraction REDCap impossible", contexte = "[IMPORT] REDCap (async)"))
 
     # ------------------------------------------------------------------
     # FONCTION PARTAGÉE : charger + analyser + reconnaître
@@ -794,6 +822,8 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         df_mapped <- tryCatch(harmoniser_colonnes(df_mapped),
                               error = function(e) df_mapped)
       }
+      df_mapped <- tryCatch(as.data.frame(normaliser_valeurs_categorielles(df_mapped)),
+                              error = function(e) df_mapped)
 
       data_mapped(df_mapped)
 
@@ -1053,6 +1083,20 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     # ------------------------------------------------------------------
     # IMPORT EN BASE
     # ------------------------------------------------------------------
+    # Confirmation explicite avant toute purge (UPSERT destructif)
+    shiny::observeEvent(input$btn_confirm_purge, sans_erreur(function() {
+      if (!isTRUE(input$purge_confirmed)) {
+        shiny::showNotification(
+          "Cochez la case de confirmation pour purger les données actuelles.",
+          type = "warning")
+        return()
+      }
+      purge_autorisee(TRUE)
+      shiny::removeModal()
+      shinyjs::runjs(sprintf("document.getElementById('%s').click();",
+                             ns("btn_import")))
+    }, contexte = "[IMPORT] confirmation purge"))
+
     shiny::observeEvent(input$btn_import, sans_erreur(function() {
       if (!is.null(rv_global) && !verifier_droits(rv_global, "import", "can_import")) {
         shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
@@ -1093,6 +1137,57 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       dry     <- isTRUE(input$dry_run)
       replace <- isTRUE(input$replace_dupes)
 
+      # Cible d'écriture : whitelist serveur (ne jamais faire confiance à l'input)
+      if (!target %in% c("cas_paludisme", "donnees_climat", "ref_districts")) {
+        shinyWidgets::sendSweetAlert(session, title = "Table cible invalide",
+          text = paste0("Table « ", target, " » non autorisée à l'import."),
+          type = "error")
+        return()
+      }
+
+      # Confirmation obligatoire avant purge (UPSERT destructif)
+      if (!dry && replace && target == "cas_paludisme" &&
+          !isTRUE(purge_autorisee())) {
+        shiny::showModal(shiny::modalDialog(
+          title = "Remplacer les données existantes ?",
+          shiny::p("L'import va SUPPRIMER les données actuelles des tables ",
+                   "cas_paludisme et cas_individuels avant insertion. ",
+                   "Cette action est irréversible."),
+          shiny::checkboxInput(ns("purge_confirmed"),
+            "Je confirme la suppression des données actuelles", value = FALSE),
+          footer = shiny::tagList(
+            shiny::modalButton("Annuler"),
+            shiny::actionButton(ns("btn_confirm_purge"),
+                                "Confirmer la purge", class = "btn-danger")
+          )
+        ))
+        return()
+      }
+      purge_autorisee(FALSE)
+
+      # Gate qualité avant écriture : colonnes requises + doublons
+      if (!dry) {
+        cols_requises <- switch(target,
+          cas_paludisme = c("date", "district_nom"), character(0))
+        manquantes <- setdiff(cols_requises, names(df))
+        if (length(manquantes)) {
+          shinyWidgets::sendSweetAlert(session,
+            title = "Colonnes requises manquantes",
+            text = paste0("Colonnes requises pour ", target, " : ",
+                          paste(manquantes, collapse = ", "),
+                          ". Import annulé."),
+            type = "error")
+          return()
+        }
+        n_doublons <- sum(duplicated(df))
+        if (n_doublons > 0) {
+          shiny::showNotification(
+            paste0(n_doublons,
+                   " lignes strictement dupliquées détectées dans le fichier importé."),
+            type = "warning", duration = 10)
+        }
+      }
+
       withProgress(message = "Import en cours…", value = 0.1, {
 
         # ── Vider les tables si UPSERT demandé ─────────────────────────
@@ -1101,7 +1196,6 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
           tryCatch({
             DBI::dbExecute(con, "DELETE FROM cas_paludisme")
             DBI::dbExecute(con, "DELETE FROM cas_individuels")
-            DBI::dbExecute(con, "DELETE FROM ref_districts")
           }, error = function(e) {
             logger::log_warn("Purge avant UPSERT échouée : {e$message}")
           })
@@ -1109,7 +1203,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
 
         setProgress(0.3, detail = "Insertion des données…")
 
-        n <- tryCatch({
+        n <- tryCatch(DBI::dbWithTransaction(con, {
           if (dry) {
             nrow(df)        # Simulation — rien n'est écrit
           } else {
@@ -1143,7 +1237,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
               }
             )
           }
-        }, error = function(e) {
+        }), error = function(e) {
           shinyWidgets::sendSweetAlert(
             session, title = "Erreur d'import",
             text = e$message, type = "error")
@@ -1191,6 +1285,13 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         ),
         type = if (dry) "info" else "success"
       )
+
+      if (!dry && n < nrow(df)) {
+        shiny::showNotification(
+          paste0(nrow(df) - n, " lignes non insérées sur ", nrow(df),
+                 " (doublons ou erreurs de colonnes) — voir journal serveur."),
+          type = "warning", duration = 10)
+      }
 
       # Réinitialiser l'état pour éviter les doubles imports accidentels
       if (!dry) {

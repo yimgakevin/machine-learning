@@ -147,21 +147,16 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
         d <- d[as.character(d[[col_d]]) %in% sel_d, , drop = FALSE]
       }
 
-      # tranche d'âge
+      # tranche d'âge (taxonomie unique : dash_classe_age de dashboard_fns)
       ta <- input$tranche_age
       if (length(ta) == 1 && nzchar(ta %||% "")) {
         age_num <- suppressWarnings(as.numeric(d$age))
         if ("age_groupe" %in% names(d) && ta %in% unique(d$age_groupe)) {
           d <- d[as.character(d$age_groupe) == ta, , drop = FALSE]
         } else if (!all(is.na(age_num))) {
-          borne <- switch(ta,
-            "0-11m" = c(0, 0.99), "12-23m" = c(1, 1.99),
-            "24-59m" = c(2, 4.99), "5-14" = c(5, 14.99),
-            "15-24" = c(15, 24.99), "25-49" = c(25, 49.99),
-            "50+" = c(50, Inf))
-          if (!is.null(borne)) {
-            d <- d[!is.na(age_num) & age_num >= borne[1] & age_num <= borne[2], , drop = FALSE]
-          }
+          lab_cible <- TRANCHE_AGE_LABELS[[ta]] %||% ta
+          classes <- as.character(dash_classe_age(age_num))
+          d <- d[!is.na(classes) & classes == lab_cible, , drop = FALSE]
         }
       }
 

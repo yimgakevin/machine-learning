@@ -57,6 +57,25 @@
       waiter::waiter_hide()
     }, contexte = "[APP] waiter"))
 
+    # ── Rafraîchissement inter-sessions : poll du mtime de la base ─────────
+    # Quand un autre utilisateur importe, les sessions ouvertes rechargent
+    # les données sans reconnexion (mtime du fichier DuckDB ou de son WAL).
+    memo_db_mtime <- shiny::reactiveVal(NULL)
+    shiny::observe({
+      shiny::invalidateLater(30000)
+      p <- tryCatch(get_db_path(), error = function(e) NULL)
+      if (!is.null(p) && file.exists(p)) {
+        mt <- max(file.info(p)$mtime,
+                  file.info(paste0(p, ".wal"))$mtime,
+                  na.rm = TRUE)
+        anc <- shiny::isolate(memo_db_mtime())
+        if (!is.null(anc) && !is.na(mt) && mt > anc) {
+          trigger_refresh(trigger_refresh() + 1L)
+        }
+        memo_db_mtime(mt)
+      }
+    })
+
     # ── Reactive metadata pour les modules dynamiques ────────────────────────
     metadata_r <- shiny::reactive({
       d <- df_individuel()

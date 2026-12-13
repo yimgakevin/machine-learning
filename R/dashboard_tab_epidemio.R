@@ -69,11 +69,7 @@ dash_epidemio_ui <- function(id) {
 dash_epidemio_server <- function(id, data) {
   shiny::moduleServer(id, function(input, output, session) {
 
-    pos_vec <- function(d) {
-      if ("cas_positif" %in% names(d)) return(d$cas_positif %in% 1)
-      dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-        dash_positif(d[[dash_col(d, c("goutte_epaisse"))]])
-    }
+    pos_vec <- function(d) dash_est_positif(d)
 
     output$age_pos <- plotly::renderPlotly({
       d <- data()

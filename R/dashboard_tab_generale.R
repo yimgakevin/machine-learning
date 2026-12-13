@@ -153,14 +153,14 @@ dash_generale_server <- function(id, data, dates) {
       } else NA_integer_
       pct_anemie <- if (!is.na(n_anemie) && n_consult > 0) 100 * n_anemie / n_consult else NA_real_
 
-      # conformité : cas simples confirmés traités par ACT (AL, ASAQ, DHA-Pipéraquine)
-      col_trt <- dash_col(d, c("traitement_recu"))
+      # conformité : cas positifs avec un traitement antipaludique enregistré
+      # (toute molécule relevée dans les données — aucun traitement codé en dur)
+      col_trt <- dash_col(d, c("traitement_recu", "traitement", "traitement_antipaludique"))
       n_conformes <- if (!is.null(col_trt)) {
-        act <- c("artémether-luméfantrine", "asaq", "dihydroartémisinine",
-                 "artemether", "al ", "asaq")
         trt <- tolower(as.character(d[[col_trt]]))
         trt[is.na(trt)] <- ""
-        sum(pos_tdr_or_bin(d) & trt %in% act, na.rm = TRUE)
+        traite <- nzchar(trt) & !trt %in% c("aucun", "non", "na", "n/a", "-")
+        sum(pos_tdr_or_bin(d) & traite, na.rm = TRUE)
       } else NA_integer_
 
       # district touchés
@@ -178,13 +178,8 @@ dash_generale_server <- function(id, data, dates) {
       )
     })
 
-    # helper : cas positifs booléen pour le data.frame courant
-    pos_tdr_or_bin <- function(d) {
-      if ("cas_positif" %in% names(d)) return(d$cas_positif %in% 1)
-      pos_tdr <- dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]])
-      pos_gg <- dash_positif(d[[dash_col(d, c("goutte_epaisse"))]])
-      if (length(pos_tdr) || length(pos_gg)) pos_tdr | pos_gg else rep(FALSE, nrow(d))
-    }
+    # helper : cas positifs booléen pour le data.frame courant (source unique)
+    pos_tdr_or_bin <- function(d) dash_est_positif(d)
 
     # ── KPI row 1 ────────────────────────────────────────────────────────────
     output$kpi_row1 <- shiny::renderUI({
