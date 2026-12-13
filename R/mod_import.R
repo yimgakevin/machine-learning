@@ -581,6 +581,8 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     detection_info  <- shiny::reactiveVal(NULL)
     source_label    <- shiny::reactiveVal("Fichier")
     purge_autorisee <- shiny::reactiveVal(FALSE)
+    # Colonnes non reconnues en attente de mapping manuel (ordre = ids map_col_i)
+    mapping_cols    <- shiny::reactiveVal(character(0))
 
     # btn_import désactivé tant qu'aucune donnée n'est analysée
     shinyjs::disable("btn_import")
@@ -808,6 +810,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
                          colonnes_inconnues = names(df)
                        ))
       detection_info(info)
+      mapping_cols(info$colonnes_inconnues %||% character(0))
 
       # Détection du niveau (individuel vs agrégé)
       niveau <- detecter_niveau_donnees(df)
@@ -853,13 +856,39 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       )
     }
 
+    # ── Mapping manuel appliqué (renommage réel, cibles libres acceptées) ───
+    # Les ids d'inputs sont indexés (map_col_1..N) : les noms de colonnes avec
+    # espaces/accents/points ne cassent plus le binding. Une cible déjà présente
+    # est remplacée (l'utilisateur sait ce qu'il fait), la colonne d'origine est
+    # retirée (renommage, pas copie). L'attribut "mapping_applique" journalise.
+    mapping_applique <- shiny::reactive({
+      df <- data_mapped()
+      if (is.null(df)) return(df)
+      cols <- mapping_cols()
+      appliques <- character(0)
+      if (length(cols)) {
+        for (i in seq_along(cols)) {
+          col <- cols[i]
+          cible <- input[[paste0("map_col_", i)]] %||% ""
+          cible <- trimws(cible)
+          if (nzchar(cible) && col %in% names(df) && !identical(cible, col)) {
+            df[[cible]] <- df[[col]]
+            df[[col]] <- NULL
+            appliques <- c(appliques, paste0(col, " → ", cible))
+          }
+        }
+      }
+      attr(df, "mapping_applique") <- appliques
+      df
+    })
+
     # ------------------------------------------------------------------
     # SORTIES : aperçu, reconnaissance, mapping, validation
     # ------------------------------------------------------------------
     output$preview_table <- DT::renderDT({
       shiny::req(data_mapped())
       DT::datatable(
-        head(data_mapped(), 200),
+        head(mapping_applique(), 200),
         options = list(pageLength = 10, scrollX = TRUE, scrollY = "400px"),
         class   = "cell-border stripe compact"
       )
@@ -867,22 +896,22 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
 
     output$kobo_preview   <- DT::renderDT({
       shiny::req(data_mapped(), grepl("KoBoToolbox", source_label(), fixed = TRUE))
-      DT::datatable(head(data_mapped(), 50),
+      DT::datatable(head(mapping_applique(), 50),
                     options = list(pageLength = 5, scrollX = TRUE))
     })
     output$odk_preview    <- DT::renderDT({
       shiny::req(data_mapped())
-      DT::datatable(head(data_mapped(), 50),
+      DT::datatable(head(mapping_applique(), 50),
                     options = list(pageLength = 5, scrollX = TRUE))
     })
     output$dhis2_preview  <- DT::renderDT({
       shiny::req(data_mapped())
-      DT::datatable(head(data_mapped(), 50),
+      DT::datatable(head(mapping_applique(), 50),
                     options = list(pageLength = 5, scrollX = TRUE))
     })
     output$redcap_preview <- DT::renderDT({
       shiny::req(data_mapped())
-      DT::datatable(head(data_mapped(), 50),
+      DT::datatable(head(mapping_applique(), 50),
                     options = list(pageLength = 5, scrollX = TRUE))
     })
 
@@ -977,9 +1006,12 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       # Cibles disponibles (colonnes standardisées)
       cibles <- c(
         "(ignorer)" = "",
+        # Identifiants
+        "id", "sujet_id", "patient_id", "individu_id", "district_id",
+        "site_id", "menage_id", "cluster_id",
         # Géographie
         "region_nom", "district_sanitaire", "aire_sante", "milieu",
-        "cluster_id", "latitude", "longitude", "altitude_m",
+        "latitude", "longitude", "altitude_m",
         "distance_csi_km",
         # Démographie
         "individu_id", "menage_id", "age", "sexe", "grossesse",
@@ -1011,14 +1043,17 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
 
       shiny::tagList(
         shiny::h5("Mapper manuellement les colonnes non reconnues :"),
-        lapply(info$colonnes_inconnues, function(col) {
+        lapply(seq_along(info$colonnes_inconnues), function(i) {
+          col <- info$colonnes_inconnues[i]
           shiny::fluidRow(
             shiny::column(4, shiny::p(shiny::code(col))),
-            shiny::column(8, shiny::selectInput(
-              ns(paste0("map_", col)),
+            shiny::column(8, shiny::selectizeInput(
+              ns(paste0("map_col_", i)),
               label = NULL,
               choices = cibles,
-              selected = ""
+              selected = "",
+              options = list(create = TRUE,
+                             placeholder = "Colonne cible (liste ou nom libre)…")
             ))
           )
         })
@@ -1103,7 +1138,14 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
           text = "Votre rôle ne permet pas l'import en base.", type = "error")
         return()
       }
-      df <- data_mapped()
+      df <- mapping_applique()
+      appliques <- attr(df, "mapping_applique") %||% character(0)
+      if (length(appliques)) {
+        shiny::showNotification(
+          paste0("Mapping manuel appliqué : ",
+                 paste(appliques, collapse = ", ")),
+          type = "message", duration = 10)
+      }
 
       # Garde-fou : données non encore analysées
       if (is.null(df) || nrow(df) == 0) {
@@ -1122,16 +1164,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         return()
       }
 
-      # Appliquer le mapping manuel si présent
-      info <- detection_info()
-      if (!is.null(info) && length(info$colonnes_inconnues) > 0) {
-        for (col in info$colonnes_inconnues) {
-          cible <- input[[paste0("map_", col)]]
-          if (!is.null(cible) && nzchar(cible) && !cible %in% names(df)) {
-            df[[cible]] <- df[[col]]
-          }
-        }
-      }
+      # (mapping manuel déjà appliqué via mapping_applique ci-dessus)
 
       target  <- input$target_table %||% "cas_paludisme"
       dry     <- isTRUE(input$dry_run)
