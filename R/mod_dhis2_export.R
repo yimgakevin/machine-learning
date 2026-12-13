@@ -26,13 +26,23 @@ construire_adx <- function(df, data_set = "malaria_ds",
       .groups = "drop"
     )
 
+  # Échappement XML des valeurs interpolées (noms d'unités, identifiants)
+  echappe_xml <- function(x) {
+    x <- as.character(x)
+    x <- gsub("&", "&amp;", x, fixed = TRUE)
+    x <- gsub("<", "&lt;", x, fixed = TRUE)
+    x <- gsub(">", "&gt;", x, fixed = TRUE)
+    x <- gsub('"', "&quot;", x, fixed = TRUE)
+    x
+  }
+
   # Générer XML ADX
   groups <- lapply(unique(df_agg$period), function(period) {
     rows <- df_agg |> dplyr::filter(period == .env$period)
 
     values <- lapply(seq_len(nrow(rows)), function(i) {
       r  <- rows[i, ]
-      ou <- org_unit_map[[r$district_nom]] %||% r$district_id
+      ou <- echappe_xml(org_unit_map[[r$district_nom]] %||% r$district_id)
 
       paste0(
         sprintf('    <dataValue dataElement="mal_confirmed" period="%s" orgUnit="%s" value="%s"/>\n', period, ou, r$cas_confirmes),
@@ -42,7 +52,7 @@ construire_adx <- function(df, data_set = "malaria_ds",
     })
 
     glue::glue(
-      '  <group orgUnit="root" period="{period}" dataSet="{data_set}">\n',
+      '  <group orgUnit="root" period="{period}" dataSet="{echappe_xml(data_set)}">\n',
       paste(values, collapse = ""),
       '  </group>\n'
     )

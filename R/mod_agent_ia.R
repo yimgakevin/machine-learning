@@ -295,8 +295,13 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL), rv_global = 
         }
         return()
       }
+      usr_mem <- tryCatch(rv_global$user$username %||% "anon",
+                          error = function(e) "anon")
+      usr_mem <- gsub("[^A-Za-z0-9_-]", "_", usr_mem)
       rv$agent <- tryCatch(
-        SuperAgentV4$new(api_key = key),
+        SuperAgentV4$new(api_key = key,
+                         db_path = file.path(
+                           "data", paste0("agent_", usr_mem, "_memory.sqlite"))),
         error = function(e) {
           shinyWidgets::sendSweetAlert(
             session, title = "Erreur d'initialisation",
@@ -425,7 +430,7 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL), rv_global = 
         rv$agent$analyze(
           query = query,
           data  = data_ctx,
-          depth = "code"
+          depth = input$depth %||% "code"
         )
       }, error = function(e) {
         list(

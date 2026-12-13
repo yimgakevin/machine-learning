@@ -1164,8 +1164,6 @@ mod_predictions_server <- function(id, df) {
 
     # ── SHAP Summary (Beeswarm) ─────────────────────────────────────────────
     output$plot_shap_summary <- plotly::renderPlotly({
-      cat("SHAPFIX-v2: rendu plot_shap_summary
-")
       shiny::req(rv$trained, !is.null(rv$shap_df))
       shap <- rv$shap_df
 

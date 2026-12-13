@@ -273,6 +273,11 @@ mod_multivariee_server <- function(id, df) {
             data = d, grp = grp_sub, n_cl = n_cl,
             dist_methode = dist_m, linkage = link_m,
             silhouette = sil, n_obs = nrow(d), cols = colnames(d),
+            elbow_wss = vapply(2:min(10, nrow(d) - 1), function(k) {
+              set.seed(42)
+              kmeans(X, centers = k, nstart = 10)$tot.withinss
+            }, numeric(1)),
+            elbow_ks = 2:min(10, nrow(d) - 1),
             X_scaled = X
           )
 
@@ -819,7 +824,7 @@ mod_multivariee_server <- function(id, df) {
     # Elbow method
     output$elbow_plot <- plotly::renderPlotly({
       r <- result()
-      shiny::req(r, r$methode == "kmeans", !is.null(r$elbow_wss))
+      shiny::req(r, r$methode %in% c("kmeans", "cah"), !is.null(r$elbow_wss))
       g <- data.frame(k = r$elbow_ks, wss = r$elbow_wss)
       plotly::plot_ly(g, x = ~k, y = ~wss, type = "scatter", mode = "lines+markers",
                       line = list(color = PAL_INFO, width = 2),

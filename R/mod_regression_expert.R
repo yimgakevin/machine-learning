@@ -140,46 +140,58 @@ mod_regression_expert_server <- function(id, df) {
     }, session, titre = "Mise à jour des variables impossible",
       contexte = "[REG] variables"))
 
-    # ── Moteur de calcul ──────────────────────────────────────────────────────
+    # ── Moteur de calcul (async worker) ─────────────────────────────────────
+    reg_running <- shiny::reactiveVal(FALSE)
     shiny::observeEvent(input$btn_calc, sans_erreur(function() {
+      if (isTRUE(reg_running())) return()
       d <- df()
       y <- input$var_y
       x_list <- input$var_x
       m_type <- input$type_modele
-      
+      auto_step <- isTRUE(input$auto_step)
+
       shiny::req(y, length(x_list) > 0)
 
-      # ── 1. Exécution du modèle ──────────────────────────────────────────
       # Nettoyage données (retrait NA pour les colonnes concernées)
       d_clean <- d[, c(y, x_list)] |> tidyr::drop_na()
-      
       formula_str <- paste(y, "~", paste(x_list, collapse = " + "))
-      
-      rv$model_final <- tryCatch({
-        if (m_type == "negbin") {
-          MASS::glm.nb(as.formula(formula_str), data = d_clean)
-        } else if (m_type == "glmnet") {
-          # Elastic Net (alpha=0.5)
-          X_mat <- as.matrix(d_clean[, x_list])
-          y_vec <- d_clean[[y]]
-          # On retourne un objet cv.glmnet
-          glmnet::cv.glmnet(X_mat, y_vec, alpha = 0.5)
-        } else {
-          stats::glm(as.formula(formula_str), data = d_clean, family = m_type)
-        }
-      }, error = function(e) {
-        rv$status_msg <- paste("Erreur modèle :", e$message)
-        NULL
-      })
 
-      shiny::req(rv$model_final)
-      rv$trained <- TRUE
-      
-      # Stepwise si demandé
-      if (input$auto_step && m_type %in% c("gaussian", "binomial")) {
-        rv$model_final <- stats::step(rv$model_final, trace = FALSE)
-      }
-    }, session, titre = "Calcul du modèle impossible", contexte = "[REG] modèle"))
+      reg_running(TRUE)
+      promises::future_promise({
+        tryCatch({
+          fit <- if (m_type == "negbin") {
+            MASS::glm.nb(as.formula(formula_str), data = d_clean)
+          } else if (m_type == "glmnet") {
+            X_mat <- as.matrix(d_clean[, x_list])
+            y_vec <- d_clean[[y]]
+            glmnet::cv.glmnet(X_mat, y_vec, alpha = 0.5)
+          } else {
+            stats::glm(as.formula(formula_str), data = d_clean, family = m_type)
+          }
+          if (auto_step && m_type %in% c("gaussian", "binomial")) {
+            fit <- stats::step(fit, trace = FALSE)
+          }
+          list(fit = fit)
+        }, error = function(e) list(erreur = conditionMessage(e)))
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            reg_running(FALSE)
+            if (!is.null(res$erreur)) {
+              rv$status_msg <- paste("Erreur modèle :", res$erreur)
+              rv$model_final <- NULL
+              return()
+            }
+            rv$model_final <- res$fit
+            rv$trained <- TRUE
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            reg_running(FALSE)
+            logger::log_error("[REG] worker modèle : {conditionMessage(e)}")
+            rv$status_msg <- paste("Erreur modèle :", conditionMessage(e))
+          })
+        )
+    }, session, titre = "Calcul du modèle impossible", contexte = "[REG] modèle (async)"))
 
     # ── Rendu Table gtsummary ─────────────────────────────────────────────────
     output$tab_results <- gt::render_gt({

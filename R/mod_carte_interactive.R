@@ -230,20 +230,15 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
       dd_rebind <- tryCatch(nrow(df()), error = function(e) 0L)
       # redraw périodique léger (le cache sf est déjà calculé) : garantit le
       # dessin après la tempête d'invalidations du login qui annule les runs
-      shiny::invalidateLater(15000, session)
       mode <- input$mode_rendu %||% "choroplethe_districts"
       var <- input$var_map %||% "pos"
       var_label <- switch(var, pos = "Cas confirmés", consult = "Consultations",
                           tpr = "TPR (%)", deces = "Décès")
 
-      leaflet::leafletProxy("map") |>
-        leaflet::clearMarkers() |>
-        leaflet::clearShapes() |>
-        leaflet::clearControls() |>
-        leaflet::clearGroup(group = "heatmap")
-
+      # Pré-contrôle sans toucher à la carte : si rien à dessiner, on sort
+      # sans effacer (pas de clignotement) ; retry borné si le cache districts
+      # n'est pas encore prêt.
       if (mode %in% c("choroplethe_districts", "choroplethe")) {
-        logger::log_info("[CARTO] observer: mode={mode} cache={if (mode == 'choroplethe_districts') nrow(sf_districts_cache() %||% data.frame()) else 'pays'}")
         sf <- if (mode == "choroplethe_districts") {
           sf_districts_cache()
         } else {
@@ -257,14 +252,28 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
           return()
         }
         carto_retries(0L)
-
-        # dessin unique : si déjà dessiné, heartbeat léger seulement
         if (!redraw_needed()) {
           shiny::invalidateLater(30000, session)
           return()
         }
         redraw_needed(FALSE)
+      } else {
+        if (!redraw_needed()) {
+          shiny::invalidateLater(30000, session)
+          return()
+        }
+        redraw_needed(FALSE)
+      }
 
+      # Nettoyage seulement juste avant un (re)dessin effectif
+      leaflet::leafletProxy("map") |>
+        leaflet::clearMarkers() |>
+        leaflet::clearShapes() |>
+        leaflet::clearControls() |>
+        leaflet::clearGroup(group = "heatmap")
+      logger::log_info("[CARTO] dessin: mode={mode}")
+
+      if (mode %in% c("choroplethe_districts", "choroplethe")) {
         if (mode == "choroplethe_districts") {
           domaine <- switch(var, pos = sf$Positifs, consult = sf$Consultations,
                             tpr = sf$Tpr, deces = sf$Deces)

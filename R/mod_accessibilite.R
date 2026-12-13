@@ -9,6 +9,17 @@ mod_accessibilite_ui <- function(id) {
   ns <- shiny::NS(id)
 
   shiny::tagList(
+    shiny::tags$svg(
+      style = "display:none;height:0;width:0",
+      shiny::tags$filter(
+        id = "daltonisme-def", colorInterpolationFilters = "sRGB",
+        shiny::tags$feColorMatrix(
+          type = "matrix",
+          values = "0.367 0.729 -0.096 0 0  0.280 0.672 0.048 0 0  -0.028 0.127 0.901 0 0  0 0 0 1 0"
+        )
+      )
+    ),
+
     shiny::fluidRow(
       shiny::column(
         12,
@@ -38,14 +49,10 @@ mod_accessibilite_ui <- function(id) {
             shiny::column(
               4,
               shiny::p(shiny::strong("Assistance à la Navigation")),
-              shinyWidgets::materialSwitch(
-                ns("show_shortcuts"), "Afficher les raccourcis clavier",
-                value = TRUE, status = "warning"
-              ),
-              shinyWidgets::materialSwitch(
-                ns("screen_reader"), "Optimisation Lecteur d'Écran",
-                value = FALSE, status = "info"
-              )
+              shiny::p(class = "text-muted small",
+                "Les réglages Visuels ci-contre s'appliquent immédiatement à ",
+                "toute l'application ; le résumé de conformité est mesuré ",
+                "sur le contraste réel des couleurs utilisées.")
             ),
             shiny::column(
               4,
@@ -68,6 +75,24 @@ mod_accessibilite_ui <- function(id) {
 #' @export
 mod_accessibilite_server <- function(id) {
   shiny::moduleServer(id, function(input, output, session) {
+    # Réglages visuels appliqués immédiatement via style du content-wrapper
+    appliquer_filtres_a11y <- function() {
+      filtres <- c(
+        if (isTRUE(input$high_contrast)) "contrast(1.35) saturate(1.15)",
+        if (isTRUE(input$daltonisme)) "url(#daltonisme-def)"
+      )
+      shinyjs::runjs(sprintf(
+        "document.querySelector('.content-wrapper').style.filter='%s';",
+        paste(filtres, collapse = " ")))
+    }
+    shiny::observeEvent(input$high_contrast, appliquer_filtres_a11y())
+    shiny::observeEvent(input$daltonisme, appliquer_filtres_a11y())
+    shiny::observeEvent(input$font_size, {
+      shinyjs::runjs(sprintf(
+        "document.querySelector('.content-wrapper').style.fontSize='%s%%';",
+        input$font_size %||% 100))
+    })
+
     output$wcag_status <- shiny::renderUI({
       shiny::tagList(
         shiny::p(

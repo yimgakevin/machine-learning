@@ -170,10 +170,6 @@ mod_notifications_ui <- function(id) {
           shiny::h6("Seuils épidémiologiques"),
           shiny::numericInput(ns("seuil_tpr"),
             "TPR (%) — alerte si supérieur à :", 25, 0, 100, step = 5),
-          shiny::numericInput(ns("seuil_incidence"),
-            "Incidence (/1 000) — alerte si supérieure à :", 5, 0, 100),
-          shiny::numericInput(ns("seuil_rt"),
-            "Rt — alerte si supérieur à :", 1.2, 0.5, 5, step = 0.1),
           shiny::numericInput(ns("seuil_deces"),
             "Décès hebdomadaires — alerte si supérieur à :", 5, 0, 500),
           shiny::hr(),
@@ -181,17 +177,7 @@ mod_notifications_ui <- function(id) {
           shiny::checkboxInput(ns("notif_email"), "Email", TRUE),
           shiny::checkboxInput(ns("notif_sms"),   "SMS",   FALSE),
           shiny::checkboxInput(ns("notif_wh"),    "Webhook", FALSE),
-          shiny::hr(),
-          shiny::h6("Fréquence"),
-          shiny::selectInput(
-            ns("freq"),
-            NULL,
-            choices = c(
-              "Temps réel (à chaque actualisation)" = "realtime",
-              "Quotidienne" = "daily",
-              "Hebdomadaire" = "weekly"
-            )
-          )
+
         )
       ),
 
@@ -324,88 +310,106 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
         "Source : Malaria AI Decision System"
       )
 
-      resultats <- list()
-
-      # Email
+      # Captures pour le worker (valeurs ordinaires uniquement)
+      dests_email <- character(0)
       if (isTRUE(input$notif_email) && nzchar(input$smtp_host %||% "")) {
-        dests <- strsplit(input$email_dest, "\n")[[1]]
-        dests <- trimws(dests[nzchar(trimws(dests))])
-        if (length(dests) > 0) {
+        dests_email <- trimws(strsplit(input$email_dest %||% "", "\n")[[1]])
+        dests_email <- dests_email[nzchar(dests_email)]
+      }
+      cfg_email <- list(host = input$smtp_host %||% "",
+                        port = input$smtp_port %||% 587,
+                        user = input$smtp_user %||% "",
+                        pass = input$smtp_pass %||% "")
+      tpr_moyen <- if ("tpr" %in% names(d)) mean(d$tpr, na.rm = TRUE) else NA_real_
+      seuil_txt <- input$seuil_tpr %||% 25
+      numeros_sms <- character(0)
+      if (isTRUE(input$notif_sms) && nzchar(input$twilio_sid %||% "") &&
+          nzchar(input$sms_numbers %||% "")) {
+        numeros_sms <- trimws(strsplit(input$sms_numbers, "\n")[[1]])
+        numeros_sms <- numeros_sms[nzchar(numeros_sms)]
+      }
+      cfg_sms <- list(sid = input$twilio_sid %||% "", tok = input$twilio_token %||% "",
+                      from = input$twilio_from %||% "")
+      cfg_wh <- list(actif = isTRUE(input$notif_wh) && nzchar(input$webhook_url %||% ""),
+                     url = input$webhook_url %||% "")
+
+      shinyjs::disable("btn_envoyer_maintenant")
+      promises::future_promise({
+        lignes <- list()
+        ajout_ligne <- function(canal, dest, sujet, statut) {
+          lignes[[length(lignes) + 1]] <<- tibble::tibble(
+            horodatage = Sys.time(), canal = canal, destinataire = dest,
+            sujet = sujet, statut = statut)
+        }
+
+        # Email
+        if (length(dests_email) > 0) {
           ok <- tryCatch({
-            # Simulation si mailR absent
             if (!requireNamespace("mailR", quietly = TRUE)) {
-              logger::log_info("Email simulé (mailR non installé) vers {paste(dests, collapse=',')}")
+              logger::log_info("Email simulé (mailR non installé) vers {paste(dests_email, collapse=',')}")
               TRUE
             } else {
               indicateurs_html <- paste0(
-                "<tr><td>TPR</td><td>", round(mean(d$tpr,na.rm=T)*100,1),
-                "%</td><td>", input$seuil_tpr, "%</td></tr>")
+                "<tr><td>TPR</td><td>", round(tpr_moyen * 100, 1),
+                "%</td><td>", seuil_txt, "%</td></tr>")
               corps <- construire_corps_alerte(
                 titre, indicateurs_html, districts_alerts,
                 c("Renforcer la distribution MII",
                   "Activer les équipes d'intervention rapide"))
-              envoyer_email(dests, titre, corps,
-                            input$smtp_host, input$smtp_port,
-                            input$smtp_user, input$smtp_pass)
+              envoyer_email(dests_email, titre, corps,
+                            cfg_email$host, cfg_email$port,
+                            cfg_email$user, cfg_email$pass)
               TRUE
             }
-          }, error = function(e) { e$message })
-
-          journal(dplyr::bind_rows(journal(), tibble::tibble(
-            horodatage   = Sys.time(),
-            canal        = "Email",
-            destinataire = paste(dests, collapse = ", "),
-            sujet        = titre,
-            statut       = if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok)
-          )))
+          }, error = function(e) conditionMessage(e))
+          ajout_ligne("Email", paste(dests_email, collapse = ", "), titre,
+                      if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok))
         }
-      }
 
-      # SMS
-      if (isTRUE(input$notif_sms) &&
-          nzchar(input$twilio_sid %||% "") &&
-          nzchar(input$sms_numbers %||% "")) {
-        numeros <- strsplit(input$sms_numbers, "\n")[[1]]
-        numeros <- trimws(numeros[nzchar(trimws(numeros))])
-        for (num in numeros) {
+        # SMS
+        for (num in numeros_sms) {
           ok <- tryCatch(
             envoyer_sms(num, substr(message_txt, 1, 160),
-                        input$twilio_sid, input$twilio_token,
-                        input$twilio_from),
-            error = function(e) e$message
+                        cfg_sms$sid, cfg_sms$tok, cfg_sms$from),
+            error = function(e) conditionMessage(e)
           )
-          journal(dplyr::bind_rows(journal(), tibble::tibble(
-            horodatage   = Sys.time(),
-            canal        = "SMS",
-            destinataire = num,
-            sujet        = "Alerte paludisme",
-            statut       = if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok)
-          )))
+          ajout_ligne("SMS", num, "Alerte paludisme",
+                      if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok))
         }
-      }
 
-      # Webhook
-      if (isTRUE(input$notif_wh) && nzchar(input$webhook_url %||% "")) {
-        ok <- tryCatch(
-          envoyer_webhook(input$webhook_url, message_txt, titre),
-          error = function(e) e$message
+        # Webhook
+        if (isTRUE(cfg_wh$actif)) {
+          ok <- tryCatch(
+            envoyer_webhook(cfg_wh$url, message_txt, titre),
+            error = function(e) conditionMessage(e)
+          )
+          ajout_ligne("Webhook", cfg_wh$url, titre,
+                      if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok))
+        }
+
+        lignes
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(lignes) {
+            shinyjs::enable("btn_envoyer_maintenant")
+            if (length(lignes)) {
+              journal(dplyr::bind_rows(journal(), dplyr::bind_rows(lignes)))
+            }
+            shinyWidgets::sendSweetAlert(
+              session, "Notifications envoyées",
+              "Les alertes ont été envoyées via les canaux configurés.",
+              "success"
+            )
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            shinyjs::enable("btn_envoyer_maintenant")
+            logger::log_error("[NOTIF] worker envoi : {conditionMessage(e)}")
+            shiny::showNotification(
+              paste("Erreur d'envoi :", conditionMessage(e)), type = "error")
+          })
         )
-        journal(dplyr::bind_rows(journal(), tibble::tibble(
-          horodatage   = Sys.time(),
-          canal        = "Webhook",
-          destinataire = input$webhook_url,
-          sujet        = titre,
-          statut       = if (isTRUE(ok)) "✓ Envoyé" else paste("✗", ok)
-        )))
-      }
-
-      shinyWidgets::sendSweetAlert(
-        session, "Notifications envoyées",
-        "Les alertes ont été envoyées via les canaux configurés.",
-        "success"
-      )
     }, session, titre = "Envoi des notifications impossible",
-      contexte = "[NOTIF] envoi"))
+      contexte = "[NOTIF] envoi (async)"))
 
     # ── Tests unitaires ────────────────────────────────────────────────────
     shiny::observeEvent(input$btn_test_email, sans_erreur(function() {

@@ -95,8 +95,19 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
     }, session, titre = "Mise à jour des variables impossible",
       contexte = "[SURVIE] variables"))
 
-    # Analyse de survie
-    survie_result <- shiny::eventReactive(input$btn_analyser, {
+    # ── Analyse de survie (async worker) ────────────────────────────────────
+    survie_res <- shiny::reactiveVal(NULL)
+    survie_running <- shiny::reactiveVal(FALSE)
+    survie_result <- shiny::reactive({
+      res <- survie_res()
+      shiny::validate(shiny::need(!is.null(res),
+        if (isTRUE(survie_running())) "Calcul Kaplan-Meier en cours…"
+        else "Cliquez sur 'Analyser' pour lancer Kaplan-Meier."))
+      res
+    })
+
+    shiny::observeEvent(input$btn_analyser, sans_erreur(function() {
+      if (isTRUE(survie_running())) return()
       w$show()
       on.exit(w$hide(), add = TRUE)
 
@@ -107,7 +118,7 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
       if ((is.null(d_indiv) || nrow(d_indiv) == 0) &&
           (is.null(d) || nrow(d) == 0)) {
         notify_warn("Aucune donnée disponible pour l'analyse de survie.")
-        return(NULL)
+        return()
       }
 
       # ── Données individuelles : survie par individu ──────────────────────
@@ -131,7 +142,7 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
         # ── Données agrégées : survie par district (logique originale) ──────
         if (is.null(d) || nrow(d) == 0 || !"district_id" %in% names(d)) {
           notify_warn("Données insuffisantes pour l'analyse de survie.")
-          return(NULL)
+          return()
         }
 
         df_surv <- d |>
@@ -159,36 +170,46 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
           dplyr::filter(duree > 0, duree <= input$duree_max)
       }
 
-      shiny::req(nrow(df_surv) >= 3)
+      if (nrow(df_surv) < 3) {
+        notify_warn("Données insuffisantes pour l'analyse de survie (min 3 sujets/districts).")
+        return()
+      }
 
-      # Créer l'objet de survie
-      surv_obj <- survival::Surv(df_surv$duree, df_surv$statut)
-      
-      # Kaplan-Meier
-      var_strata <- input$var_strata
-      
-      if (var_strata != "none" && var_strata %in% names(df_surv)) {
-        formula <- as.formula(paste("surv_obj ~", var_strata))
-        fit <- survival::survfit(formula, data = df_surv)
-      } else {
-        fit <- survival::survfit(surv_obj ~ 1)
-      }
-      
-      # Test du log-rank si stratifié
-      logrank <- NULL
-      if (var_strata != "none" && var_strata %in% names(df_surv)) {
-        formula <- as.formula(paste("surv_obj ~", var_strata))
-        logrank <- survival::survdiff(formula, data = df_surv)
-      }
-      
-      list(
-        fit = fit,
-        logrank = logrank,
-        data = df_surv,
-        var_strata = var_strata
-      )
-    })
-    
+      var_strata <- input$var_strata %||% "none"
+      survie_running(TRUE)
+      survie_res(NULL)
+      promises::future_promise({
+        tryCatch({
+          surv_obj <- survival::Surv(df_surv$duree, df_surv$statut)
+          if (var_strata != "none" && var_strata %in% names(df_surv)) {
+            formula <- as.formula(paste("surv_obj ~", var_strata))
+            fit <- survival::survfit(formula, data = df_surv)
+            logrank <- survival::survdiff(formula, data = df_surv)
+          } else {
+            fit <- survival::survfit(surv_obj ~ 1)
+            logrank <- NULL
+          }
+          list(fit = fit, logrank = logrank, data = df_surv,
+               var_strata = var_strata)
+        }, error = function(e) list(erreur = conditionMessage(e)))
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            survie_running(FALSE)
+            if (!is.null(res$erreur)) {
+              notify_error(paste("Erreur survie :", res$erreur))
+              return()
+            }
+            survie_res(res)
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            survie_running(FALSE)
+            logger::log_error("[SURVIE] worker : {conditionMessage(e)}")
+            notify_error(paste("Erreur survie :", conditionMessage(e)))
+          })
+        )
+    }, session, titre = "Analyse de survie impossible", contexte = "[SURVIE] KM (async)"))
+
     # Plot Kaplan-Meier
     output$plot_km <- plotly::renderPlotly({
       res <- survie_result()

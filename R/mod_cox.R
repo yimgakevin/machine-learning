@@ -115,8 +115,19 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
     }, session, titre = "Mise à jour des variables impossible",
       contexte = "[COX] variables"))
 
-    # Ajustement du modèle
-    cox_result <- shiny::eventReactive(input$btn_ajuster, {
+    # ── Ajustement du modèle (async worker) ────────────────────────────────
+    cox_res <- shiny::reactiveVal(NULL)
+    cox_running <- shiny::reactiveVal(FALSE)
+    cox_result <- shiny::reactive({
+      res <- cox_res()
+      shiny::validate(shiny::need(!is.null(res),
+        if (isTRUE(cox_running())) "Ajustement Cox en cours…"
+        else "Sélectionnez les covariables puis 'Ajuster le modèle'."))
+      res
+    })
+
+    shiny::observeEvent(input$btn_ajuster, sans_erreur(function() {
+      if (isTRUE(cox_running())) return()
       w$show()
       on.exit(w$hide(), add = TRUE)
 
@@ -127,7 +138,7 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
       if ((is.null(d_indiv) || nrow(d_indiv) == 0) &&
           (is.null(d) || nrow(d) == 0)) {
         notify_warn("Aucune donnée disponible pour le modèle de Cox.")
-        return(NULL)
+        return()
       }
 
       if (!is.null(d_indiv) && nrow(d_indiv) > 0 &&
@@ -160,7 +171,7 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
               if (length(idx) > 0) date[min(idx)] else as.Date(NA)
             },
             date_fin             = max(date, na.rm = TRUE),
-            .groups              = "drop"
+            .groups      = "drop"
           ) |>
           dplyr::mutate(
             statut = as.integer(!is.na(date_deces)),
@@ -172,37 +183,57 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
           tidyr::drop_na(tpr, incidence_pour_1000)
       }
 
-      shiny::req(nrow(df_cox) >= 5)
+      if (nrow(df_cox) < 5) {
+        notify_warn("Données insuffisantes pour le modèle de Cox (min 5 sujets/districts).")
+        return()
+      }
 
-      # ── Construire la formule ─────────────────────────────────────────────
-      covar <- input$var_covar
-      shiny::req(length(covar) > 0)
-
-      # Garder uniquement les covariables disponibles dans df_cox
+      covar <- input$var_covar %||% character(0)
+      if (!length(covar)) {
+        notify_warn("Sélectionnez au moins une covariable.")
+        return()
+      }
       covar_ok <- covar[covar %in% names(df_cox)]
-      shiny::req(length(covar_ok) > 0)
+      if (!length(covar_ok)) {
+        notify_warn("Aucune covariable sélectionnée n'est disponible dans les données préparées.")
+        return()
+      }
 
       formula_str <- paste("survival::Surv(duree, statut) ~",
                            paste(covar_ok, collapse = " + "))
-      if (input$include_strata && !is.null(input$var_strata) &&
+      if (isTRUE(input$include_strata) && !is.null(input$var_strata) &&
           input$var_strata %in% names(df_cox)) {
         formula_str <- paste(formula_str, "+ survival::strata(", input$var_strata, ")")
       }
-
       formula <- as.formula(formula_str)
 
-      # ── Ajuster avec filet de sécurité ────────────────────────────────────
-      tryCatch({
-        fit <- survival::coxph(formula, data = df_cox)
-        list(fit = fit, summary = summary(fit), data = df_cox)
-      }, error = function(e) {
-        shiny::showNotification(
-          paste("Erreur Cox :", e$message), type = "error", duration = 8
+      cox_running(TRUE)
+      cox_res_val <- NULL
+      promises::future_promise({
+        tryCatch({
+          fit <- survival::coxph(formula, data = df_cox)
+          list(fit = fit, summary = summary(fit), data = df_cox)
+        }, error = function(e) list(erreur = conditionMessage(e)))
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            cox_running(FALSE)
+            if (!is.null(res$erreur)) {
+              shiny::showNotification(
+                paste("Erreur Cox :", res$erreur), type = "error", duration = 8)
+              return()
+            }
+            cox_res(res)
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            cox_running(FALSE)
+            logger::log_error("[COX] worker : {conditionMessage(e)}")
+            shiny::showNotification(
+              paste("Erreur Cox :", conditionMessage(e)), type = "error", duration = 8)
+          })
         )
-        NULL
-      })
-    })
-    
+    }, session, titre = "Modèle de Cox impossible", contexte = "[COX] ajustement (async)"))
+
     # Plot des Hazard Ratios
     output$plot_hr <- plotly::renderPlotly({
       res <- cox_result()

@@ -60,9 +60,9 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
       url <- sprintf(
         paste0(
           "https://generativelanguage.googleapis.com/v1beta/models/%s:",
-          "generateContent?key=%s"
+          "generateContent"
         ),
-        self$model, self$api_key
+        self$model
       )
 
       body <- list(
@@ -97,7 +97,8 @@ GeminiClientV4 <- R6::R6Class("GeminiClientV4",
         result <- tryCatch({
           resp <- httr2::request(url) |>
             httr2::req_method("POST") |>
-            httr2::req_headers("Content-Type" = "application/json") |>
+            httr2::req_headers("Content-Type" = "application/json",
+                               "x-goog-api-key" = self$api_key) |>
             httr2::req_body_json(body) |>
             httr2::req_timeout(seconds = 120) |>
             httr2::req_perform()
