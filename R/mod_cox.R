@@ -96,7 +96,7 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
 
     # ── Peuplement dynamique ────────────────────────────────────────────────
     shiny::observe(sans_erreur(function() {
-      d <- df()
+      d <- if (!is.null(df_individuel)) df_individuel() else df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_num <- names(d)[sapply(d, is.numeric)]
       cols_cat <- names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]

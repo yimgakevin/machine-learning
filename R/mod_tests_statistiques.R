@@ -24,14 +24,20 @@ mod_tests_statistiques_ui <- function(id) {
               "Test t de Student" = "t_test",
               "Test t apparié" = "t_paired",
               "Test de Wilcoxon" = "wilcoxon",
+              "Test de Wilcoxon apparié" = "wilcoxon_paired",
               "Test exact de Fisher" = "fisher",
               "Test de McNemar" = "mcnemar",
+              "Comparaison de proportions" = "prop2",
+              "Test de Cochran (Q)" = "cochran_q",
               "Test du Chi²" = "chi2",
               "ANOVA" = "anova",
+              "ANCOVA" = "ancova",
+              "ANOVA mesures répétées" = "anova_rep",
               "Test de Kruskal-Wallis" = "kruskal",
               "Test de Friedman" = "friedman",
               "Corrélation de Pearson" = "cor_pearson",
               "Corrélation de Spearman" = "cor_spearman",
+              "Corrélation de Kendall" = "cor_kendall",
               "Shapiro-Wilk (normalité)" = "shapiro",
               "Kolmogorov-Smirnov" = "ks_test",
               "Levene (homogénéité)" = "levene",
@@ -43,7 +49,7 @@ mod_tests_statistiques_ui <- function(id) {
           ),
           
           shiny::conditionalPanel(
-            condition = sprintf("input['%s'] == 't_test' || input['%s'] == 'wilcoxon' || input['%s'] == 't_paired' || input['%s'] == 'shapiro' || input['%s'] == 'ks_test'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
+            condition = sprintf("input['%s'] == 't_test' || input['%s'] == 'wilcoxon' || input['%s'] == 'shapiro' || input['%s'] == 'ks_test'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
               ns("var_quant"),
               "Variable quantitative",
@@ -57,7 +63,7 @@ mod_tests_statistiques_ui <- function(id) {
           ),
           
           shiny::conditionalPanel(
-            condition = sprintf("input['%s'] == 'anova' || input['%s'] == 'kruskal' || input['%s'] == 'friedman' || input['%s'] == 'tukey_hsd' || input['%s'] == 'manova' || input['%s'] == 'levene' || input['%s'] == 'bartlett'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
+            condition = sprintf("input['%s'] == 'anova' || input['%s'] == 'kruskal' || input['%s'] == 'friedman' || input['%s'] == 'tukey_hsd' || input['%s'] == 'manova' || input['%s'] == 'levene' || input['%s'] == 'bartlett' || input['%s'] == 'ancova' || input['%s'] == 'anova_rep'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
               ns("var_quant_anova"),
               "Variable dépendante",
@@ -71,7 +77,39 @@ mod_tests_statistiques_ui <- function(id) {
           ),
           
           shiny::conditionalPanel(
-            condition = sprintf("input['%s'] == 'chi2' || input['%s'] == 'fisher' || input['%s'] == 'mcnemar'", ns("type_test"), ns("type_test"), ns("type_test")),
+            condition = sprintf("input['%s'] == 'ancova'", ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_covariate"), "Covariable (ajustement)",
+              choices = NULL, options = list(`live-search` = TRUE)
+            )
+          ),
+
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'anova_rep'", ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_sujet"), "Identifiant sujet (bloc)",
+              choices = NULL, options = list(`live-search` = TRUE)
+            )
+          ),
+
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'cochran_q'", ns("type_test")),
+            shinyWidgets::pickerInput(
+              ns("var_cq_sujet"), "Identifiant sujet",
+              choices = NULL, options = list(`live-search` = TRUE)
+            ),
+            shinyWidgets::pickerInput(
+              ns("var_cq_cond"), "Condition répétée",
+              choices = NULL, options = list(`live-search` = TRUE)
+            ),
+            shinyWidgets::pickerInput(
+              ns("var_cq_bin"), "Issue binaire (0/1)",
+              choices = NULL, options = list(`live-search` = TRUE)
+            )
+          ),
+
+          shiny::conditionalPanel(
+            condition = sprintf("input['%s'] == 'chi2' || input['%s'] == 'fisher' || input['%s'] == 'mcnemar' || input['%s'] == 'prop2'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
               ns("var_chi2_a"), "Variable 1",
               choices = NULL, options = list(`live-search` = TRUE)
@@ -83,7 +121,7 @@ mod_tests_statistiques_ui <- function(id) {
           ),
 
           shiny::conditionalPanel(
-            condition = sprintf("input['%s'] == 'cor_pearson' || input['%s'] == 'cor_spearman'", ns("type_test"), ns("type_test")),
+            condition = sprintf("input['%s'] == 'cor_pearson' || input['%s'] == 'cor_spearman' || input['%s'] == 'cor_kendall' || input['%s'] == 't_paired' || input['%s'] == 'wilcoxon_paired'", ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test"), ns("type_test")),
             shinyWidgets::pickerInput(
               ns("var_x"),
               "Variable X",
@@ -189,6 +227,18 @@ mod_tests_statistiques_server <- function(id, df) {
         shinyWidgets::updatePickerInput(session, "var_chi2_b", choices = cols_chi2,
                                         selected = if (length(cols_chi2) > 1) cols_chi2[2] else cols_chi2[1])
       }
+
+      if (length(cols_num) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_covariate", choices = cols_num, selected = cols_num[1])
+      }
+      if (length(cols_cat) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_sujet", choices = cols_cat, selected = cols_cat[1])
+        shinyWidgets::updatePickerInput(session, "var_cq_sujet", choices = cols_cat, selected = cols_cat[1])
+        shinyWidgets::updatePickerInput(session, "var_cq_cond", choices = cols_cat, selected = cols_cat[1])
+      }
+      if (length(cols_bin) > 0) {
+        shinyWidgets::updatePickerInput(session, "var_cq_bin", choices = cols_bin, selected = cols_bin[1])
+      }
     }, session, titre = "Mise à jour des variables impossible",
       contexte = "[TESTS] variables"))
     
@@ -214,6 +264,11 @@ mod_tests_statistiques_server <- function(id, df) {
       v_y <- input$var_y
       v_chi_a <- input$var_chi2_a
       v_chi_b <- input$var_chi2_b
+      v_cov <- input$var_covariate
+      v_sujet <- input$var_sujet
+      v_cq_sujet <- input$var_cq_sujet
+      v_cq_cond <- input$var_cq_cond
+      v_cq_bin <- input$var_cq_bin
 
       ts_running(TRUE)
       test_result(NULL)
@@ -223,7 +278,8 @@ mod_tests_statistiques_server <- function(id, df) {
           res <- switch(type,
             "t_test" = run_t_test(d, v_quant, v_bin),
             "wilcoxon" = run_wilcoxon(d, v_quant, v_bin),
-            "t_paired" = run_t_paired(d, v_quant, v_bin),
+            "t_paired" = run_t_paired(d, v_x, v_y),
+            "wilcoxon_paired" = run_wilcoxon_paired(d, v_x, v_y),
             "fisher" = run_fisher(d, v_chi_a, v_chi_b),
             "mcnemar" = run_mcnemar(d, v_chi_a, v_chi_b),
             "chi2" = run_chi2(d, v_chi_a, v_chi_b),
@@ -238,6 +294,11 @@ mod_tests_statistiques_server <- function(id, df) {
             "manova" = run_manova(d, v_q_anova, v_factor),
             "cor_pearson" = run_correlation(d, v_x, v_y, "pearson"),
             "cor_spearman" = run_correlation(d, v_x, v_y, "spearman"),
+            "cor_kendall" = run_correlation(d, v_x, v_y, "kendall"),
+            "ancova" = run_ancova(d, v_q_anova, v_factor, v_cov),
+            "anova_rep" = run_anova_rep(d, v_q_anova, v_factor, v_sujet),
+            "cochran_q" = run_cochran_q(d, v_cq_bin, v_cq_cond, v_cq_sujet),
+            "prop2" = run_prop2(d, v_chi2_a, v_chi2_b),
             list(erreur = "Type de test non reconnu")
           )
           res$alpha <- alpha
@@ -307,7 +368,7 @@ mod_tests_statistiques_server <- function(id, df) {
       
       type <- res$type
       
-      if (type %in% c("cor_pearson", "cor_spearman")) {
+      if (type %in% c("cor_pearson", "cor_spearman", "cor_kendall", "t_paired", "wilcoxon_paired")) {
         # Nuage de points pour corrélation
         var_x <- input$var_x
         var_y <- input$var_y
@@ -338,6 +399,47 @@ mod_tests_statistiques_server <- function(id, df) {
             yaxis = list(title = var_quant)
           )
         }
+      } else if (type %in% c("anova", "kruskal", "friedman", "ancova", "anova_rep",
+                             "levene", "bartlett", "tukey_hsd", "manova")) {
+        var_q <- input$var_quant_anova
+        var_f <- input$var_factor
+        if (var_f %in% names(d) && var_q %in% names(d)) {
+          plotly::plot_ly(
+            data = d, y = ~.data[[var_q]], color = ~.data[[var_f]], type = "box"
+          ) |> plotly::layout(yaxis = list(title = var_q))
+        }
+      } else if (type == "shapiro") {
+        qq <- stats::qqnorm(d[[input$var_quant]], plot.it = FALSE)
+        plotly::plot_ly(x = qq$x, y = qq$y, type = "scatter", mode = "markers") |>
+          plotly::layout(xaxis = list(title = "Quantiles théoriques"),
+                         yaxis = list(title = "Quantiles observés"))
+      } else if (type == "ks_test") {
+        p_ks <- plotly::plot_ly()
+        vals <- split(d[[input$var_quant]], d[[input$var_binaire]])
+        for (nm in names(vals)) {
+          ec <- stats::ecdf(vals[[nm]])
+          xs <- sort(unique(vals[[nm]]))
+          p_ks <- plotly::add_lines(p_ks, x = xs, y = ec(xs), name = nm)
+        }
+        p_ks |> plotly::layout(xaxis = list(title = input$var_quant),
+                               yaxis = list(title = "ECDF"))
+      } else if (type %in% c("chi2", "fisher", "mcnemar", "prop2")) {
+        va <- input$var_chi2_a; vb <- input$var_chi2_b
+        if (va %in% names(d) && vb %in% names(d)) {
+          tab <- as.data.frame(table(d[[va]], d[[vb]]))
+          plotly::plot_ly(tab, x = ~Var2, y = ~Freq, color = ~Var1, type = "bar") |>
+            plotly::layout(barmode = "group", xaxis = list(title = vb),
+                           yaxis = list(title = "Effectif"))
+        }
+      } else if (type == "cochran_q") {
+        vb <- input$var_cq_bin; vc <- input$var_cq_cond
+        if (vb %in% names(d) && vc %in% names(d)) {
+          agg <- stats::aggregate(d[[vb]], by = list(cond = d[[vc]]), mean)
+          names(agg) <- c("cond", "prop")
+          plotly::plot_ly(agg, x = ~cond, y = ~prop, type = "bar",
+                          marker = list(color = "#2980b9")) |>
+            plotly::layout(yaxis = list(title = "Proportion de succès"))
+        }
       } else {
         plotly::plot_ly() |> plotly::add_annotations(
           text = "Visualisation non disponible pour ce type de test",
@@ -355,9 +457,11 @@ mod_tests_statistiques_server <- function(id, df) {
       type <- res$type
       
       if (type == "chi2") {
-        # Tableau de contingence
-        if (input$var_binaire %in% names(d) && input$var_factor %in% names(d)) {
-          tab <- table(d[[input$var_binaire]], d[[input$var_factor]])
+        # Tableau de contingence (variables du panneau chi2)
+        va <- input$var_chi2_a %||% input$var_binaire
+        vb <- input$var_chi2_b %||% input$var_factor
+        if (va %in% names(d) && vb %in% names(d)) {
+          tab <- table(d[[va]], d[[vb]])
           as.data.frame.matrix(tab)
         }
       } else {
@@ -683,5 +787,133 @@ run_correlation <- function(df, var_x, var_y, method) {
     df = test$parameter,
     interpretation_significant = paste0("Corrélation ", force, " et ", direction, " entre les variables (r = ", round(test$estimate, 3), ")."),
     interpretation_nonsignificant = "Pas de corrélation significative entre les variables."
+  )
+}
+
+# ── Tests ajoutés (complétude de la batterie) ───────────────────────────────
+
+run_ancova <- function(df, var_quant, var_factor, var_cov) {
+  if (!all(c(var_quant, var_factor, var_cov) %in% names(df))) {
+    return(list(erreur = "Variables non trouvées (Y, facteur, covariable requises)"))
+  }
+  d <- df[complete.cases(df[, c(var_quant, var_factor, var_cov)]), ]
+  if (nrow(d) < 10) return(list(erreur = "Données complètes insuffisantes (min 10)"))
+  fit <- tryCatch(lm(as.formula(paste(var_quant, "~", var_factor, "+", var_cov)),
+                     data = d), error = function(e) NULL)
+  if (is.null(fit)) return(list(erreur = "Échec du modèle ANCOVA"))
+  fit0 <- lm(as.formula(paste(var_quant, "~", var_cov)), data = d)
+  a <- suppressWarnings(stats::anova(fit0, fit))
+  list(
+    test = a,
+    p_value = a[2, "Pr(>F)"],
+    statistic = a[2, "F"],
+    df = paste(a[2, "Df"], ",", a[1, "Res.Df"] + a[2, "Df"]),
+    interpretation_significant = "Effet du facteur significatif après ajustement sur la covariable.",
+    interpretation_nonsignificant = "Pas d'effet du facteur après ajustement sur la covariable."
+  )
+}
+
+run_anova_rep <- function(df, var_quant, var_factor, var_sujet) {
+  if (!all(c(var_quant, var_factor, var_sujet) %in% names(df))) {
+    return(list(erreur = "Variables non trouvées (Y, facteur, sujet requis)"))
+  }
+  d <- df[complete.cases(df[, c(var_quant, var_factor, var_sujet)]), ]
+  if (nrow(d) < 6 || length(unique(d[[var_sujet]])) < 2) {
+    return(list(erreur = "Données appariées insuffisantes"))
+  }
+  form <- as.formula(paste(var_quant, "~", var_factor, "+ Error(",
+                           var_sujet, "/", var_factor, ")"))
+  fit <- tryCatch(aov(form, data = d), error = function(e) NULL)
+  if (is.null(fit)) return(list(erreur = "Échec de l'ANOVA à mesures répétées"))
+  sm <- summary(fit)
+  # Le strate du facteur répété est nommé "Error: <sujet>:<facteur>"
+  nm_strate <- grep(var_factor, names(sm), value = TRUE)
+  tab <- if (length(nm_strate)) sm[[nm_strate[1]]][[1]] else sm[["Error: Within"]][[1]]
+  idx <- which(rownames(tab) == var_factor)
+  if (!length(idx)) idx <- grep(var_factor, rownames(tab))[1]
+  list(
+    test = sm,
+    p_value = tab[idx, "Pr(>F)"],
+    statistic = tab[idx, "F value"],
+    df = paste(tab[idx, "Df"], ",", tab["Residuals", "Df"]),
+    interpretation_significant = "Effet intra-sujet significatif du facteur répété.",
+    interpretation_nonsignificant = "Pas d'effet intra-sujet significatif du facteur répété."
+  )
+}
+
+run_wilcoxon_paired <- function(df, var_x, var_y) {
+  if (!all(c(var_x, var_y) %in% names(df))) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  d <- df[complete.cases(df[, c(var_x, var_y)]), ]
+  if (nrow(d) < 3) return(list(erreur = "Au moins 3 paires complètes requises"))
+  test <- suppressWarnings(stats::wilcox.test(d[[var_x]], d[[var_y]], paired = TRUE))
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    df = NA,
+    interpretation_significant = "Différence appariée significative entre les deux mesures (Wilcoxon signé).",
+    interpretation_nonsignificant = "Pas de différence appariée significative (Wilcoxon signé)."
+  )
+}
+
+run_cochran_q <- function(df, var_bin, var_cond, var_sujet) {
+  if (!all(c(var_bin, var_cond, var_sujet) %in% names(df))) {
+    return(list(erreur = "Variables non trouvées (sujet, condition, issue requises)"))
+  }
+  d <- df[complete.cases(df[, c(var_bin, var_cond, var_sujet)]), ]
+  mat <- tryCatch(
+    as.matrix(stats::xtabs(
+      stats::as.formula(paste(var_bin, "~", var_sujet, "+", var_cond)),
+      data = d)),
+    error = function(e) NULL)
+  if (is.null(mat) || ncol(mat) < 2 || nrow(mat) < 2) {
+    return(list(erreur = "Format apparié invalide pour Cochran Q"))
+  }
+  storage.mode(mat) <- "numeric"
+  mat[is.na(mat)] <- 0
+  mat[mat != 0] <- 1
+  k <- ncol(mat); N <- nrow(mat)
+  pj <- colSums(mat); ri <- rowSums(mat)
+  denom <- k * sum(ri) - sum(ri^2)
+  if (denom <= 0) return(list(erreur = "Q de Cochran non calculable (dénominateur nul)"))
+  Q <- (k - 1) * (k * sum(pj^2) - sum(pj)^2) / denom
+  dfree <- k - 1
+  p_val <- stats::pchisq(Q, dfree, lower.tail = FALSE)
+  test <- structure(list(statistic = Q, parameter = dfree, p.value = p_val),
+                    class = "htest")
+  list(
+    test = test,
+    p_value = p_val,
+    statistic = Q,
+    df = dfree,
+    interpretation_significant = "Proportions significativement différentes entre conditions appariées (Q de Cochran).",
+    interpretation_nonsignificant = "Pas de différence significative entre conditions appariées (Q de Cochran)."
+  )
+}
+
+run_prop2 <- function(df, var_bin, var_factor) {
+  if (!all(c(var_bin, var_factor) %in% names(df))) {
+    return(list(erreur = "Variables non trouvées"))
+  }
+  d <- df[complete.cases(df[, c(var_bin, var_factor)]), ]
+  vals <- sort(unique(as.character(d[[var_bin]])))
+  if (length(vals) != 2) {
+    return(list(erreur = "La variable d'issue doit avoir exactement 2 modalités"))
+  }
+  succ <- vals[2]
+  grp <- as.character(d[[var_factor]])
+  x <- tapply(as.character(d[[var_bin]]) == succ, grp, sum)
+  nn <- tapply(as.character(d[[var_bin]]), grp, length)
+  if (length(x) < 2) return(list(erreur = "Au moins 2 groupes requis"))
+  test <- suppressWarnings(stats::prop.test(x, nn))
+  list(
+    test = test,
+    p_value = test$p.value,
+    statistic = test$statistic,
+    df = test$parameter,
+    interpretation_significant = "Proportions significativement différentes entre groupes.",
+    interpretation_nonsignificant = "Pas de différence significative de proportions entre groupes."
   )
 }
