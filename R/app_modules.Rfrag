@@ -219,7 +219,7 @@
     )
 
     # Données
-    mod_qualite_server("qualite", con = con, df = df)
+    mod_qualite_server("qualite", df = df)
     mod_dhis2_export_server("dhis2_export", df = df)
 
     # Rapports

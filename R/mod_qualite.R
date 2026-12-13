@@ -60,6 +60,8 @@ mod_qualite_ui <- function(id) {
         bs4Dash::bs4Card(
           title = shiny::tagList(shiny::icon("exclamation-triangle"), " Problèmes détectés"),
           status = "danger", solidHeader = TRUE, width = 12,
+          shiny::downloadButton(ns("dl_problemes"), "Exporter les problèmes (CSV)",
+                                class = "btn-sm btn-outline-danger mb-2"),
           DT::DTOutput(ns("table_problemes"))
         )
       )
@@ -87,111 +89,153 @@ mod_qualite_ui <- function(id) {
 
 #' Serveur du module Qualité
 #' @param id Namespace
-#' @param con Reactive — connexion DB
 #' @param df Reactive — tibble de cas
 #' @export
-mod_qualite_server <- function(id, con, df) {
+mod_qualite_server <- function(id, df) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
     # Résultats des contrôles
     controles_result <- shiny::eventReactive(input$btn_verifier, {
       d <- df()
-      shiny::req(nrow(d) > 0)
-      
-      problemes <- data.frame(
-        type = character(),
-        severite = character(),
-        description = character(),
-        ligne = integer(),
-        stringsAsFactors = FALSE
+      shiny::validate(shiny::need(nrow(d) > 0,
+        "Aucune donnée chargée — importez un jeu de données."))
+
+      blocs <- list()
+      ajoute <- function(type, sev, desc, lignes) {
+        lignes <- as.integer(lignes)
+        lignes <- lignes[!is.na(lignes)]
+        if (length(lignes) == 0) return(invisible(NULL))
+        blocs[[length(blocs) + 1]] <<- data.frame(
+          type = type, severite = sev, description = desc, ligne = lignes,
+          stringsAsFactors = FALSE)
+        invisible(NULL)
+      }
+
+      # Colonnes requises (résolues via le dictionnaire de candidats)
+      requis <- list(
+        date = c("date", "date_consultation", "date_inclusion"),
+        district = c("district_nom", "district_sanitaire", "district"),
+        cas_confirmes = c("cas_confirmes", "cas_positif", "cas")
       )
-      
-      # Contrôle de complétude
+      res_cols <- lapply(requis, function(cand) dash_col(d, cand))
+      for (nm in names(requis)) {
+        if (is.null(res_cols[[nm]])) {
+          ajoute("Complétude", "Erreur",
+                 paste0("Colonne requise absente : ", nm), 0L)
+        }
+      }
+
+      # ── Complétude ────────────────────────────────────────────────────────
       if (input$type_controle %in% c("all", "completude")) {
-        cols_requises <- c("date", "district_id", "cas_confirmes")
-        for (col in cols_requises) {
-          if (col %in% names(d)) {
-            na_rows <- which(is.na(d[[col]]))
-            if (length(na_rows) > 0) {
-              problemes <- rbind(problemes, data.frame(
-                type = "Complétude",
-                severite = "Erreur",
-                description = paste0("Valeur manquante dans ", col),
-                ligne = na_rows,
-                stringsAsFactors = FALSE
-              ))
-            }
+        for (col in unique(unlist(res_cols))) {
+          if (!is.null(col)) {
+            ajoute("Complétude", "Erreur", paste0("Valeur manquante dans ", col),
+                   which(is.na(d[[col]])))
           }
         }
+        ajoute("Complétude", "Avertissement", "Ligne strictement dupliquée",
+               which(duplicated(d)))
       }
-      
-      # Contrôle de cohérence
+
+      # ── Cohérence ─────────────────────────────────────────────────────────
       if (input$type_controle %in% c("all", "coherence")) {
-        # TPR > 1
-        if ("tpr" %in% names(d)) {
-          invalid_tpr <- which(d$tpr > 1 | d$tpr < 0)
-          if (length(invalid_tpr) > 0) {
-            problemes <- rbind(problemes, data.frame(
-              type = "Cohérence",
-              severite = "Erreur",
-              description = "TPR hors limites [0,1]",
-              ligne = invalid_tpr,
-              stringsAsFactors = FALSE
-            ))
+        col_tpr <- dash_col(d, c("tpr"))
+        if (!is.null(col_tpr)) {
+          v <- suppressWarnings(as.numeric(d[[col_tpr]]))
+          ajoute("Cohérence", "Erreur", "TPR hors limites [0,1]",
+                 which(!is.na(v) & (v > 1 | v < 0)))
+        }
+        cas_col <- res_cols$cas_confirmes
+        test_col <- dash_col(d, c("cas_testes"))
+        if (!is.null(cas_col) && !is.null(test_col)) {
+          ajoute("Cohérence", "Erreur", "Cas confirmés > cas testés",
+                 which(suppressWarnings(as.numeric(d[[cas_col]])) >
+                       suppressWarnings(as.numeric(d[[test_col]]))))
+        }
+        dec_col <- dash_col(d, c("deces"))
+        if (!is.null(cas_col) && !is.null(dec_col)) {
+          ajoute("Cohérence", "Erreur", "Décès > cas confirmés",
+                 which(suppressWarnings(as.numeric(d[[dec_col]])) >
+                       suppressWarnings(as.numeric(d[[cas_col]]))))
+        }
+        for (cc in c(cas_col, test_col, dec_col)) {
+          if (!is.null(cc)) {
+            ajoute("Cohérence", "Erreur", paste0("Valeur négative dans ", cc),
+                   which(suppressWarnings(as.numeric(d[[cc]])) < 0))
           }
         }
-        
-        # Cas confirmés > cas testés
-        if (all(c("cas_confirmes", "cas_testes") %in% names(d))) {
-          invalid_cas <- which(d$cas_confirmes > d$cas_testes)
-          if (length(invalid_cas) > 0) {
-            problemes <- rbind(problemes, data.frame(
-              type = "Cohérence",
-              severite = "Erreur",
-              description = "Cas confirmés > cas testés",
-              ligne = invalid_cas,
-              stringsAsFactors = FALSE
-            ))
-          }
+        date_col <- res_cols$date
+        if (!is.null(date_col)) {
+          dates_v <- suppressWarnings(as.Date(d[[date_col]]))
+          ajoute("Cohérence", "Avertissement", "Date dans le futur",
+                 which(!is.na(dates_v) & dates_v > Sys.Date() + 1))
         }
       }
-      
-      # Contrôle de plausibilité
+
+      # ── Plausibilité ──────────────────────────────────────────────────────
       if (input$type_controle %in% c("all", "plausibilite")) {
-        # Valeurs extrêmes
-        if ("cas_confirmes" %in% names(d)) {
-          q99 <- quantile(d$cas_confirmes, 0.99, na.rm = TRUE)
-          extremes <- which(d$cas_confirmes > q99 * 2)
-          if (length(extremes) > 0) {
-            problemes <- rbind(problemes, data.frame(
-              type = "Plausibilité",
-              severite = "Avertissement",
-              description = "Valeur extrême (cas_confirmes)",
-              ligne = extremes,
-              stringsAsFactors = FALSE
-            ))
-          }
+        cas_col <- res_cols$cas_confirmes
+        if (!is.null(cas_col)) {
+          v <- suppressWarnings(as.numeric(d[[cas_col]]))
+          q99 <- stats::quantile(v, 0.99, na.rm = TRUE)
+          ajoute("Plausibilité", "Avertissement", "Valeur extrême (cas_confirmes)",
+                 which(!is.na(v) & v > q99 * 2))
+        }
+        age_col <- dash_col(d, c("age"))
+        if (!is.null(age_col)) {
+          v <- suppressWarnings(as.numeric(d[[age_col]]))
+          ajoute("Plausibilité", "Avertissement", "Âge hors limites [0,120] ans",
+                 which(!is.na(v) & (v < 0 | v > 120)))
+        }
+        temp_col <- dash_col(d, c("temperature", "temperature_axillaire_c"))
+        if (!is.null(temp_col)) {
+          v <- suppressWarnings(as.numeric(d[[temp_col]]))
+          ajoute("Plausibilité", "Avertissement", "Température hors limites [30,45] °C",
+                 which(!is.na(v) & (v < 30 | v > 45)))
         }
       }
-      
-      # Score global
-      n_erreurs <- sum(problemes$severite == "Erreur")
-      n_avert <- sum(problemes$severite == "Avertissement")
-      score <- max(0, 100 - n_erreurs * 5 - n_avert * 2)
-      
+
+      problemes <- if (length(blocs)) do.call(rbind, blocs) else data.frame(
+        type = character(), severite = character(),
+        description = character(), ligne = integer(),
+        stringsAsFactors = FALSE)
+
+      # Score : lignes distinctes (une ligne en erreur coûte 100/N points,
+      # un avertissement la moitié) — jamais négatif, jamais > 100.
+      lignes_err <- unique(problemes$ligne[problemes$severite == "Erreur" &
+                                           problemes$ligne > 0])
+      lignes_avt <- unique(problemes$ligne[problemes$severite == "Avertissement" &
+                                          problemes$ligne > 0])
+      score <- max(0, min(100, round(
+        100 * (1 - (length(lignes_err) + 0.5 * length(lignes_avt)) / nrow(d)))))
+
       list(
         problemes = problemes,
         score = score,
-        n_erreurs = n_erreurs,
-        n_avertissements = n_avert,
-        n_valides = nrow(d) - nrow(problemes)
+        n_erreurs = sum(problemes$severite == "Erreur"),
+        n_avertissements = sum(problemes$severite == "Avertissement"),
+        n_valides = length(setdiff(seq_len(nrow(d)),
+                                   unique(problemes$ligne[problemes$ligne > 0]))),
+        n_lignes = nrow(d)
       )
     })
-    
+
+    output$dl_problemes <- shiny::downloadHandler(
+      filename = function() paste0("problemes_qualite_", Sys.Date(), ".csv"),
+      content = function(file) {
+        res <- tryCatch(controles_result(), error = function(e) NULL)
+        tbl <- if (!is.null(res)) res$problemes else
+          data.frame(Message = "Lancez d'abord les vérifications.")
+        utils::write.csv(tbl, file, row.names = FALSE)
+      }
+    )
+
     # Score global
     output$score_global <- shiny::renderUI({
       res <- controles_result()
+      shiny::validate(shiny::need(!is.null(res),
+        "Lancez les vérifications avec le bouton ci-dessus."))
       
       couleur <- if (res$score >= 90) "success" else if (res$score >= 70) "warning" else "danger"
       
@@ -206,6 +250,8 @@ mod_qualite_server <- function(id, con, df) {
     # Nombre d'erreurs
     output$nb_erreurs <- shiny::renderUI({
       res <- controles_result()
+      shiny::validate(shiny::need(!is.null(res),
+        "Lancez les vérifications avec le bouton ci-dessus."))
       
       bs4Dash::bs4ValueBox(
         value = res$n_erreurs,
@@ -218,6 +264,8 @@ mod_qualite_server <- function(id, con, df) {
     # Nombre d'avertissements
     output$nb_avertissements <- shiny::renderUI({
       res <- controles_result()
+      shiny::validate(shiny::need(!is.null(res),
+        "Lancez les vérifications avec le bouton ci-dessus."))
       
       bs4Dash::bs4ValueBox(
         value = res$n_avertissements,
@@ -230,6 +278,8 @@ mod_qualite_server <- function(id, con, df) {
     # Nombre de validés
     output$nb_valides <- shiny::renderUI({
       res <- controles_result()
+      shiny::validate(shiny::need(!is.null(res),
+        "Lancez les vérifications avec le bouton ci-dessus."))
       
       bs4Dash::bs4ValueBox(
         value = res$n_valides,
@@ -242,6 +292,8 @@ mod_qualite_server <- function(id, con, df) {
     # Tableau des problèmes
     output$table_problemes <- DT::renderDT({
       res <- controles_result()
+      shiny::validate(shiny::need(!is.null(res),
+        "Lancez les vérifications avec le bouton ci-dessus."))
       
       if (nrow(res$problemes) == 0) {
         return(data.frame(Message = "Aucun problème détecté"))
@@ -289,7 +341,8 @@ mod_qualite_server <- function(id, con, df) {
         x = ~reorder(Colonne, Completude),
         y = ~Completude,
         type = "bar",
-        marker = list(color = "#1C9950")
+        marker = list(color = ifelse(df_comp$Completude < 80, "#c0392b",
+                                     ifelse(df_comp$Completude < 95, "#e67e22", "#1C9950")))
       ) |> plotly::layout(
         xaxis = list(title = "", tickangle = -45),
         yaxis = list(title = "% complétude", range = c(0, 100))
@@ -299,6 +352,8 @@ mod_qualite_server <- function(id, con, df) {
     # Plot erreurs
     output$plot_erreurs <- plotly::renderPlotly({
       res <- controles_result()
+      shiny::validate(shiny::need(!is.null(res),
+        "Lancez les vérifications avec le bouton ci-dessus."))
       
       if (nrow(res$problemes) == 0) {
         return(plotly::plot_ly() |> plotly::add_annotations(
