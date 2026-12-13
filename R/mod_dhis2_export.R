@@ -16,7 +16,7 @@ construire_adx <- function(df, data_set = "malaria_ds",
                             org_unit_map = list()) {
   # Agréger par district-mois
   df_agg <- df |>
-    dplyr::mutate(period = format(date, "%Y%m")) |>
+    dplyr::mutate(period = format(as.Date(date), "%Y%m")) |>
     dplyr::group_by(district_id, district_nom, period) |>
     dplyr::summarise(
       cas_confirmes    = sum(cas_confirmes,    na.rm = TRUE),
@@ -25,6 +25,9 @@ construire_adx <- function(df, data_set = "malaria_ds",
       cas_hospitalises = sum(cas_hospitalises, na.rm = TRUE),
       .groups = "drop"
     )
+
+  # Exclure les lignes sans aucune unité d'organisation exploitable
+  df_agg <- df_agg[!is.na(df_agg$district_id) | !is.na(df_agg$district_nom), ]
 
   # Échappement XML des valeurs interpolées (noms d'unités, identifiants)
   echappe_xml <- function(x) {
@@ -42,7 +45,14 @@ construire_adx <- function(df, data_set = "malaria_ds",
 
     values <- lapply(seq_len(nrow(rows)), function(i) {
       r  <- rows[i, ]
-      ou <- echappe_xml(org_unit_map[[r$district_nom]] %||% r$district_id)
+      ou_brut <- org_unit_map[[r$district_nom]]
+      if (is.null(ou_brut) || is.na(ou_brut) || !nzchar(as.character(ou_brut)))
+        ou_brut <- r$district_id
+      if (is.null(ou_brut) || is.na(ou_brut) || !nzchar(as.character(ou_brut)))
+        ou_brut <- r$district_nom
+      if (is.null(ou_brut) || is.na(ou_brut) || !nzchar(as.character(ou_brut)))
+        return("")
+      ou <- echappe_xml(ou_brut)
 
       paste0(
         sprintf('    <dataValue dataElement="mal_confirmed" period="%s" orgUnit="%s" value="%s"/>\n', period, ou, r$cas_confirmes),
@@ -235,7 +245,7 @@ mod_dhis2_export_ui <- function(id) {
 #' @param id Namespace
 #' @param df Reactive — tibble de cas
 #' @export
-mod_dhis2_export_server <- function(id, df) {
+mod_dhis2_export_server <- function(id, df, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -254,80 +264,111 @@ mod_dhis2_export_server <- function(id, df) {
     df_export <- shiny::reactive({
       d <- df()
       shiny::req(nrow(d) > 0)
-      d <- d |> dplyr::filter(
-        date >= input$exp_dates[1],
-        date <= input$exp_dates[2]
-      )
+      dates_exp <- input$exp_dates
+      if (length(dates_exp) == 2 && !any(is.na(dates_exp))) {
+        d <- d |> dplyr::filter(
+          date >= dates_exp[1],
+          date <= dates_exp[2]
+        )
+      }
       dists <- input$exp_districts[nzchar(input$exp_districts %||% "")]
       if (length(dists) > 0) d <- d |> dplyr::filter(district_nom %in% dists)
       d
     })
 
-    # ── Push DHIS2 ────────────────────────────────────────────────────────
+    # ── Push DHIS2 (async worker : l'envoi réseau ne bloque plus le thread) ──
     shiny::observeEvent(input$btn_push_dhis2, sans_erreur(function() {
+      if (!is.null(rv_global) &&
+          !verifier_droits(rv_global, "dhis2_export", "can_export")) {
+        shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
+          text = "Votre rôle ne permet pas l'export DHIS2.", type = "error")
+        return()
+      }
       d <- df_export()
       shiny::req(nrow(d) > 0)
 
-      # ── Validation des champs avant tout appel réseau ───────────────────
-      server_url <- trimws(input$d2_server %||% "")
+      cols_adx <- c("date", "district_id", "district_nom",
+                    "cas_confirmes", "cas_testes", "deces", "cas_hospitalises")
+      manquantes <- setdiff(cols_adx, names(d))
+      if (length(manquantes)) {
+        output$dhis2_result <- shiny::renderUI(
+          shiny::div(class = "alert alert-danger",
+            shiny::icon("times-circle"), " ",
+            paste0("Colonnes requises manquantes pour l'ADX : ",
+                   paste(manquantes, collapse = ", ")))
+        )
+        return()
+      }
 
-      shiny::withProgress(message = "Construction ADX…", value = 0.3, {
-        adx <- construire_adx(d, trimws(input$d2_dataset %||% "malaria_ds"))
-        shiny::setProgress(0.5)
+      server_url <- sub("/+$", "", trimws(input$d2_server %||% ""))
+      adx <- tryCatch(
+        construire_adx(d, trimws(input$d2_dataset %||% "malaria_ds")),
+        error = function(e) NULL)
+      if (is.null(adx)) {
+        output$dhis2_result <- shiny::renderUI(
+          shiny::div(class = "alert alert-danger",
+            shiny::icon("times-circle"), " ",
+            "Construction ADX impossible — vérifiez les colonnes date/district/cas.")
+        )
+        return()
+      }
+      output$adx_preview <- shiny::renderText(substr(adx, 1, 3000))
 
-        # Aperçu ADX disponible même sans URL
-        output$adx_preview <- shiny::renderText(substr(adx, 1, 3000))
+      if (!nzchar(server_url)) {
+        output$dhis2_result <- shiny::renderUI(
+          shiny::div(class = "alert alert-warning",
+            shiny::icon("exclamation-triangle"),
+            " Aperçu ADX généré. Renseignez l'URL DHIS2 pour pousser les données.")
+        )
+        return()
+      }
+      if (!grepl("^https?://", server_url)) {
+        output$dhis2_result <- shiny::renderUI(
+          shiny::div(class = "alert alert-danger",
+            shiny::icon("times-circle"),
+            " URL invalide — doit commencer par http:// ou https://")
+        )
+        return()
+      }
 
-        if (!nzchar(server_url)) {
-          output$dhis2_result <- shiny::renderUI(
-            shiny::div(class = "alert alert-warning",
-              shiny::icon("exclamation-triangle"),
-              " Aperçu ADX généré. Renseignez l'URL DHIS2 pour pousser les données.")
-          )
-          shiny::setProgress(1)
-          return()
-        }
-
-        # Validation URL basique
-        if (!grepl("^https?://", server_url)) {
-          output$dhis2_result <- shiny::renderUI(
-            shiny::div(class = "alert alert-danger",
-              shiny::icon("times-circle"),
-              " URL invalide — doit commencer par http:// ou https://")
-          )
-          shiny::setProgress(1)
-          return()
-        }
-
-        shiny::setProgress(0.7, message = "Envoi vers DHIS2…")
-
-        result <- tryCatch(
-          pousser_dhis2(
-            server_url,
-            trimws(input$d2_user %||% ""),
-            input$d2_pass %||% "",
-            adx,
-            isTRUE(input$d2_dryrun)
-          ),
+      usr_d2 <- trimws(input$d2_user %||% "")
+      pwd_d2 <- input$d2_pass %||% ""
+      dry_d2 <- isTRUE(input$d2_dryrun)
+      shinyjs::disable("btn_push_dhis2")
+      promises::future_promise({
+        tryCatch(
+          pousser_dhis2(server_url, usr_d2, pwd_d2, adx, dry_d2),
           error = function(e) list(status = 0L,
                                    body = list(message = conditionMessage(e)))
         )
-        shiny::setProgress(1)
-
-        ok <- isTRUE(result$status %in% c(200L, 201L))
-        output$dhis2_result <- shiny::renderUI(
-          shiny::div(
-            class = if (ok) "alert alert-success" else "alert alert-danger",
-            shiny::icon(if (isTRUE(ok)) "check-circle" else "times-circle"), " ",
-            if (ok)
-              glue::glue("Push réussi (HTTP {result$status})",
-                         "{if (isTRUE(input$d2_dryrun)) ' — MODE SIMULATION' else ''}")
-            else
-              glue::glue("Échec (HTTP {result$status}) : {result$body$message %||% 'erreur inconnue'}")
-          )
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(result) {
+            shinyjs::enable("btn_push_dhis2")
+            ok <- isTRUE(result$status %in% c(200L, 201L))
+            output$dhis2_result <- shiny::renderUI(
+              shiny::div(
+                class = if (ok) "alert alert-success" else "alert alert-danger",
+                shiny::icon(if (isTRUE(ok)) "check-circle" else "times-circle"), " ",
+                if (ok)
+                  glue::glue("Push réussi (HTTP {result$status})",
+                             "{if (dry_d2) ' — MODE SIMULATION' else ''}")
+                else
+                  glue::glue("Échec (HTTP {result$status}) : {result$body$message %||% 'erreur inconnue'}")
+              )
+            )
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            shinyjs::enable("btn_push_dhis2")
+            logger::log_error("[DHIS2-EXPORT] worker push : {conditionMessage(e)}")
+            output$dhis2_result <- shiny::renderUI(
+              shiny::div(class = "alert alert-danger",
+                shiny::icon("times-circle"), " ",
+                paste0("Échec (HTTP 0) : ", conditionMessage(e)))
+            )
+          })
         )
-      })
-    }, session, titre = "Push DHIS2 impossible", contexte = "[DHIS2-EXPORT] push"))
+    }, session, titre = "Push DHIS2 impossible", contexte = "[DHIS2-EXPORT] push (async)"))
 
     # ── Handlers de téléchargement ────────────────────────────────────────
     output$dl_csv <- shiny::downloadHandler(
@@ -387,7 +428,7 @@ mod_dhis2_export_server <- function(id, df) {
         glue::glue("malaria_DHIS2_import_{Sys.Date()}.csv"),
       content = function(file) {
         d <- df_export() |>
-          dplyr::mutate(period = format(date, "%Y%m")) |>
+          dplyr::mutate(period = format(as.Date(date), "%Y%m")) |>
           dplyr::group_by(district_id, period) |>
           dplyr::summarise(
             cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
