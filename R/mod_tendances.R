@@ -44,11 +44,9 @@ mod_tendances_ui <- function(id) {
                 ns("comparaison"),
                 "Afficher",
                 choices = c(
-                  "Tendance" = "trend",
-                  "Moyenne mobile" = "ma",
-                  "Année précédente" = "prev_year"
+                  "Moyenne mobile" = "ma"
                 ),
-                selected = c("trend", "ma"),
+                selected = "ma",
                 justified = TRUE
               )
             ),

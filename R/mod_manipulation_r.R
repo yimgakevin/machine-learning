@@ -230,7 +230,7 @@ mod_manipulation_r_ui <- function(id) {
 #' @param id Namespace
 #' @param df Reactive contenant le data.frame
 #' @export
-mod_manipulation_r_server <- function(id, df = NULL) {
+mod_manipulation_r_server <- function(id, df = NULL, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -304,6 +304,13 @@ mod_manipulation_r_server <- function(id, df = NULL) {
 
     # ── Exécution du code ──────────────────────────────────────────────────
     run_code <- function() {
+      if (!is.null(rv_global) && !verifier_droits(rv_global, "manipulation_r")) {
+        exec_msg(shiny::div(
+          class = "alert alert-danger",
+          shiny::icon("lock"), " Accès refusé : module non autorisé pour votre rôle."
+        ))
+        return()
+      }
       code <- input$code_editor
       if (is.null(code) || trimws(code) == "") {
         exec_msg(shiny::div(

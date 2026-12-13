@@ -43,15 +43,6 @@ mod_ts_forecast_ui <- function(id) {
           
           shiny::hr(),
           
-          # Regroupement (optionnel)
-          shiny::h5(shiny::icon("layer-group"), " Regrouper par (optionnel)"),
-          mod_selecteur_variables_ui(
-            ns("var_groupe"),
-            label = NULL,
-            multiple = TRUE,
-            types_autorises = c("categoriel", "identifiant")
-          ),
-          
           shiny::hr(),
           
           # Fréquence
@@ -84,7 +75,6 @@ mod_ts_forecast_ui <- function(id) {
               "ARIMA" = "arima",
               "ETS" = "ets",
               "TBATS" = "tbats",
-              "Prophet" = "prophet",
               "Ensemble" = "ensemble"
             ),
             multiple = TRUE,
@@ -135,11 +125,6 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
       types_autorises = c("numerique")
     )
     
-    var_groupe <- mod_selecteur_variables_server(
-      "var_groupe",
-      metadata_r = metadata_r,
-      types_autorises = c("categoriel", "identifiant")
-    )
     
     # === Détection automatique de la fréquence ===
     frequence_detectee <- shiny::reactive({

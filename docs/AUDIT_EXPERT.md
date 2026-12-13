@@ -359,7 +359,11 @@ Seed démo (arité `hasher_mdp` + gate production `MALARIA_ENABLE_DEMO`), cache 
 carte interactive, colonnes TPR/Décès carte statique, export carte décisionnelle
 (`classe`), multivariée (statut orphelin, `n_clust` dédoublonné, exports), tests
 statistiques (10 cas câblés), KPI TES fabriqués gatés + RRR réel, bras TES dynamiques,
-NAMESPACE purgé des exports Audit — voir commits du 2026-12-12.
+NAMESPACE purgé des exports Audit, gating serveur des handlers sensibles
+(`verifier_droits`), métriques Prédictions construites dans le worker, backtest
+forecast aligné, push DHIS2 filtré — voir commits du 2026-12-12.
+`R CMD check` sur archive HEAD : **0 ERROR, 4 WARNINGs, 3 NOTEs** (détail §8) ;
+notes LICENSE/dépendances résolues par le chantier ci-dessus.
 
 ### C. Passe complémentaire (groupes Études et Données/IA/V2)
 Revues spécialisées intégrées le 2026-12-12 : constats détaillés reversés en §3–§7

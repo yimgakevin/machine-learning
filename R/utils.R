@@ -491,6 +491,25 @@ compteurs_snapshot <- function() {
   as.list(.compteurs_app)
 }
 
+#' Vérifie côté serveur que le rôle courant autorise un module (et un droit)
+#'
+#' Le masquage de la sidebar n'est que cosmétique : les serveurs sont montés
+#' pour toutes les sessions. Les handlers sensibles (import en base, console R,
+#' agent IA, admin) doivent donc revérifier le droit ici.
+#' @param rv_global État global de l'application
+#' @param module_id Identifiant du module (sidebar)
+#' @param flag Droit requis dans `user$permissions` (ex. "can_import"), ou NULL
+#' @return TRUE si le module (et le droit) sont autorisés pour le rôle courant
+#' @export
+verifier_droits <- function(rv_global, module_id, flag = NULL) {
+  user <- tryCatch(rv_global$user, error = function(e) NULL)
+  if (is.null(user)) return(FALSE)
+  mods <- user$permissions$modules %||% character(0)
+  if (!module_id %in% mods) return(FALSE)
+  if (!is.null(flag)) return(isTRUE(user$permissions[[flag]]))
+  TRUE
+}
+
 # ── Cookie de mémorisation HttpOnly (endpoint compagnon httpuv) ───────────
 # Le jeton de reconnexion est posé par le serveur (Set-Cookie HttpOnly via
 # un petit endpoint POST intercepte avant le handler Shiny), jamais en JS :

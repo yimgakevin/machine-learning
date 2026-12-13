@@ -86,7 +86,7 @@
     # ── Appels des modules serveur ───────────────────────────────────────────
 
     # Import
-    mod_import_server("import", con = con, on_import = function() {
+    mod_import_server("import", con = con, rv_global = rv_global, on_import = function() {
       rv_global$data_imported <- TRUE
       trigger_refresh(trigger_refresh() + 1L)
     })
@@ -105,7 +105,8 @@
       "manipulation_r",
       df = shiny::reactive({
         if (nrow(df_individuel()) > 0) df_individuel() else df()
-      })
+      }),
+      rv_global = rv_global
     )
 
     # Analyses
@@ -136,7 +137,7 @@
     mod_map_decisionnel_server("map_decisionnel", df = df, rv_global = rv_global)
 
     # IA & Prédictions
-    mod_agent_ia_server("agent_ia", r_data = df)
+    mod_agent_ia_server("agent_ia", r_data = df, rv_global = rv_global)
     mod_predictions_server("predictions", df = df)
     mod_ml_predictions_server(
       "ml_predictions",

@@ -38,10 +38,6 @@ dash_generale_ui <- function(id) {
             checkIcon = list(yes = icon("check")),
             status = "primary"
           )),
-          shiny::column(3, shinyWidgets::switchInput(
-            ns("ts_compare"), "Comparer période précédente", value = FALSE,
-            size = "mini", labelWidth = "140px"
-          )),
           shiny::column(2, shinyWidgets::pickerInput(
             ns("ts_lissage"), "Lissage",
             choices = c("Aucun" = 0, "Moyenne 3 points" = 3, "Moyenne 7 points" = 7),

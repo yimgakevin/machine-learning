@@ -77,6 +77,12 @@ mod_admin_server <- function(id, rv_global, con) {
     # Chargement des données de démonstration à la demande
     shiny::observeEvent(input$btn_demo, sans_erreur(function() {
       if (!identical(Sys.getenv("MALARIA_ENABLE_DEMO"), "1")) return()
+      if (!verifier_droits(rv_global, "admin", "can_manage_users")) {
+        shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
+          text = "Rôle insuffisant pour charger les données de démonstration.",
+          type = "error")
+        return()
+      }
       shiny::withProgress(message = "Chargement de la démonstration…", {
         n <- tryCatch(precharger_donnees_csv(con), error = function(e) NULL)
       })

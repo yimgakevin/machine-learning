@@ -114,11 +114,17 @@ backtester <- function(ts_data, methode = "arima", n_folds = 4L, h = 4L) {
   if (n < h * 2 + n_folds) return(NULL)
 
   fn_pred <- switch(methode,
-    "arima"    = prevoir_arima,
-    "ets"      = prevoir_ets,
-    "hw"       = prevoir_hw,
-    "ensemble" = prevoir_ensemble,
-    prevoir_ets
+    "arima"            = prevoir_arima,
+    "ets"              = prevoir_ets,
+    "hw"               = prevoir_hw,
+    "ensemble"         = prevoir_ensemble,
+    "ensemble_pondere" = prevoir_ensemble_pondere,
+    "glm_poisson"      = prevoir_glm_poisson,
+    "glm_nb"           = prevoir_glm_nb,
+    "gam_nb"           = prevoir_gam_nb,
+    "tbats"            = prevoir_tbats,
+    "nnetar"           = prevoir_nnetar,
+    prevoir_ensemble_pondere
   )
 
   resultats <- lapply(seq_len(n_folds), function(k) {
@@ -346,9 +352,7 @@ mod_forecast_ui <- function(id) {
           shiny::div(
             class = "d-flex justify-content-end mt-2",
             shiny::downloadButton(ns("dl_forecast_csv"),
-              "CSV", class = "btn-sm btn-outline-success mr-2"),
-            shiny::downloadButton(ns("dl_forecast_png"),
-              "PNG", class = "btn-sm btn-outline-primary")
+              "CSV", class = "btn-sm btn-outline-success")
           )
         )
       ),

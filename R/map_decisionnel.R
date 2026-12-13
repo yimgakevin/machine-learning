@@ -610,6 +610,19 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       DT::formatRound(dt, c("valeur_A", "valeur_B", "delta"), 2)
     })
 
+    # ── Note de disponibilité INLA (à côté du sélecteur de source) ─────────
+    output$inla_dispo_note <- shiny::renderUI({
+      if (requireNamespace("INLA", quietly = TRUE)) {
+        shiny::div(class = "text-success small mt-1",
+                   shiny::icon("check-circle"),
+                   " INLA disponible : les sources « RR posterior » sont calculables.")
+      } else {
+        shiny::div(class = "text-danger small mt-1",
+                   shiny::icon("triangle-exclamation"),
+                   " INLA non installé : sources INLA indisponibles (données observées uniquement).")
+      }
+    })
+
     # ── Carte statique (PNG / PDF haute résolution) ─────────────────────────
     carte_statique_gg <- shiny::reactive({
       sfz <- shiny::req(sortie_carte())

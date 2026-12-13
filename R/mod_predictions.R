@@ -803,6 +803,22 @@ mod_predictions_server <- function(id, df) {
           y_test_bin, probs_test
         )
 
+        # Métriques complètes pour le tableau senior (régression) ; la partie
+        # classification (metrics_bin) est fusionnée côté UI.
+        metrics_df <- data.frame(
+          categorie = "Régression",
+          metrique = c("RMSE", "MAE", "R-squared"),
+          valeur = c(
+            sqrt(mean((y_test - preds_test)^2, na.rm = TRUE)),
+            mean(abs(y_test - preds_test), na.rm = TRUE),
+            suppressWarnings(cor(y_test, preds_test, use = "complete.obs")^2)
+          ),
+          sens = c("min", "min", "max"),
+          stringsAsFactors = FALSE
+        )
+        roc_df <- tryCatch(.compute_roc_df(y_test_bin, probs_test),
+                           error = function(e) NULL)
+
         # ── Retourner les résultats comme une liste R ordinaire ─────────────
         list(
           model          = model,

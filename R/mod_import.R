@@ -568,7 +568,7 @@ mod_import_ui <- function(id) {
 #' @param con Connexion DBI DuckDB (objet direct, non réactif)
 #' @param on_import Callback après import réussi
 #' @export
-mod_import_server <- function(id, con, on_import = NULL) {
+mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -1054,6 +1054,11 @@ mod_import_server <- function(id, con, on_import = NULL) {
     # IMPORT EN BASE
     # ------------------------------------------------------------------
     shiny::observeEvent(input$btn_import, sans_erreur(function() {
+      if (!is.null(rv_global) && !verifier_droits(rv_global, "import", "can_import")) {
+        shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
+          text = "Votre rôle ne permet pas l'import en base.", type = "error")
+        return()
+      }
       df <- data_mapped()
 
       # Garde-fou : données non encore analysées

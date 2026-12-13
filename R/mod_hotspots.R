@@ -23,7 +23,6 @@ mod_hotspots_ui <- function(id) {
             choices = c(
               "DBSCAN (densité)" = "dbscan",
               "K-means" = "kmeans",
-              "Scan spatial de Kulldorff" = "kulldorff",
               "Moran Local (LISA)" = "moran"
             ),
             selected = "dbscan"

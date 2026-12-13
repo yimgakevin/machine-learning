@@ -268,7 +268,7 @@ mod_agent_ia_ui <- function(id) {
 #' @param r_data reactive() renvoyant un data.frame épidémiologique courant
 #'               (peut être NULL si aucune donnée n'est chargée)
 #' @export
-mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
+mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL), rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
@@ -383,6 +383,11 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL)) {
 
     # ── Envoi d'un message ────────────────────────────────────────────────
     shiny::observeEvent(input$send, sans_erreur(function() {
+      if (!is.null(rv_global) && !verifier_droits(rv_global, "agent_ia")) {
+        shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
+          text = "Ce module n'est pas autorisé pour votre rôle.", type = "error")
+        return()
+      }
       query <- trimws(input$user_query)
       logger::log_info("[AGENT] envoi cliqué — query: {substr(query, 1, 40)} | agent présent: {!is.null(rv$agent)}")
       if (nchar(query) == 0) {

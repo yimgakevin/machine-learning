@@ -134,11 +134,7 @@ mod_dhis2_export_ui <- function(id) {
               shiny::textInput(ns("d2_dataset"), "UID Dataset",
                                placeholder = "malaria_aggregate"),
               shiny::hr(),
-              shiny::dateRangeInput(
-                ns("d2_dates"), "Période à exporter",
-                start = Sys.Date() - 365, end = Sys.Date(),
-                language = "fr"
-              ),
+
               shiny::checkboxInput(ns("d2_dryrun"),
                 "Mode simulation (dry run)", TRUE),
               shiny::br(),
@@ -183,17 +179,7 @@ mod_dhis2_export_ui <- function(id) {
                 options = shinyWidgets::pickerOptions(
                   actionsBox = TRUE, noneSelectedText = "Tous")
               ),
-              shiny::selectInput(
-                ns("exp_format"),
-                "Format",
-                choices = c(
-                  "CSV standard OMS" = "csv_oms",
-                  "Excel multi-feuilles" = "xlsx",
-                  "Parquet (big data)" = "parquet",
-                  "JSON" = "json",
-                  "ADX (DHIS2)" = "adx"
-                )
-              )
+
             )
           ),
           shiny::column(6,
@@ -269,7 +255,7 @@ mod_dhis2_export_server <- function(id, df) {
 
     # ── Push DHIS2 ────────────────────────────────────────────────────────
     shiny::observeEvent(input$btn_push_dhis2, sans_erreur(function() {
-      d <- df()
+      d <- df_export()
       shiny::req(nrow(d) > 0)
 
       # ── Validation des champs avant tout appel réseau ───────────────────
