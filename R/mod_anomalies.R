@@ -107,10 +107,12 @@ mod_anomalies_server <- function(id, df) {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
       cols_num <- names(d)[sapply(d, is.numeric)]
+      defaut <- intersect(c("cas_confirmes", "cas_testes", "tpr"), cols_num)
       shinyWidgets::pickerInput(
         ns("var_analyse"), "Variable à analyser",
         choices = cols_num,
-        selected = if (length(cols_num) > 0) cols_num[1] else NULL,
+        selected = if (length(defaut) > 0) defaut[1]
+                   else if (length(cols_num) > 0) cols_num[1] else NULL,
         options = list(`live-search` = TRUE)
       )
     })
@@ -124,10 +126,15 @@ mod_anomalies_server <- function(id, df) {
         notify_warn("Aucune donnée — importez des données d'abord.")
         return(NULL)
       }
-      
+
       var <- input$var_analyse
-      methode <- input$methode
-      seuil <- input$seuil
+      if (is.null(var) || length(var) != 1 || !nzchar(var) ||
+          !var %in% names(d)) {
+        notify_warn("Choisissez d'abord une variable numérique à analyser.")
+        return(NULL)
+      }
+      methode <- input$methode %||% "iqr"
+      seuil <- input$seuil %||% 3
       
       # Trouver la colonne date dynamiquement
       date_cols <- names(d)[sapply(d, function(x) inherits(x, "Date") || inherits(x, "POSIXt"))]
@@ -139,7 +146,7 @@ mod_anomalies_server <- function(id, df) {
         notify_warn("Aucune colonne de date détectée dans les données.")
         return(NULL)
       }
-      date_col <- date_cols[1]
+      date_col <- if ("date" %in% names(d)) "date" else date_cols[1]
       d$date_agg <- tryCatch(as.Date(d[[date_col]]), error = function(e) {
         as.Date(d[[date_col]], origin = "1970-01-01")
       })
@@ -154,22 +161,56 @@ mod_anomalies_server <- function(id, df) {
         ) |>
         dplyr::arrange(date)
       
-      # Détection selon la méthode
-      anomalies <- switch(methode,
-        "iqr"    = detect_iqr(df_agg$valeur, seuil),
-        "zscore" = detect_zscore(df_agg$valeur, seuil),
-        "lof"    = detect_lof(df_agg$valeur, seuil),
-        "ma"     = detect_ma(df_agg$valeur, seuil),
-        rep(FALSE, nrow(df_agg))
-      )
-      
+      if (nrow(df_agg) == 0) {
+        notify_warn("Aucune date exploitable dans les données importées.")
+        return(NULL)
+      }
+      # Gardes de taille selon la méthode
+      if (methode == "ma" && nrow(df_agg) < 10) {
+        notify_warn(paste(
+          "Moyenne mobile : au moins 10 points temporels requis",
+          "(fenêtre de 7) — série actuelle trop courte."))
+        return(NULL)
+      }
+      if (methode == "lof" && nrow(df_agg) < 5) {
+        notify_warn("LOF : au moins 5 points temporels requis.")
+        return(NULL)
+      }
+      methode_eff <- methode
+      if (methode == "lof" && !requireNamespace("dbscan", quietly = TRUE)) {
+        notify_warn("Package dbscan absent — repli sur la méthode IQR.")
+        methode_eff <- "iqr"
+      }
+
+      # Détection selon la méthode (toute erreur devient un message, pas un plantage)
+      anomalies <- tryCatch(
+        switch(methode_eff,
+          "iqr"    = detect_iqr(df_agg$valeur, seuil),
+          "zscore" = detect_zscore(df_agg$valeur, seuil),
+          "lof"    = detect_lof(df_agg$valeur, seuil),
+          "ma"     = detect_ma(df_agg$valeur, seuil),
+          rep(FALSE, nrow(df_agg))
+        ),
+        error = function(e) {
+          logger::log_error("[ANOMALIES] détection : {conditionMessage(e)}")
+          notify_error(paste("Erreur de détection :", conditionMessage(e)))
+          NULL
+        })
+      if (is.null(anomalies)) return(NULL)
+      anomalies <- as.logical(anomalies)
+      anomalies[is.na(anomalies)] <- FALSE
+
       df_agg$anomalie <- anomalies
-      df_agg$methode <- methode
-      
+      df_agg$methode <- methode_eff
+
       list(
         data = df_agg,
+        var = var,
+        methode = methode_eff,
+        seuil = seuil,
         n_anomalies = sum(anomalies),
-        pct_anomalies = sum(anomalies) / length(anomalies) * 100
+        pct_anomalies = if (length(anomalies) > 0)
+          sum(anomalies) / length(anomalies) * 100 else 0
       )
     })
     
@@ -203,7 +244,7 @@ mod_anomalies_server <- function(id, df) {
       
       p |> plotly::layout(
         xaxis = list(title = ""),
-        yaxis = list(title = input$var_analyse),
+        yaxis = list(title = res$var %||% "Valeur"),
         hovermode = "x unified"
       )
     })
@@ -232,12 +273,17 @@ mod_anomalies_server <- function(id, df) {
     
     # Résumé
     output$resume_anomalies <- shiny::renderUI({
-      res <- anomalies_result()
-      if (is.null(res)) return(empty_state("Lancez la détection pour voir le résumé."))
+      res <- tryCatch(anomalies_result(),
+                      shiny.silent.error = function(e) NULL)
+      if (is.null(res)) return(shiny::div(class = "text-muted",
+        shiny::icon("info-circle"),
+        " Lancez la détection pour voir le résumé."))
       
       shiny::tagList(
         shiny::p(
-          shiny::strong("Méthode : "), input$methode
+          shiny::strong("Méthode : "),
+          res$methode %||% input$methode %||% "iqr",
+          " — Variable : ", res$var %||% "?"
         ),
         shiny::p(
           shiny::strong("Anomalies détectées : "), res$n_anomalies
@@ -257,45 +303,59 @@ mod_anomalies_server <- function(id, df) {
 }
 
 # Fonctions de détection d'anomalies
+# Contrat commun : vecteur logique de même longueur, jamais de NA
+# (un point non exploitable n'est pas une anomalie).
 
 detect_iqr <- function(x, k = 1.5) {
+  x <- as.numeric(x)
+  if (length(x) == 0) return(logical(0))
   q1 <- quantile(x, 0.25, na.rm = TRUE)
   q3 <- quantile(x, 0.75, na.rm = TRUE)
   iqr <- q3 - q1
-  
-  seuil_bas <- q1 - k * iqr
-  seuil_haut <- q3 + k * iqr
-  
-  x < seuil_bas | x > seuil_haut
+  out <- x < (q1 - k * iqr) | x > (q3 + k * iqr)
+  out[is.na(x)] <- FALSE
+  out
 }
 
 detect_zscore <- function(x, seuil = 3) {
-  # scale() retourne une matrice — as.vector() obligatoire
-  z <- as.vector(scale(x))
-  is.na(z) | abs(z) > seuil
+  x <- as.numeric(x)
+  s <- stats::sd(x, na.rm = TRUE)
+  # Série constante ou inexploitable : aucun z-score définissable
+  if (length(x) == 0 || !is.finite(s) || s == 0) return(rep(FALSE, length(x)))
+  z <- (x - mean(x, na.rm = TRUE)) / s
+  out <- abs(z) > seuil
+  out[is.na(x)] <- FALSE
+  out
 }
 
 #' Détection par Local Outlier Factor (dbscan::lof)
 #' @param x Vecteur numérique
 #' @param seuil Seuil LOF au-dessus duquel un point est anomalie
 detect_lof <- function(x, seuil = 2) {
+  x <- as.numeric(x)
+  if (length(x) < 4) return(rep(FALSE, length(x)))
   if (!requireNamespace("dbscan", quietly = TRUE)) {
     warning("Package dbscan requis pour LOF — bascule sur IQR")
     return(detect_iqr(x, 1.5))
   }
-  # LOF nécessite une matrice
   mat   <- matrix(x, ncol = 1)
   k_nn  <- max(3L, min(10L, floor(length(x) * 0.1)))
   scores <- dbscan::lof(mat, minPts = k_nn)
-  scores > seuil
+  out <- scores > seuil
+  out[is.na(scores) | is.na(x)] <- FALSE
+  out
 }
 
 detect_ma <- function(x, seuil = 2) {
-  # Moyenne mobile
+  x <- as.numeric(x)
+  # Fenêtre de 7 : en dessous de 7 points, aucun résidu calculable
+  if (length(x) < 7) return(rep(FALSE, length(x)))
   ma <- zoo::rollmean(x, k = 7, fill = NA, align = "center")
   residus <- x - ma
-  
-  # Seuil basé sur l'écart-type des résidus
-  sd_residus <- sd(residus, na.rm = TRUE)
-  abs(residus) > seuil * sd_residus
+  sd_residus <- stats::sd(residus, na.rm = TRUE)
+  if (!is.finite(sd_residus) || sd_residus == 0)
+    return(rep(FALSE, length(x)))
+  out <- abs(residus) > seuil * sd_residus
+  out[is.na(residus) | is.na(x)] <- FALSE
+  out
 }
