@@ -213,7 +213,7 @@
 
     # Alertes & Notifications
     mod_alertes_server(
-      "alertes", alertes = alertes, df = df, rv_global = rv_global
+      "alertes", alertes = alertes, df = df
     )
     mod_notifications_server(
       "notifications", df = df, alertes = alertes, con = con
