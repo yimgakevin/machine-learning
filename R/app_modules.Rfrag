@@ -229,7 +229,7 @@
     , rv_global = rv_global)
 
     # Accessibilité
-    mod_accessibilite_server("accessibilite")
+    mod_accessibilite_server("accessibilite", rv_global = rv_global)
 
     # Admin
     mod_admin_server("admin", rv_global = rv_global, con = con)
