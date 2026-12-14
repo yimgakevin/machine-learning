@@ -212,7 +212,8 @@ doublon) + **~9 000 lignes** reclaimables en supprimant aussi `data_profiler` (m
 | `mod_stats_descriptives` | 212 l. | Standard | Synchrone léger. |
 | `mod_tendances` | 230 l. | Standard | Choix `comparaison` partiellement morts ; agrégations répétées synchrones. |
 | `mod_indicateurs_oms` | 675 l. | **À refactoriser** | 11 indicateurs `NA` permanents (§4.7) ; suspend forcé ×10 outputs ; recalculs par année dans les plots. |
-| `mod_risque`, `mod_anomalies`, `mod_climat`, `mod_simulation`, `mod_alertes` | — | Standard* | Câblés UI↔serveur (matrice §2) ; passe testServer restant à faire (§10-C). |
+| `mod_anomalies`, `mod_climat`, `mod_simulation`, `mod_alertes` | — | Standard* | Câblés UI↔serveur (matrice §2) ; passe testServer restant à faire (§10-C). |
+| `mod_risque` | srv ~280 l. | Standard+ | Audité et corrigé le 2026-12-14 : calcul protégé (tryCatch + message), colonnes optionnelles (coords/population) créées en NA au lieu d’une erreur dure, garde somme des poids > 0 (score NaN silencieux avant), NaN→NA sur les moyennes, carte gardée sans coordonnées, texte sombre sur niveau « Modéré » jaune. Test permanent `test-risque.R`. |
 | `mod_accessibilite` | srv ~190 l. | Standard+ | Audité et corrigé le 2026-12-14 : badge « AA » codé en dur remplacé par un contraste WCAG réellement mesuré sur 6 paires de la palette (verdict honnête par paire), réglages JS null-safe appliqués en direct (contraste, daltonisme, police), aides navigation fonctionnelles (liens soulignés, animations désactivées), préférences persistées dans `rv_global` et restaurées à la reconnexion. Test permanent `test-accessibilite.R`. |
 | `mod_selecteur_variables` | — | Standard | Variante `avance` morte ; cœur vivant (ML/TS). |
 | `validation_module` | 481 l. | Standard | `mod_validation_status_*` vivant ; 2 fonctions mortes ; typo `eget_` contourné par alias. |
