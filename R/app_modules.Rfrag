@@ -172,7 +172,8 @@
     mod_survie_server("survie", df = df, df_individuel = df_individuel)
     mod_cox_server("cox", df = df, df_individuel = df_individuel)
     mod_climat_server(
-      "climat", con = con, date_debut = date_debut_r, date_fin = date_fin_r
+      "climat", df = df, con = con,
+      date_debut = date_debut_r, date_fin = date_fin_r
     )
     mod_simulation_server("simulation", df = df, con = con)
 
