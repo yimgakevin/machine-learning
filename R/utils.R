@@ -491,6 +491,41 @@ compteurs_snapshot <- function() {
   as.list(.compteurs_app)
 }
 
+# ── Journal de sécurité en mémoire (processus, non persisté) ────────────────
+# Alimenté par journaliser_securite() (connexions, refus, créations…) et lu
+# par l'onglet Admin. Aucune écriture en base : mémoire du processus
+# uniquement, comme les compteurs ci-dessus (plafond 200 événements).
+.journal_securite_app <- new.env(parent = emptyenv())
+.journal_securite_app$evenements <- list()
+
+journal_securite_ajouter <- function(utilisateur, action, details = "",
+                                     niveau = "INFO") {
+  ev <- list(
+    horodatage = Sys.time(),
+    utilisateur = as.character(utilisateur %||% "?")[1],
+    action = as.character(action %||% "")[1],
+    details = as.character(details %||% "")[1],
+    niveau = as.character(niveau %||% "INFO")[1]
+  )
+  lst <- c(.journal_securite_app$evenements, list(ev))
+  if (length(lst) > 200) lst <- utils::tail(lst, 200)
+  .journal_securite_app$evenements <- lst
+  invisible(ev)
+}
+
+journal_securite_snapshot <- function() {
+  vide <- data.frame(
+    Horodatage = as.POSIXct(character(0)), Utilisateur = character(0),
+    Action = character(0), Détails = character(0), Niveau = character(0),
+    stringsAsFactors = FALSE)
+  lst <- .journal_securite_app$evenements %||% list()
+  if (!length(lst)) return(vide)
+  do.call(rbind, lapply(lst, function(e) data.frame(
+    Horodatage = e$horodatage, Utilisateur = e$utilisateur,
+    Action = e$action, Détails = e$details, Niveau = e$niveau,
+    stringsAsFactors = FALSE)))
+}
+
 #' Vérifie côté serveur que le rôle courant autorise un module (et un droit)
 #'
 #' Le masquage de la sidebar n'est que cosmétique : les serveurs sont montés

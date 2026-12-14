@@ -1453,7 +1453,7 @@ hasher_mdp <- function(mot_de_passe) {
 #' @export
 creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
                               nom_complet, organisation = "",
-                              reglementaire_ok = TRUE) {
+                              reglementaire_ok = TRUE, role = "standard") {
   if (is.null(con) || !DBI::dbIsValid(con)) {
     return(list(ok = FALSE, message = "Base de données indisponible."))
   }
@@ -1477,6 +1477,10 @@ creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
   if (!isTRUE(reglementaire_ok)) {
     return(list(ok = FALSE, message = "Vous devez accepter la journalisation des accès."))
   }
+  roles_autorises <- c("standard", "viewer", "analyste", "supervisor", "admin")
+  if (!role %in% roles_autorises) {
+    return(list(ok = FALSE, message = paste("Rôle invalide :", role)))
+  }
 
   existe <- tryCatch(
     DBI::dbGetQuery(con, "SELECT COUNT(*) n FROM utilisateurs WHERE lower(identifiant) = lower(?)",
@@ -1490,10 +1494,35 @@ creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
   tryCatch({
     DBI::dbExecute(con,
       "INSERT INTO utilisateurs (identifiant, email, mot_de_passe_hash, salt, nom_complet, organisation, region, role, statut)
-       VALUES (?, ?, ?, 'sodium', ?, ?, 'Toutes', 'standard', 'actif')",
-      params = list(identifiant, email, hash, nom_complet, organisation))
+       VALUES (?, ?, ?, 'sodium', ?, ?, 'Toutes', ?, 'actif')",
+      params = list(identifiant, email, hash, nom_complet, organisation, role))
     list(ok = TRUE, message = "Compte créé avec succès.")
   }, error = function(e) list(ok = FALSE, message = paste("Erreur :", conditionMessage(e))))
+}
+
+#' Liste les comptes utilisateurs (sans aucun secret : ni hash ni salt)
+#' @return data.frame des comptes, vide si la table est inaccessible
+#' @export
+lister_utilisateurs <- function(con) {
+  vide <- data.frame(
+    Identifiant = character(0), Email = character(0), Nom = character(0),
+    Rôle = character(0), Statut = character(0), Région = character(0),
+    stringsAsFactors = FALSE)
+  if (is.null(con) || !DBI::dbIsValid(con)) return(vide)
+  tryCatch({
+    u <- DBI::dbGetQuery(con,
+      "SELECT identifiant, email, nom_complet, role, statut, region
+       FROM utilisateurs ORDER BY identifiant")
+    if (nrow(u) == 0) return(vide)
+    data.frame(
+      Identifiant = u$identifiant,
+      Email = u$email %||% "",
+      Nom = u$nom_complet %||% "",
+      Rôle = u$role %||% "",
+      Statut = u$statut %||% "",
+      Région = u$region %||% "",
+      stringsAsFactors = FALSE)
+  }, error = function(e) vide)
 }
 
 #' Vérifie un identifiant + mot de passe avec migration transparente vers sodium.
@@ -1630,11 +1659,13 @@ revoquer_token_souvenir <- function(con, token) {
   invisible(NULL)
 }
 
-#' Journalise un événement de sécurité dans audit_log
+#' Journalise un événement de sécurité (log serveur + journal mémoire Admin)
 #' @export
 journaliser_securite <- function(con, utilisateur, action, details = "") {
   # Journalisation serveur uniquement : aucun historique en base
   # (application multi-utilisateurs sans système d'historique persistant).
+  # Copie dans le journal mémoire lu par l'onglet Admin (voir utils.R).
+  journal_securite_ajouter(utilisateur, action, details)
   logger::log_info("[SÉCURITÉ] {utilisateur} : {action} ({details})")
   invisible(NULL)
 }

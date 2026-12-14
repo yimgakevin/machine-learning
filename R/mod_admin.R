@@ -1,3 +1,5 @@
+# =============================================================================
+# R/mod_admin.R
 # Module Administration & Gestion Système
 # Malaria AI Decision System
 # =============================================================================
@@ -48,13 +50,27 @@ mod_admin_ui <- function(id) {
             icon = shiny::icon("user-plus"), class = "btn-primary btn-block"
           ),
           shiny::hr(),
-          shiny::p("Tous les comptes authentifies disposent du meme acces.")
+          shiny::p(class = "small",
+            "Rôles : admin, analyste, viewer, supervisor (accès complet) ; ",
+            "standard (inscription libre, lecture seule)."),
+          shiny::p(class = "small text-muted",
+            "La création de compte exige le droit ",
+            shiny::code("can_manage_users"), " et est journalisée.")
         )
       ),
       shiny::column(9,
         bs4Dash::bs4Card(
-          title = "Logs Système & Audits",
-          status = "gray", solidHeader = TRUE, width = 12,
+          title = "Comptes & Journal de sécurité", status = "gray",
+          solidHeader = TRUE, width = 12,
+          shiny::h5(shiny::icon("users"), " Comptes utilisateurs"),
+          DT::DTOutput(ns("table_users")),
+          shiny::hr(),
+          shiny::h5(shiny::icon("list-check"), " Journal de sécurité ",
+            shiny::tags$small(class = "text-muted",
+              "(en mémoire du processus, non persisté)")),
+          shiny::actionButton(ns("btn_refresh_logs"), "Actualiser",
+            icon = shiny::icon("rotate-right"), class = "btn-xs btn-default"),
+          shiny::br(), shiny::br(),
           DT::DTOutput(ns("table_logs"))
         )
       )
@@ -73,24 +89,35 @@ mod_admin_ui <- function(id) {
 #' @export
 mod_admin_server <- function(id, rv_global, con) {
   shiny::moduleServer(id, function(input, output, session) {
+    refresh_users <- shiny::reactiveVal(0L)
+    refresh_logs  <- shiny::reactiveVal(0L)
+    utilisateur_courant <- function() {
+      tryCatch(rv_global$user$username %||% "?", error = function(e) "?")
+    }
+    acces_refuse <- function(contexte) {
+      journaliser_securite(con, utilisateur_courant(), "acces_refuse", contexte)
+      shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
+        text = "Votre rôle ne permet pas cette opération d'administration.",
+        type = "error")
+    }
 
     # Chargement des données de démonstration à la demande
     shiny::observeEvent(input$btn_demo, sans_erreur(function() {
       if (!identical(Sys.getenv("MALARIA_ENABLE_DEMO"), "1")) return()
       if (!verifier_droits(rv_global, "admin", "can_manage_users")) {
-        shinyWidgets::sendSweetAlert(session, title = "Accès refusé",
-          text = "Rôle insuffisant pour charger les données de démonstration.",
-          type = "error")
+        acces_refuse("chargement_demo")
         return()
       }
       shiny::withProgress(message = "Chargement de la démonstration…", {
-        n <- tryCatch(precharger_donnees_csv(con), error = function(e) NULL)
+        tryCatch(precharger_donnees_csv(con), error = function(e) NULL)
       })
       n_rows <- tryCatch(
         DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM cas_individuels")$n,
         error = function(e) 0)
       if (n_rows > 0) {
         rv_global$data_imported <- TRUE
+        journaliser_securite(con, utilisateur_courant(), "chargement_demo",
+                             paste(n_rows, "enregistrements"))
         shinyWidgets::sendSweetAlert(session, title = "Données chargées",
           text = paste(n_rows, "enregistrements de démonstration disponibles.",
                        "Les modules sont déverrouillés pour cette session."),
@@ -103,6 +130,67 @@ mod_admin_server <- function(id, rv_global, con) {
     }, session, titre = "Chargement de démonstration impossible",
       contexte = "[ADMIN] démo"))
 
+    # ── Création de compte (modale) ──────────────────────────────────────────
+    shiny::observeEvent(input$btn_new_user, sans_erreur(function() {
+      if (!verifier_droits(rv_global, "admin", "can_manage_users")) {
+        acces_refuse("creation_compte (ouverture formulaire)")
+        return()
+      }
+      shiny::showModal(shiny::modalDialog(
+        title = "Créer un compte utilisateur",
+        shiny::textInput(ns("nu_identifiant"), "Identifiant"),
+        shiny::textInput(ns("nu_email"), "Adresse e-mail"),
+        shiny::textInput(ns("nu_nom"), "Nom complet"),
+        shiny::passwordInput(ns("nu_mdp"),
+          "Mot de passe (8+ caractères, lettres et chiffres)"),
+        shiny::selectInput(ns("nu_role"), "Rôle",
+          choices = c("standard (lecture seule)" = "standard",
+                      "viewer" = "viewer", "analyste" = "analyste",
+                      "supervisor" = "supervisor", "admin" = "admin"),
+          selected = "standard"),
+        footer = shiny::tagList(
+          shiny::modalButton("Annuler"),
+          shiny::actionButton(ns("btn_creer_user"), "Créer le compte",
+                              class = "btn-primary")
+        ),
+        easyClose = TRUE
+      ))
+    }, session, titre = "Ouverture du formulaire impossible",
+      contexte = "[ADMIN] création compte (modale)"))
+
+    shiny::observeEvent(input$btn_creer_user, sans_erreur(function() {
+      if (!verifier_droits(rv_global, "admin", "can_manage_users")) {
+        acces_refuse("creation_compte")
+        return()
+      }
+      ident <- trimws(input$nu_identifiant %||% "")
+      email <- trimws(input$nu_email %||% "")
+      nom   <- trimws(input$nu_nom %||% "")
+      mdp   <- input$nu_mdp %||% ""
+      role  <- input$nu_role %||% "standard"
+      if (!nzchar(ident) || !nzchar(email) || !nzchar(nom) || !nzchar(mdp)) {
+        shinyWidgets::sendSweetAlert(session, "Champs incomplets",
+          "Identifiant, e-mail, nom et mot de passe sont requis.", "warning")
+        return()
+      }
+      res <- creer_utilisateur(con, ident, email, mdp, nom,
+                               reglementaire_ok = TRUE, role = role)
+      if (isTRUE(res$ok)) {
+        journaliser_securite(con, utilisateur_courant(), "creation_compte",
+                             paste0(ident, " role=", role))
+        shiny::removeModal()
+        refresh_users(refresh_users() + 1L)
+        refresh_logs(refresh_logs() + 1L)
+        shinyWidgets::sendSweetAlert(session, "Compte créé",
+          paste0("Le compte « ", ident, " » (", role, ") est actif."), "success")
+      } else {
+        shinyWidgets::sendSweetAlert(session, "Création refusée",
+          res$message %||% "Erreur inconnue.", "error")
+      }
+    }, session, titre = "Création de compte impossible",
+      contexte = "[ADMIN] création compte"))
+
+    # ── Santé du processus (compteurs réels) ─────────────────────────────────
     output$sante <- shiny::renderUI({
       cp <- compteurs_snapshot()
       err_ctx <- cp[grepl("^err_", names(cp))]
@@ -122,15 +210,21 @@ mod_admin_server <- function(id, rv_global, con) {
       )
     })
 
+    # ── Comptes réels (base) ─────────────────────────────────────────────────
+    output$table_users <- DT::renderDT({
+      refresh_users()
+      DT::datatable(lister_utilisateurs(con), rownames = FALSE,
+                    options = list(pageLength = 10, scrollX = TRUE))
+    })
+
+    # ── Journal de sécurité réel (mémoire du processus) ──────────────────────
+    shiny::observeEvent(input$btn_refresh_logs, refresh_logs(refresh_logs() + 1L))
     output$table_logs <- DT::renderDT({
-      # Logs fictifs pour l'interface
-      logs <- data.frame(
-        Horodatage = Sys.time() - (4:1) * 3600,
-        Utilisateur = c("admin", "analyste", "admin", "viewer"),
-        Action = c("Connexion", "Export PDF", "Update DB", "Lecture"),
-        Niveau = c("INFO", "INFO", "WARN", "INFO")
-      )
-      DT::datatable(logs, options = list(pageLength = 5))
+      refresh_logs()
+      j <- journal_securite_snapshot()
+      DT::datatable(j, rownames = FALSE,
+                    options = list(pageLength = 10,
+                                   order = list(list(0, "desc"))))
     })
   })
 }

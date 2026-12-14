@@ -201,7 +201,7 @@ doublon) + **~9 000 lignes** reclaimables en supprimant aussi `data_profiler` (m
 | `mod_agent_ia` | 384 l. | **À refactoriser** | `eval(parse())` du code LLM (`:471`) en sandbox baseenv ; clé API Gemini en query-string (`agent_v4.R:62-65`, fuite via logs) ; SQL SQLite dispersé dans `agent_v4.R:160-227`. |
 | `mod_manipulation_r` | — | Standard | Console sandboxée + shim `library()` ; `eval()` assumé par design (console). |
 | `mod_notifications` | — | Standard | Envois mail/SMS/webhook synchrones. |
-| `mod_admin` | — | **À refactoriser** | `table_logs` = **données fictives en dur** présentées comme des logs ; bouton `btn_new_user` sans handler. La carte Santé (compteurs réels) du même onglet est, elle, réelle. |
+| `mod_admin` | srv ~220 l. | Standard+ | Audité et corrigé le 2026-12-14 : `table_logs` fictive remplacée par le journal de sécurité réel en mémoire (alimenté par `journaliser_securite()` : connexions, refus, créations), table des comptes réels sans secret, création de compte fonctionnelle en modale (rôle validé, gatée `can_manage_users`, refus journalisés), texte rôles corrigé. Carte Santé (compteurs réels) inchangée. Test permanent `test-admin.R` sur DuckDB temporaire. |
 | `mod_aide` | 92 l. | Standard | Statique, correct. |
 | `mod_predictions` | 1432 l. (fichier) | **À refactoriser** | Dispatch `.predict_future_*` vivant mais indirect ; mélange tout dans le fichier le plus dense après épidémiologie. |
 | `mod_ml_predictions` | ~700 l. | Standard | Worker vérifié (rf+glmnet) ; sorties imbriquées dans `renderUI` ; filtre packages ajouté. |
