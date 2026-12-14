@@ -87,12 +87,12 @@ recommandations_oms_dynamiques <- function(kp, df, alertes,
   reco <- character(0)
   if (is.null(kp)) return(reco)
 
-  if (!is.null(kp$tpr) && kp$tpr > 35) {
+  if (isTRUE(kp$tpr > 35)) {
     reco <- c(reco, paste0(
       "Renforcer le diagnostic précoce (TDR/goutte épaisse) dans les districts ",
       "à forte positivité ; vérifier la disponibilité des ACT."))
   }
-  if (!is.null(kp$cfr) && kp$cfr > 5) {
+  if (isTRUE(kp$cfr > 5)) {
     reco <- c(reco, paste0(
       "Audit de la prise en charge des cas graves (référencement, disponibilité ",
       "de la artesunate injectable, délais de consultation)."))
@@ -132,7 +132,7 @@ flextable_kpi_expert <- function(kp) {
                paste0(kp$cfr, "%"), kp$districts, kp$n_alertes),
     stringsAsFactors = FALSE)
   ft <- flextable::flextable(t)
-  ft <- flextable::color(ft, i = which(t$Indicateur == "TPR moyen" & kp$tpr > 35),
+  ft <- flextable::color(ft, i = which(t$Indicateur == "TPR moyen" & isTRUE(kp$tpr > 35)),
                          color = "#b2182b", part = "body")
   ft |>
     flextable::bold(part = "header") |>
@@ -170,7 +170,7 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
   sec_n <- 0
   titre_sec <- function(txt) {
     sec_n <<- sec_n + 1
-    officer::body_add_par(paste0(sec_n, ". ", txt), style = "heading 2")
+    officer::body_add_par(doc, paste0(sec_n, ". ", txt), style = "heading 2")
   }
 
   # ── Synthèse exécutive + interprétation automatique ──
@@ -185,16 +185,16 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
           "{scales::comma(kp$deces)} décès (létalité {kp$cfr}%) et un TPR ",
           "moyen de {kp$tpr}%. {kp$n_alertes} alerte(s) ont été émises."))
       constats <- rapport_interpretation_auto(kp, d, al, v_cas, v_dec, v_tpr, v_dist)
-      for (ct in constats) doc <- officer::body_add_par(paste0("• ", ct))
+      for (ct in constats) doc <- officer::body_add_par(doc, paste0("• ", ct))
     }
-    doc <- officer::body_add_break()
+    doc <- officer::body_add_break(doc)
   }
 
   # ── KPI table stylée ──
   if ("kpi" %in% input$sections && !is.null(kp)) {
     doc <- titre_sec("Indicateurs clés (KPI)")
-    doc <- officer::body_add_flextable(flextable_kpi_expert(kp))
-    doc <- officer::body_add_par("")
+    doc <- flextable::body_add_flextable(doc, flextable_kpi_expert(kp))
+    doc <- officer::body_add_par(doc, "")
   }
 
   # ── Top districts ──
@@ -209,6 +209,9 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
         .groups = "drop") |>
       dplyr::arrange(dplyr::desc(cas)) |>
       head(10)
+    # Le libellé flextable cible la colonne renommée district_nom
+    if (v_dist %in% names(top) && v_dist != "district_nom")
+      names(top)[names(top) == v_dist] <- "district_nom"
     ft <- flextable::flextable(as.data.frame(top)) |>
       flextable::set_header_labels(district_nom = "District",
                                    cas = "Cas confirmés", deces = "Décès") |>
@@ -217,8 +220,8 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
       flextable::bg(part = "header", bg = "#173340") |>
       flextable::color(part = "header", color = "#ffffff") |>
       flextable::autofit()
-    doc <- officer::body_add_flextable(ft)
-    doc <- officer::body_add_par("")
+    doc <- flextable::body_add_flextable(doc, ft)
+    doc <- officer::body_add_par(doc, "")
   }
 
   # ── Alertes (table) ──
@@ -231,24 +234,24 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
       flextable::bg(part = "header", bg = "#7a2620") |>
       flextable::color(part = "header", color = "#ffffff") |>
       flextable::autofit()
-    doc <- officer::body_add_flextable(ft)
-    doc <- officer::body_add_par("")
+    doc <- flextable::body_add_flextable(doc, ft)
+    doc <- officer::body_add_par(doc, "")
   }
 
   # ── Recommandations OMS dynamiques ──
   if ("reco" %in% input$sections && !is.null(kp)) {
     doc <- titre_sec("Recommandations (alignées OMS/GTS)")
     for (r in recommandations_oms_dynamiques(kp, d, al, v_cas, v_tpr, v_dist)) {
-      doc <- officer::body_add_par(paste0("• ", r))
+      doc <- officer::body_add_par(doc, paste0("• ", r))
     }
-    doc <- officer::body_add_par("")
+    doc <- officer::body_add_par(doc, "")
   }
 
   # ── Annexe INLA si disponible ──
   if (!is.null(inla_results) && !is.null(inla_results$agg) &&
       nrow(inla_results$agg) > 0) {
     doc <- titre_sec("Annexe — Modélisation spatiale INLA")
-    doc <- officer::body_add_par(paste(
+    doc <- officer::body_add_par(doc, paste(
       "Risque relatif estimé par district (modèle", inla_results$type,
       "). Les RR avec IC crédibles 95% et P(RR>1) identifient les zones",
       "d'excès de risque statistiquement significatif."))
@@ -261,18 +264,17 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
       flextable::colformat_double(digits = 2) |>
       flextable::bold(part = "header") |>
       flextable::autofit()
-    doc <- officer::body_add_flextable(ft)
+    doc <- flextable::body_add_flextable(doc, ft)
   }
 
-  # ── Pied de page : numérotation ──
-  fp <- officer::body_add_par(doc, "Page ")
+  # ── Pied de page : numérotation (résultat affecté au document) ──
   tryCatch({
-    officer::body_add_fpar(
+    doc <- officer::body_add_par(doc, "")
+    doc <- officer::body_add_fpar(doc,
       officer::fpar(
         officer::ftext("Page ", prop = officer::fp_text()),
-        officer::run_page_number(),
-        prop = officer::fp_text(font.size = 9)),
-      pos = "after", doc)
+        officer::run_word_field(" PAGE "),
+        prop = officer::fp_text(font.size = 9)))
   }, error = function(e) NULL)
 
   print(doc, target = file)
@@ -285,36 +287,45 @@ generer_pptx_expert <- function(file, d, al, kp, input, date_debut_fn,
                                 date_fin_fn, inla_results = NULL) {
   dd  <- tryCatch(date_debut_fn(), error = function(e) Sys.Date() - 365)
   dff <- tryCatch(date_fin_fn(),   error = function(e) Sys.Date())
+  secs <- input$sections %||% c("kpi", "reco")
   doc <- officer::read_pptx()
 
   doc <- officer::add_slide(doc, layout = "Title Slide", master = "Office Theme") |>
-    officer::set_ph(value = input$titre, type = "ctrTitle") |>
-    officer::set_ph(value = paste(input$institution, "—", input$auteur),
-                    type = "subTitle")
+    officer::ph_with(input$titre %||% "Rapport de surveillance du paludisme",
+      location = officer::ph_location_type(type = "ctrTitle")) |>
+    officer::ph_with(paste(input$institution %||% "", "—", input$auteur %||% ""),
+      location = officer::ph_location_type(type = "subTitle"))
 
-  doc <- officer::add_slide(doc, layout = "Title and Content",
-                            master = "Office Theme") |>
-    officer::set_ph(value = "Indicateurs clés", type = "title")
-
-  if (!is.null(kp)) {
-    txt <- paste0(
-      "Cas confirmés : ", scales::comma(kp$cas), "\n",
-      "Décès : ", scales::comma(kp$deces), "\n",
-      "TPR moyen : ", kp$tpr, "%\n",
-      "Létalité (CFR) : ", kp$cfr, "%\n",
-      "Districts touchés : ", kp$districts, "\n",
-      "Alertes actives : ", kp$n_alertes)
-    doc <- officer::set_ph(value = txt, type = "body")
+  if ("kpi" %in% secs) {
+    doc <- officer::add_slide(doc, layout = "Title and Content",
+                              master = "Office Theme") |>
+      officer::ph_with("Indicateurs clés",
+        location = officer::ph_location_type(type = "title"))
+    lignes_kpi <- if (!is.null(kp)) c(
+      paste0("Cas confirmés : ", scales::comma(kp$cas)),
+      paste0("Décès : ", scales::comma(kp$deces)),
+      paste0("TPR moyen : ", kp$tpr, "%"),
+      paste0("Létalité (CFR) : ", kp$cfr, "%"),
+      paste0("Districts touchés : ", kp$districts),
+      paste0("Alertes actives : ", kp$n_alertes)
+    ) else "Aucune donnée disponible sur la période."
+    doc <- officer::ph_with(doc, lignes_kpi,
+      location = officer::ph_location_type(type = "body"))
   }
 
-  doc <- officer::add_slide(doc, layout = "Title and Content",
-                            master = "Office Theme") |>
-    officer::set_ph(value = "Recommandations OMS", type = "title")
-
-  if (!is.null(kp)) {
-    reco <- recommandations_oms_dynamiques(kp, d, al,
-      input$col_cas, input$col_tpr, input$col_district)
-    doc <- officer::set_ph(value = paste(reco, collapse = "\n"), type = "body")
+  if ("reco" %in% secs) {
+    doc <- officer::add_slide(doc, layout = "Title and Content",
+                              master = "Office Theme") |>
+      officer::ph_with("Recommandations OMS",
+        location = officer::ph_location_type(type = "title"))
+    lignes_reco <- if (!is.null(kp)) {
+      r <- recommandations_oms_dynamiques(kp, d, al,
+        input$col_cas %||% "cas_confirmes", input$col_tpr %||% "tpr",
+        input$col_district %||% "district_nom")
+      if (length(r)) r else "Maintenir la surveillance et la qualité des données."
+    } else "Aucune donnée disponible sur la période."
+    doc <- officer::ph_with(doc, lignes_reco,
+      location = officer::ph_location_type(type = "body"))
   }
 
   print(doc, target = file)

@@ -88,7 +88,7 @@ shims V2 référencés par chaînes dans `R/v2/ui_source.R:23-28`,
 | `R/validation_module.R` | `module_est_valide:432`, `suggere_variables_role:445` ; typo `eget_config_module_defaut:156` conservé derrière un alias (`utils_missing_functions.R:184`) |
 | `R/mod_ml_predictions.R` | `dalpha:890` |
 | `R/mod_forecast.R` | `prevoir_ensemble:76` **réfuté** (référencé worker `:693`, UI `:224`) — mais le backtest demandé en mode « ensemble » retombe silencieusement sur ETS (`:121`) |
-| `R/mod_rapports.R` | `.generer_word:561` |
+| `R/mod_rapports.R` | `.generer_word` **résolu le 2026-12-14** (supprimé, jamais appelé) |
 | `R/map_gadm.R` | `gadm_polygones_bruts:94`, `dd_key:169` (logique inlinée dans `attribuer_districts_polygones:129,160`) — `attribuer_districts_polygones:124` **vivant** (`map_decisionnel.R:259`), réfuté |
 | `R/dashboard_fns.R` | `dash_resoudre_transforms:136` (auto-récursion seule `:138,148`) |
 | `R/app_config.R` | `is_prod:52` |
@@ -197,7 +197,7 @@ doublon) + **~9 000 lignes** reclaimables en supprimant aussi `data_profiler` (m
 | `mod_dhis2_export` | 173 l. | **À refactoriser** | Push sur données **non filtrées** (§4.10), 2 inputs morts (`d2_dates`, `exp_format`), XML non échappé, envois synchrones. |
 | `mod_notifications` | — | Standard | 3 inputs morts (`seuil_incidence`, `seuil_rt`, `freq`) ; params `rv_global/con` inutilisés ; webhook SSRF sans timeout, envois synchrones. |
 | `mod_agent_ia` + `agent_v4` | srv 384 l. + 730 l. | **À refactoriser** | Eval du code LLM en sandbox (§7) ; pipeline privé `agent_v4:496-730` mort ; mémoire SQLite **partagée inter-utilisateurs** ; clé API en URL. |
-| `mod_rapports` + `rapports_expert` | — | **À refactoriser** | `.generer_word` mort ; génération synchrone ; deux implémentations parallèles. |
+| `mod_rapports` + `rapports_expert` | srv ~700 l. + 340 l. | Standard+ | Audité et corrigé le 2026-12-14 : génération async (bouton Préparer → worker → Télécharger), extension fichier selon format (docx/pptx/html — le pptx sortait en `.html`), API officer/flextable à jour (`ph_with`, `flextable::body_add_flextable`, `run_word_field`), appels sans document supprimés (`titre_sec`, boucles, `body_add_break`), HTML autonome sans pandoc respectant les sections, comparaison inter-périodes sur dates réactives résolues, historique daté correctement. `.generer_word` mort retiré. |
 | `mod_agent_ia` | 384 l. | **À refactoriser** | `eval(parse())` du code LLM (`:471`) en sandbox baseenv ; clé API Gemini en query-string (`agent_v4.R:62-65`, fuite via logs) ; SQL SQLite dispersé dans `agent_v4.R:160-227`. |
 | `mod_manipulation_r` | — | Standard | Console sandboxée + shim `library()` ; `eval()` assumé par design (console). |
 | `mod_notifications` | — | Standard | Envois mail/SMS/webhook synchrones. |

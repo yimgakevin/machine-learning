@@ -66,8 +66,12 @@ mod_rapports_ui <- function(id) {
           ),
 
           shiny::hr(),
-          shiny::downloadButton(ns("btn_generer"),
-            shiny::tagList(shiny::icon("file-download"), " Générer le rapport"),
+          shiny::actionButton(ns("btn_preparer"),
+            shiny::tagList(shiny::icon("gears"), " Préparer le rapport"),
+            class = "btn-primary btn-block"),
+          shiny::br(),
+          shiny::downloadButton(ns("btn_telecharger"),
+            shiny::tagList(shiny::icon("file-download"), " Télécharger le rapport"),
             class = "btn-success btn-block"
           ),
           shiny::br(),
@@ -171,13 +175,17 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     # Comparaison période courante vs précédente (standard WER OMS)
     comparaison_data <- shiny::reactive({
       d <- df()
-      if (nrow(d) == 0) return(NULL)
+      if (is.null(d) || nrow(d) == 0 || !"date" %in% names(d)) return(NULL)
+      dd0 <- tryCatch(date_debut(), error = function(e) NULL)
+      if (is.null(dd0) || length(dd0) != 1 || is.na(dd0))
+        dd0 <- min(d$date, na.rm = TRUE)
+      if (is.na(dd0)) return(NULL)
       date_fin_r <- max(d$date, na.rm = TRUE)
-      duree <- as.numeric(date_fin_r - date_debut)
-      date_debut_prec <- date_debut - duree - 1
-      date_fin_prec <- date_debut - 1
+      duree <- as.numeric(date_fin_r - dd0)
+      date_debut_prec <- dd0 - duree - 1
+      date_fin_prec <- dd0 - 1
 
-      cur <- d |> dplyr::filter(date >= date_debut, date <= date_fin_r)
+      cur <- d |> dplyr::filter(date >= dd0, date <= date_fin_r)
       prec <- d |>
         dplyr::filter(date >= date_debut_prec, date <= date_fin_prec)
 
@@ -199,7 +207,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         round((cur_v - prec_v) / prec_v * 100, 1)
       }
       list(
-        periode_cur = paste(format(date_debut, "%d/%m/%Y"), "-",
+        periode_cur = paste(format(dd0, "%d/%m/%Y"), "-",
                             format(date_fin_r, "%d/%m/%Y")),
         periode_prec = paste(format(date_debut_prec, "%d/%m/%Y"), "-",
                              format(date_fin_prec, "%d/%m/%Y")),
@@ -221,7 +229,8 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     # Comparaison inter-années (3 dernières années)
     inter_annees_data <- shiny::reactive({
       d <- df()
-      if (nrow(d) == 0) return(NULL)
+      if (is.null(d) || nrow(d) == 0 ||
+          !all(c("date", "cas_confirmes") %in% names(d))) return(NULL)
       annee_courante <- max(lubridate::year(d$date), na.rm = TRUE)
       annees <- (annee_courante - 2):annee_courante
       d |>
@@ -493,48 +502,128 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         head(10)
     }, striped = TRUE, hover = TRUE, bordered = TRUE)
 
-    # ── Génération du rapport ────────────────────────────────────────────────
-    output$btn_generer <- shiny::downloadHandler(
+    # ── Génération asynchrone (worker) puis téléchargement ─────────────────
+    # L'extension du fichier suit le format choisi (docx/pptx/html) et le
+    # rendu se fait hors du thread principal : l'interface reste réactive.
+    prep_path <- shiny::reactiveVal(NULL)
+    prep_nom  <- shiny::reactiveVal(NULL)
+    prep_running <- shiny::reactiveVal(FALSE)
+    js_btn <- function(id, activer) {
+      tryCatch(if (isTRUE(activer)) shinyjs::enable(id) else shinyjs::disable(id),
+               error = function(e) NULL)
+    }
+    js_btn("btn_telecharger", FALSE)
+
+    # Changer de format invalide le rapport préparé
+    shiny::observeEvent(input$format, {
+      prep_path(NULL)
+      prep_nom(NULL)
+      js_btn("btn_telecharger", FALSE)
+    }, ignoreInit = TRUE)
+
+    shiny::observeEvent(input$btn_preparer, sans_erreur(function() {
+      if (isTRUE(prep_running())) return()
+      d0 <- df()
+      al0 <- alertes()
+      if (is.null(d0) || nrow(d0) == 0) {
+        shinyWidgets::sendSweetAlert(session, "Aucune donnée",
+          "Importez d'abord des données (onglet Import) avant de générer un rapport.",
+          "warning")
+        return()
+      }
+      fmt <- input$format %||% "docx"
+      ext <- switch(fmt, pptx = ".pptx", html = ".html", ".docx")
+      inp <- list(
+        titre       = input$titre %||% "Rapport de surveillance du paludisme",
+        institution = input$institution %||% "",
+        auteur      = input$auteur %||% "",
+        intro       = input$intro %||% "",
+        sections    = input$sections %||% character(0),
+        col_cas     = input$col_cas, col_deces = input$col_deces,
+        col_tpr     = input$col_tpr, col_district = input$col_district
+      )
+      kp0 <- tryCatch(kpis(), error = function(e) NULL)
+      dd0 <- tryCatch(date_debut(), error = function(e) NULL)
+      dff0 <- tryCatch(date_fin(), error = function(e) NULL)
+      inla0 <- if (!is.null(rv_global))
+        tryCatch(rv_global$inla_results, error = function(e) NULL) else NULL
+      fichier_tempo <- tempfile(fileext = ext)
+      nom_fichier <- paste0("rapport_malaria_", Sys.Date(), ext)
+
+      prep_running(TRUE)
+      prep_path(NULL)
+      prep_nom(NULL)
+      js_btn("btn_preparer", FALSE)
+      js_btn("btn_telecharger", FALSE)
+      output$statut <- shiny::renderUI(
+        shiny::div(class = "text-info",
+          shiny::icon("spinner fa-spin"), " Génération en cours…"))
+
+      promises::future_promise({
+        tryCatch({
+          dd_fn <- function() dd0
+          df_fn <- function() dff0
+          if (identical(fmt, "docx")) {
+            generer_word_expert(fichier_tempo, d0, al0, kp0, inp,
+                                dd_fn, df_fn, inla0)
+          } else if (identical(fmt, "pptx")) {
+            generer_pptx_expert(fichier_tempo, d0, al0, kp0, inp,
+                                dd_fn, df_fn, inla0)
+          } else {
+            .generer_html(fichier_tempo, d0, al0, kp0, inp, dd_fn, df_fn)
+          }
+          list(ok = TRUE, path = fichier_tempo)
+        }, error = function(e) list(ok = FALSE, erreur = conditionMessage(e)))
+      }, seed = TRUE) |>
+        promises::then(
+          onFulfilled = promises_sans_risque(function(res) {
+            prep_running(FALSE)
+            js_btn("btn_preparer", TRUE)
+            if (!isTRUE(res$ok)) {
+              logger::log_error("[RAPPORTS] génération : {res$erreur}")
+              output$statut <- shiny::renderUI(
+                shiny::div(class = "text-danger",
+                  shiny::icon("times-circle"), " Erreur : ", res$erreur))
+              return()
+            }
+            prep_path(res$path)
+            prep_nom(nom_fichier)
+            js_btn("btn_telecharger", TRUE)
+            rapports_historique(dplyr::bind_rows(rapports_historique(),
+              tibble::tibble(
+                Horodatage = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+                Titre = inp$titre, Format = fmt,
+                Période = paste0(
+                  if (!is.null(dd0)) format(dd0, "%d/%m/%Y") else "—",
+                  " - ",
+                  if (!is.null(dff0)) format(dff0, "%d/%m/%Y") else "—"),
+                Fichier = nom_fichier)))
+            output$statut <- shiny::renderUI(
+              shiny::div(class = "text-success",
+                shiny::icon("check-circle"),
+                " Rapport prêt — cliquez sur « Télécharger le rapport »."))
+          }),
+          onRejected = promises_sans_risque(function(e) {
+            prep_running(FALSE)
+            js_btn("btn_preparer", TRUE)
+            logger::log_error("[RAPPORTS] worker génération : {conditionMessage(e)}")
+            output$statut <- shiny::renderUI(
+              shiny::div(class = "text-danger",
+                shiny::icon("times-circle"), " Erreur : ", conditionMessage(e)))
+          }))
+    }, session, titre = "Préparation du rapport impossible",
+      contexte = "[RAPPORTS] génération (async)"))
+
+    output$btn_telecharger <- shiny::downloadHandler(
       filename = function() {
-        ext <- if (input$format == "docx") ".docx" else ".html"
-        paste0("rapport_malaria_", Sys.Date(), ext)
+        prep_nom() %||% paste0("rapport_malaria_", Sys.Date(), ".docx")
       },
       content = function(file) {
-        output$statut <- shiny::renderUI(
-          shiny::div(class = "text-info",
-            shiny::icon("spinner fa-spin"), " Génération en cours…")
-        )
-        tryCatch({
-          inla_res <- if (!is.null(rv_global)) rv_global$inla_results else NULL
-          if (input$format == "docx") {
-            generer_word_expert(file, df(), alertes(), kpis(), input,
-                                date_debut, date_fin, inla_res)
-          } else if (input$format == "pptx") {
-            generer_pptx_expert(file, df(), alertes(), kpis(), input,
-                                date_debut, date_fin, inla_res)
-          } else {
-            .generer_html(file, df(), alertes(), kpis(), input, date_debut, date_fin)
-          }
-          rapports_historique(rbind(rapports_historique(), tibble::tibble(
-            Horodatage = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-            Titre = input$titre %||% "Rapport",
-            Format = input$format,
-            Période = paste(format(date_debut, "%d/%m/%Y"), "-",
-                            format(date_fin, "%d/%m/%Y")),
-            Fichier = basename(file)
-          )))
-          output$statut <- shiny::renderUI(
-            shiny::div(class = "text-success",
-              shiny::icon("check-circle"), " Rapport généré avec succès.")
-          )
-        }, error = function(e) {
-          output$statut <- shiny::renderUI(
-            shiny::div(class = "text-danger",
-              shiny::icon("times-circle"), " Erreur : ", e$message)
-          )
-        })
+        shiny::req(!is.null(prep_path()))
+        file.copy(prep_path(), file, overwrite = TRUE)
       }
     )
+
   })
 }
 
@@ -557,183 +646,110 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
 }
 
 
-#' Générer rapport Word professionnel avec officer
-.generer_word <- function(file, d, al, kp, input, date_debut_fn, date_fin_fn) {
-  dd  <- tryCatch(date_debut_fn(), error = function(e) Sys.Date() - 365)
-  df_ <- tryCatch(date_fin_fn(),   error = function(e) Sys.Date())
-
-  doc <- officer::read_docx()
-
-  # ── Page de titre ─────────────────────────────────────────────────────────
-  doc <- doc |>
-    officer::body_add_par(input$titre,       style = "heading 1") |>
-    officer::body_add_par(input$institution, style = "heading 2") |>
-    officer::body_add_par(paste("Auteur :", input$auteur)) |>
-    officer::body_add_par(paste("Période :", format(dd, "%d/%m/%Y"),
-                                "—", format(df_, "%d/%m/%Y"))) |>
-    officer::body_add_par(paste("Généré le :", format(Sys.Date(), "%d/%m/%Y"))) |>
-    officer::body_add_break()
-
-  # ── Résumé exécutif ───────────────────────────────────────────────────────
-  if ("resume" %in% input$sections) {
-    doc <- doc |>
-      officer::body_add_par("1. Résumé exécutif", style = "heading 2") |>
-      officer::body_add_par(input$intro)
-    if (!is.null(kp)) {
-      doc <- doc |>
-        officer::body_add_par(glue::glue(
-          "{scales::comma(kp$cas)} cas confirmés dans {kp$districts} district(s). ",
-          "TPR moyen : {kp$tpr}%. Létalité (CFR) : {kp$cfr}%. ",
-          "{kp$n_alertes} alerte(s) active(s) sur la période."
-        ))
-    }
-  }
-
-  # ── Indicateurs clés ──────────────────────────────────────────────────────
-  if ("kpi" %in% input$sections && !is.null(kp)) {
-    doc <- doc |>
-      officer::body_add_par("2. Indicateurs clés", style = "heading 2")
-
-    kpi_df <- data.frame(
-      Indicateur = c("Cas confirmés", "Décès", "Hospitalisés",
-                     "TPR moyen (%)", "Létalité CFR (%)", "Districts touchés", "Alertes"),
-      Valeur     = c(
-        scales::comma(kp$cas), scales::comma(kp$deces), scales::comma(kp$hosp),
-        paste0(kp$tpr, "%"),   paste0(kp$cfr, "%"),
-        kp$districts,          kp$n_alertes
-      ),
-      Seuil_OMS  = c(NA, NA, NA, "< 5%", "< 1%", NA, NA),
-      stringsAsFactors = FALSE
-    )
-
-    ft <- flextable::flextable(kpi_df) |>
-      flextable::set_header_labels(
-        Indicateur = "Indicateur",
-        Valeur     = "Valeur",
-        Seuil_OMS  = "Seuil OMS"
-      ) |>
-      flextable::bold(part = "header") |>
-      flextable::bg(part = "header", bg = "#2c3e50") |>
-      flextable::color(part = "header", color = "white") |>
-      flextable::autofit() |>
-      flextable::theme_vanilla()
-
-    doc <- flextable::body_add_flextable(doc, ft)
-  }
-
-  # ── Top 10 districts ──────────────────────────────────────────────────────
-  if ("districts" %in% input$sections && !is.null(d) && nrow(d) > 0) {
-    doc <- doc |>
-      officer::body_add_par("3. Analyse par district", style = "heading 2")
-
-    v_cas <- input$col_cas
-    v_dec <- input$col_deces
-    v_tpr <- input$col_tpr
-    v_dist <- input$col_district
-
-    top10 <- d |>
-      dplyr::group_by(District = .data[[v_dist]]) |>
-      dplyr::summarise(
-        `Cas confirmés`   = sum(.data[[v_cas]], na.rm = TRUE),
-        `Décès`           = sum(.data[[v_dec]], na.rm = TRUE),
-        `TPR moyen (%)`   = round(mean(.data[[v_tpr]],    na.rm = TRUE) * 100, 1),
-        .groups = "drop"
-      ) |>
-      dplyr::arrange(dplyr::desc(`Cas confirmés`)) |>
-      head(10)
-
-    ft2 <- flextable::flextable(as.data.frame(top10)) |>
-      flextable::bold(part = "header") |>
-      flextable::bg(part = "header", bg = "#2980b9") |>
-      flextable::color(part = "header", color = "white") |>
-      flextable::autofit() |>
-      flextable::theme_vanilla()
-
-    doc <- flextable::body_add_flextable(doc, ft2)
-  }
-
-  # ── Recommandations OMS ───────────────────────────────────────────────────
-  if ("reco" %in% input$sections) {
-    doc <- doc |>
-      officer::body_add_par("4. Recommandations OMS", style = "heading 2") |>
-      officer::body_add_par("• Maintenir le TPR en dessous de 5% (cible OMS 2030).")     |>
-      officer::body_add_par("• Renforcer la couverture en moustiquaires imprégnées (> 80%).") |>
-      officer::body_add_par("• Assurer l'accès au traitement dans les 24h après diagnostic.") |>
-      officer::body_add_par("• Intensifier la surveillance dans les districts à haut risque.")
-  }
-
-  # ── Pied de page ──────────────────────────────────────────────────────────
-  doc <- doc |>
-    officer::body_add_par(
-      glue::glue("Rapport généré par Malaria AI Decision System — {format(Sys.time(), '%d/%m/%Y %H:%M')}")
-    )
-
-  print(doc, target = file)
-}
-
-
-#' Générer rapport HTML via rmarkdown
+#' Générer rapport HTML autonome (écriture directe, sans pandoc)
 .generer_html <- function(file, d, al, kp, input, date_debut_fn, date_fin_fn) {
   dd  <- tryCatch(date_debut_fn(), error = function(e) Sys.Date() - 365)
   df_ <- tryCatch(date_fin_fn(),   error = function(e) Sys.Date())
+  secs <- input$sections %||% character(0)
+  has <- function(s) s %in% secs
 
-  rmd <- tempfile(fileext = ".Rmd")
+  esc <- function(x) {
+    x <- as.character(x %||% "")
+    x[is.na(x)] <- ""
+    gsub("&", "&amp;", gsub("<", "&lt;", gsub(">", "&gt;", x, fixed = TRUE),
+         fixed = TRUE), fixed = TRUE)
+  }
+  fmt_date <- function(x) if (length(x) == 1 && !is.na(x)) format(x, "%d/%m/%Y") else "—"
+  fmt_num <- function(x) if (length(x) == 1 && !is.na(x)) scales::comma(x) else "—"
 
-  kpi_section <- if (!is.null(kp)) glue::glue("
-| Indicateur | Valeur | Seuil OMS |
-|---|---|---|
-| Cas confirmés | {scales::comma(kp$cas)} | — |
-| Décès | {scales::comma(kp$deces)} | — |
-| TPR moyen | {kp$tpr}% | < 5% |
-| Létalité (CFR) | {kp$cfr}% | < 1% |
-| Districts touchés | {kp$districts} | — |
-| Alertes actives | {kp$n_alertes} | — |
-") else ""
+  col_cas  <- input$col_cas %||% "cas_confirmes"
+  col_dec  <- input$col_deces %||% "deces"
+  col_dist <- input$col_district %||% "district_nom"
 
-  rmd_txt <- glue::glue('---
-title: "{input$titre}"
-subtitle: "{input$institution}"
-author: "{input$auteur}"
-date: "{format(Sys.Date(), "%d %B %Y")}"
-output:
-  html_document:
-    toc: true
-    toc_float: true
-    theme: flatly
-    highlight: tango
----
+  bloc <- character(0)
+  bloc <- c(bloc, "<!DOCTYPE html>",
+    '<html lang="fr"><head><meta charset="utf-8">',
+    paste0("<title>", esc(input$titre), "</title>"),
+    "<style>",
+    "body{font-family:Segoe UI,Helvetica,Arial,sans-serif;margin:40px auto;max-width:900px;padding:0 20px;color:#222}",
+    "h1{color:#173340}h2{color:#2980b9;border-bottom:2px solid #2980b9;padding-bottom:4px}",
+    "table{border-collapse:collapse;width:100%;margin:12px 0}",
+    "th{background:#173340;color:#fff;padding:8px;text-align:left}",
+    "td{border:1px solid #ccc;padding:6px 8px}",
+    ".meta{color:#666}.footer{color:#999;font-size:12px;text-align:center;margin-top:30px}",
+    "</style></head><body>",
+    paste0("<h1>", esc(input$titre), "</h1>"),
+    paste0('<p class="meta">', esc(input$institution), " — ", esc(input$auteur), "</p>"),
+    paste0('<p class="meta">Période : ', fmt_date(dd), " → ", fmt_date(df_),
+           " | Généré le ", format(Sys.time(), "%d/%m/%Y %H:%M"), "</p>"))
 
-## Période d\'analyse
+  if (has("resume")) {
+    bloc <- c(bloc, "<h2>Résumé exécutif</h2>", paste0("<p>", esc(input$intro), "</p>"))
+    if (!is.null(kp)) {
+      bloc <- c(bloc, paste0(
+        "<p>Durant la période, ", fmt_num(kp$cas),
+        " cas confirmés ont été notifiés dans ", fmt_num(kp$districts),
+        " district(s), avec un TPR moyen de ", kp$tpr, "% et ", fmt_num(kp$n_alertes),
+        " alerte(s).</p><ul>"))
+      for (ct in rapport_interpretation_auto(kp, d, al, col_cas, col_dec,
+                                             input$col_tpr %||% "tpr", col_dist))
+        bloc <- c(bloc, paste0("<li>", esc(ct), "</li>"))
+      bloc <- c(bloc, "</ul>")
+    }
+  }
 
-**Du** {format(dd, "%d/%m/%Y")} **au** {format(df_, "%d/%m/%Y")}
+  if (has("kpi") && !is.null(kp)) {
+    lignes <- paste0(
+      "<tr><td>", esc(c("Cas confirmés", "Décès", "Hospitalisés", "TPR moyen (%)",
+                        "Létalité (CFR %)", "Districts touchés", "Alertes actives")),
+      "</td><td>", esc(c(fmt_num(kp$cas), fmt_num(kp$deces), fmt_num(kp$hosp),
+                         paste0(kp$tpr, "%"), paste0(kp$cfr, "%"),
+                         fmt_num(kp$districts), fmt_num(kp$n_alertes))),
+      "</td></tr>")
+    bloc <- c(bloc, "<h2>Indicateurs clés</h2>",
+      "<table><tr><th>Indicateur</th><th>Valeur</th></tr>",
+      lignes, "</table>")
+  }
 
----
+  if (has("districts") && is.data.frame(d) && nrow(d) > 0 &&
+      col_dist %in% names(d) && col_cas %in% names(d)) {
+    top <- d |>
+      dplyr::group_by(.data[[col_dist]]) |>
+      dplyr::summarise(Cas = sum(.data[[col_cas]], na.rm = TRUE),
+                       Deces = if (col_dec %in% names(d))
+                         sum(.data[[col_dec]], na.rm = TRUE) else NA_real_,
+                       .groups = "drop") |>
+      dplyr::arrange(dplyr::desc(Cas)) |> head(10)
+    lignes <- paste0("<tr><td>", esc(top[[1]]), "</td><td>", fmt_num(top$Cas),
+                     "</td><td>", fmt_num(top$Deces), "</td></tr>")
+    bloc <- c(bloc, "<h2>Analyse par district (Top 10)</h2>",
+      "<table><tr><th>District</th><th>Cas confirmés</th><th>Décès</th></tr>",
+      lignes, "</table>")
+  }
 
-## Résumé exécutif
+  if (has("alertes") && is.data.frame(al) && nrow(al) > 0) {
+    bloc <- c(bloc, "<h2>Alertes</h2>",
+      paste0("<p>", nrow(al), " alerte(s) enregistrée(s) sur la période.</p>"))
+  }
 
-{input$intro}
+  if (has("reco")) {
+    bloc <- c(bloc, "<h2>Recommandations OMS</h2><ul>")
+    reco <- if (!is.null(kp))
+      recommandations_oms_dynamiques(kp, d, al, col_cas,
+                                     input$col_tpr %||% "tpr", col_dist)
+    else character(0)
+    if (!length(reco)) reco <- c(
+      "Maintenir le TPR en dessous de 5% (cible OMS 2030).",
+      "Renforcer la couverture en moustiquaires imprégnées (> 80%).",
+      "Assurer l'accès au traitement dans les 24h après diagnostic.",
+      "Intensifier la surveillance dans les districts à haut risque.")
+    for (r in reco) bloc <- c(bloc, paste0("<li>", esc(r), "</li>"))
+    bloc <- c(bloc, "</ul>")
+  }
 
----
-
-## Indicateurs clés
-
-{kpi_section}
-
----
-
-## Recommandations OMS
-
-- Maintenir le TPR en dessous de **5%** (cible OMS 2030).
-- Renforcer la couverture en moustiquaires imprégnées (**> 80%**).
-- Assurer l\'accès au traitement dans les **24h** après diagnostic.
-- Intensifier la surveillance dans les districts à haut risque.
-
----
-
-*Rapport généré par Malaria AI Decision System — {format(Sys.time(), "%d/%m/%Y %H:%M")}*
-', .open = "{", .close = "}")
-
-  writeLines(rmd_txt, rmd)
-  rmarkdown::render(rmd, output_file = file, quiet = TRUE)
-  unlink(rmd)
+  bloc <- c(bloc,
+    paste0('<p class="footer">Rapport généré par Malaria AI Decision System — ',
+           format(Sys.time(), "%d/%m/%Y %H:%M"), "</p></body></html>"))
+  writeLines(bloc, file, useBytes = TRUE)
+  invisible(NULL)
 }
