@@ -21,6 +21,8 @@ open_db <- function(read_only = FALSE, path = NULL) {
   con <- DBI::dbConnect(duckdb::duckdb(), dbdir = path, read_only = read_only)
 
   # ── PRAGMAs de performance ─────────────────────────────────────────────────
+  # Un réglage inconnu de la version de DuckDB installée est ignoré (tryCatch) :
+  # ne pas en garder d'inutile, chaque SET invalide avale une erreur à l'ouverture.
   pragmas <- list(
     "SET enable_progress_bar = false",
     # Parallélisme : auto-détecte les cœurs disponibles (max 4 pour Shiny)
@@ -28,9 +30,7 @@ open_db <- function(read_only = FALSE, path = NULL) {
     # Limite mémoire : évite les swap sous Shiny (ajuster selon serveur)
     "SET memory_limit = '512MB'",
     # Cache des objets (plans de requête, statistiques) entre appels
-    "SET enable_object_cache = true",
-    # Statistiques automatiques pour l'optimiseur de requêtes
-    "SET enable_optimizer = true"
+    "SET enable_object_cache = true"
   )
   for (sql in pragmas) {
     tryCatch(DBI::dbExecute(con, sql), error = function(e) NULL)
@@ -43,11 +43,21 @@ open_db <- function(read_only = FALSE, path = NULL) {
 
 #' Ferme une connexion DuckDB proprement
 #'
+#' Sur une base fichier, force la libération de l'instance DuckDB : après
+#' `dbDisconnect(shutdown = TRUE)`, une base ayant reçu du DDL reste ouverte
+#' (fichier verrouillé, WAL non rejoué) jusqu'au prochain ramasse-miettes
+#' (duckdb 1.5.1, constaté le 2026-12-19 : 0 réouverture sur 12 sans `gc()`,
+#' 12 sur 12 avec ; un délai ne suffit pas).
+#'
 #' @param con Connexion DBI
 #' @export
 close_db <- function(con) {
   if (!is.null(con) && DBI::dbIsValid(con)) {
+    en_memoire <- tryCatch(
+      identical(DBI::dbGetInfo(con)$dbname, ":memory:"), error = function(e) FALSE
+    )
     DBI::dbDisconnect(con, shutdown = TRUE)
+    if (!en_memoire) gc()
     logger::log_debug("Connexion DuckDB fermée")
   }
 }
@@ -221,9 +231,17 @@ initialize_schema <- function(con) {
     )
   ")
 
-  # Migration : colonne salt (hachage salé) sur les bases créées avant
-  tryCatch(DBI::dbExecute(con, "ALTER TABLE utilisateurs ADD COLUMN salt VARCHAR"),
-           error = function(e) NULL)
+  # Migration : colonne salt (hachage salé) sur les bases créées avant.
+  # Testée avant d'être jouée, plutôt qu'en avalant « colonne déjà présente »
+  # à chaque démarrage.
+  colonne_salt <- tryCatch(
+    as.integer(DBI::dbGetQuery(con, paste(
+      "SELECT count(*) AS n FROM information_schema.columns",
+      "WHERE table_name = 'utilisateurs' AND column_name = 'salt'"))$n),
+    error = function(e) 1L)
+  if (identical(colonne_salt, 0L)) {
+    DBI::dbExecute(con, "ALTER TABLE utilisateurs ADD COLUMN salt VARCHAR")
+  }
 
   # Jetons « Se souvenir de moi » (hash stocké, cookie côté client)
   DBI::dbExecute(con, "
@@ -364,15 +382,8 @@ initialize_schema <- function(con) {
     CREATE INDEX IF NOT EXISTS idx_cas_valide_date_district
     ON cas_paludisme(valide, date, district_id)
   ")
-  # Index partiel sur les cas valides uniquement (DuckDB >= 0.9)
-  tryCatch(
-    DBI::dbExecute(con, "
-      CREATE INDEX IF NOT EXISTS idx_cas_valide_date
-      ON cas_paludisme(date, district_id)
-      WHERE valide = TRUE
-    "),
-    error = function(e) NULL  # fallback si index partiel non supporté
-  )
+  # Pas d'index partiel sur valide = TRUE : DuckDB ne les crée pas (« partial
+  # indexes are not supported ») ; l'index composite couvre le même filtre.
 
   # Statistiques de l'optimiseur (à jour après chaque import massif)
   tryCatch(DBI::dbExecute(con, "ANALYZE cas_paludisme"), error = function(e) NULL)
@@ -1501,13 +1512,16 @@ creer_utilisateur <- function(con, identifiant, email, mot_de_passe,
 }
 
 #' Liste les comptes utilisateurs (sans aucun secret : ni hash ni salt)
+#'
+#' Les libellés accentués sont posés en chaînes : un identifiant non-ASCII
+#' fait échouer `R CMD INSTALL` en locale C (« unexpected invalid token »).
 #' @return data.frame des comptes, vide si la table est inaccessible
 #' @export
 lister_utilisateurs <- function(con) {
   vide <- data.frame(
     Identifiant = character(0), Email = character(0), Nom = character(0),
-    Rôle = character(0), Statut = character(0), Région = character(0),
-    stringsAsFactors = FALSE)
+    "Rôle" = character(0), Statut = character(0), "Région" = character(0),
+    stringsAsFactors = FALSE, check.names = FALSE)
   if (is.null(con) || !DBI::dbIsValid(con)) return(vide)
   tryCatch({
     u <- DBI::dbGetQuery(con,
@@ -1518,10 +1532,10 @@ lister_utilisateurs <- function(con) {
       Identifiant = u$identifiant,
       Email = u$email %||% "",
       Nom = u$nom_complet %||% "",
-      Rôle = u$role %||% "",
+      "Rôle" = u$role %||% "",
       Statut = u$statut %||% "",
-      Région = u$region %||% "",
-      stringsAsFactors = FALSE)
+      "Région" = u$region %||% "",
+      stringsAsFactors = FALSE, check.names = FALSE)
   }, error = function(e) vide)
 }
 

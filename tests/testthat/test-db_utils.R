@@ -17,6 +17,26 @@ test_that("close_db invalide proprement la connexion", {
   expect_false(DBI::dbIsValid(con))
 })
 
+test_that("close_db libère réellement une base fichier", {
+  # Après dbDisconnect(shutdown = TRUE), une base ayant reçu du DDL restait
+  # verrouillée par le processus jusqu'au ramasse-miettes (duckdb 1.5.1,
+  # 2026-12-19) : réouverture immédiate impossible, WAL non rejoué.
+  d <- tempfile("fermeture"); dir.create(d)
+  chemin <- file.path(d, "base.duckdb")
+  con <- open_db(path = chemin)
+  initialize_schema(con)
+  inserer_cas(con, make_cas_df(n_days = 3, n_districts = 1), source = "test_fermeture")
+  close_db(con)
+
+  wal <- paste0(chemin, ".wal")
+  expect_false(file.exists(wal) && file.size(wal) > 0)
+  con2 <- DBI::dbConnect(duckdb::duckdb(),
+                         dbdir = normalizePath(chemin, winslash = "/"),
+                         read_only = TRUE)
+  expect_equal(DBI::dbGetQuery(con2, "SELECT count(*) AS n FROM cas_paludisme")$n, 3L)
+  DBI::dbDisconnect(con2, shutdown = TRUE)
+})
+
 # ── initialize_schema ─────────────────────────────────────────────────────────
 
 test_that("initialize_schema crée les 6 tables attendues", {
@@ -152,28 +172,23 @@ test_that("requeter_cas retourne toutes les lignes sur large plage", {
 })
 
 # ── log_audit ─────────────────────────────────────────────────────────────────
+# Aucun historique persistant en base (décision du 2026-12-12) : l'audit reste
+# dans le journal serveur, la table audit_log demeure vide.
 
-test_that("log_audit enregistre une entrée avec les bons champs", {
+test_that("log_audit ne persiste rien en base", {
   con <- make_test_con()
-  log_audit(con, "IMPORT", "cas_paludisme", "Import test", "user_test")
+  res <- log_audit(con, "IMPORT", "cas_paludisme", "Import test", "user_test")
 
-  res <- DBI::dbGetQuery(con, "SELECT * FROM audit_log")
-  expect_equal(nrow(res),    1L)
-  expect_equal(res$action,          "IMPORT")
-  expect_equal(res$table_concernee, "cas_paludisme")
+  expect_null(res)
+  expect_equal(nrow(DBI::dbGetQuery(con, "SELECT * FROM audit_log")), 0L)
   close_db(con)
 })
 
-test_that("log_audit empile plusieurs entrées", {
-  con <- make_test_con()
-  log_audit(con, "LOGIN",  "users",          "Connexion",  "alice")
-  log_audit(con, "EXPORT", "cas_paludisme",  "Export PDF", "alice")
-  log_audit(con, "DELETE", "interventions",  "Suppression","admin")
-
-  res <- DBI::dbGetQuery(con, "SELECT * FROM audit_log ORDER BY rowid")
-  expect_equal(nrow(res), 3L)
-  expect_equal(res$action, c("LOGIN", "EXPORT", "DELETE"))
+test_that("log_audit tolère une connexion absente ou fermée", {
+  expect_null(log_audit(NULL, "LOGIN"))
+  con <- open_db(path = ":memory:")
   close_db(con)
+  expect_null(log_audit(con, "LOGIN"))
 })
 
 # ── Intégrité des données ──────────────────────────────────────────────────────
