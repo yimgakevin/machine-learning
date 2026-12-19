@@ -377,3 +377,95 @@ climat, simulation, alertes, accessibilité, qualité (câblage vérifié, pas d
 les constats vérifiés en session pour ces groupes (TES bras/KPI/RRR, ML worker,
 TS saisonnalité, audit supprimé, dispatch `.predict_future_*`, shims V2)
 sont déjà intégrés ci-dessus avec preuves.
+
+## 11. Passe production P0 et test de bout en bout (2026-12-19)
+
+### 11.1 Méthode
+Test au navigateur, en boîte noire, de `app.R` (port 3839) sur une **copie** de
+`data/malaria.duckdb`, avec `MALARIA_ENABLE_DEMO=1` : 4 connexions, parcours des
+37 onglets, administration. La base réelle n'a pas été ouverte par l'application
+(dernière modification inchangée : 12/12). Captures : 20 écrans.
+Non couverts : envoi de fichier (le navigateur de test ne le permet pas),
+Assistant IA (clé API), DHIS2 / SMTP / webhooks (services externes), pilote
+`app_v2.R`, auto-inscription « Demander un accès ».
+
+### 11.2 Corrections appliquées pendant le test
+Trois défauts empêchaient de poursuivre le parcours ; corrigés dès le constat,
+sans chercher les autres tant que le parcours n'était pas terminé.
+
+| Défaut constaté | Cause | Correction | Garde |
+|---|---|---|---|
+| Après connexion, tout compte autre que « standard » obtenait un écran d'erreur interne (depuis le commit `2ac2f14` du 13/12) | Un argument vide en fin d'appel (`pickerInput(...),` puis `)`) dans trois modules : `mod_dhis2_export.R` (non protégé : fait tomber tout le tableau de bord), `mod_import.R`, `mod_notifications.R`. R l'accepte à l'analyse, `bs4Dash`/`rlang::dots_list` échoue au rendu. | Virgules retirées ; `dhis2_export` encapsulé par `.safe_mod_ui` comme les autres. | `tests/testthat/test-ui-principale.R` (UI construite pour 5 rôles, aucun module en erreur ; balayage des arguments vides). |
+| Le gestionnaire d'erreur du tableau de bord plantait à son tour et masquait l'alerte destinée à l'utilisateur | `logger::log_error` au format glue sur une pile d'appels contenant des accolades. | `logger::skip_formatter()` ; pile relevée dans un gestionnaire d'appel. | — |
+| Admin → « Nouvel Utilisateur » : « impossible de trouver la fonction "ns" » (création de compte impossible depuis l'interface) | `ns` défini dans la fonction UI du module, pas dans son serveur. | `ns <- session$ns`. | `test-ui-principale.R` (tout serveur qui appelle `ns()` le définit). |
+
+### 11.3 Résultats du parcours
+| Point | Résultat |
+|---|---|
+| Page de connexion | OK |
+| Mot de passe erroné | Refusé, compteur 1/5 — mais l'alerte est invisible (§11.4 D7) |
+| Connexion admin | OK après correction ; 14 à 40 s |
+| Chargement des données de démonstration | OK (3000 enregistrements, journalisé) |
+| Parcours des 37 onglets | Tous affichent leur interface, sans alerte d'erreur de module |
+| Dashboard, Tendances, Console R, INLA, Prédictions, Anomalies | Rendu correct sur les données |
+| Cartes choroplèthes (interactive, statique, risque, alertes, décisionnelle) | Vides ou sans couche de données (D4) |
+| Rt, OMS, Prévoir | Résultats au-delà de 25 s ; ACF/PACF sans graphique |
+| Modules d'études (Cas-Témoin, Longitudinales, KPIs Avancés, Transversales) | Indicateurs vides, puis session figée (D2) ; KPIs Avancés en erreur (D3) |
+| Qualité, DHIS2, Alertes, Notifications, Rapports, Accessibilité | Interface seule ; résultats non arrivés (session figée) |
+| Reconnexion avec des données en base | Session vide : « Aucune donnée n'est encore chargée » (D1) |
+| Création de compte | OK après correction (mot de passe faible refusé, compte utilisable) — listes non rafraîchies (D8) |
+| Déconnexion | OK — identifiant et mot de passe conservés (D6) |
+| Rôle standard | Menu limité aux modules de lecture, pas d'admin ni de console R |
+
+### 11.4 Défauts ouverts (non corrigés, par priorité)
+- **D1 — Les données de la base ne sont pas reprises à l'ouverture d'une session.**
+  `rv_global$data_imported` démarre à `FALSE` (`R/app_server.R:25`) et n'est mis à
+  `TRUE` que par un import ou le bouton de démonstration de la session
+  (`R/app_modules.Rfrag:16-18`, `R/mod_admin.R:118`). Après un rechargement de
+  page ou pour un autre utilisateur, tout est vide alors que `cas_individuels`
+  contient les données ; un compte non administrateur ne peut rien charger sans
+  fichier.
+- **D2 — Session figée après les modules d'études.** Reproduction : admin, données
+  de démonstration, ouvrir Cas-Témoin, Longitudinales, KPIs Avancés,
+  Transversales, puis n'importe quel onglet. Plus aucun résultat n'arrive
+  (sorties « en calcul » plus de 2 minutes), l'application reste « occupée », le
+  processus R principal tourne à pleine charge. Seul un rechargement de page
+  rétablit la situation.
+- **D3 — KPIs Avancés en erreur** : `Column 'site' is not found`
+  (`R/mod_tes_kpis_avances.R:509`, sortie `table_geo_sites`).
+- **D4 — Cartes sans données.** Interactive : fond affiché, aucune couche, légende
+  vide après 60 s. Statique : vide. Risque, Alertes, Décisionnelle : widget non
+  initialisé. Décisionnelle : pays « Afghanistan » par défaut, « Nothing selected »
+  non traduit. Par ailleurs, une session sur trois, le composant Leaflet n'est pas
+  initialisé du tout (`L.Proj` absent au chargement des dépendances).
+- **D5 — Aucun onglet actif à l'arrivée** : zone de contenu vide jusqu'au premier
+  clic dans le menu (2 connexions sur 4).
+- **D6 — Après déconnexion, identifiant et mot de passe restent dans le
+  formulaire** (`R/auth_server.Rfrag`, observateur `btn_logout`).
+- **D7 — Alerte de connexion échouée invisible** : la boîte SweetAlert2 (z-index
+  1060) passe derrière la page de connexion (z-index 9999) ; message « Identifiant
+  incorrect » même pour un mot de passe erroné ; ~3 s de latence.
+- **D8 — Administration** : après création d'un compte, la table des comptes et le
+  journal de sécurité ne montrent ni le compte ni l'événement ; horodatages du
+  journal en UTC.
+- **D9 — Messages de validation présentés comme des erreurs** (cadre d'erreur
+  Shiny) dans Survie, Cox, Climat, Simulation.
+- **D10 — Réglages par défaut et présentation** : Statistiques et Prédictions
+  proposent `latitude` comme variable ; Climat propose X = Y = `cas_confirmés`
+  (aucune variable climatique dans le jeu de démo) ; Multivariée affiche un
+  libellé parasite `{"plugins":["select",…` ; ML Dynamique et TES affichent
+  « Fonctionnement limité » alors que le type détecté figure dans la liste des
+  types pris en charge ; encart d'avertissement de TES à un mot par ligne ; la
+  barre supérieure et son menu « Déconnexion » défilent hors écran ; tables plus
+  larges que leur carte ; libellés DataTables en anglais.
+- **D11 — Bruis et performances** : avertissement `Unknown or uninitialised
+  column: ts_obj` répété des dizaines de fois ; recalcul `[DASH] contenu` toutes
+  les 20 s ; Rt au-delà de 25 s ; worker à 1,9 Go après les cartes ;
+  `00_startup.R` liste deux fichiers absents (`utils_notifications.R`,
+  `config_logging.R`).
+
+### 11.5 Vérifications de l'arbre final
+- Batterie complète et `R CMD check` : voir le compte rendu de la passe.
+- Sauvegarde / restauration (`scripts/backup_duckdb.R`) : 32 assertions réussies.
+- `R CMD check` en vraie locale C (arbre avant les corrections de §11.2) :
+  0 ERROR, 6 WARNINGs, 2 NOTEs — le package s'y installe et s'y charge.
