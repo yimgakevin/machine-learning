@@ -513,17 +513,18 @@ journal_securite_ajouter <- function(utilisateur, action, details = "",
   invisible(ev)
 }
 
+# Les libellés accentués sont posés en chaînes : identifiants ASCII uniquement.
 journal_securite_snapshot <- function() {
   vide <- data.frame(
     Horodatage = as.POSIXct(character(0)), Utilisateur = character(0),
-    Action = character(0), Détails = character(0), Niveau = character(0),
-    stringsAsFactors = FALSE)
+    Action = character(0), "Détails" = character(0), Niveau = character(0),
+    stringsAsFactors = FALSE, check.names = FALSE)
   lst <- .journal_securite_app$evenements %||% list()
   if (!length(lst)) return(vide)
   do.call(rbind, lapply(lst, function(e) data.frame(
     Horodatage = e$horodatage, Utilisateur = e$utilisateur,
-    Action = e$action, Détails = e$details, Niveau = e$niveau,
-    stringsAsFactors = FALSE)))
+    Action = e$action, "Détails" = e$details, Niveau = e$niveau,
+    stringsAsFactors = FALSE, check.names = FALSE)))
 }
 
 #' Vérifie côté serveur que le rôle courant autorise un module (et un droit)

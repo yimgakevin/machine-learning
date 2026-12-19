@@ -5,6 +5,9 @@
 # =============================================================================
 
 # ── 1. Packages requis ────────────────────────────────────────────────────────
+# Ce fichier est exécuté à chaque lancement par shiny::runApp("app.R") (Shiny
+# source automatiquement R/) et au chargement du package : jamais
+# d'installation ici, un package manquant arrête avec la marche à suivre.
 packages_requis <- c(
   # UI / Shiny
   "shiny", "shinyjs", "shinyWidgets", "shinyhelper", "rintrojs",
@@ -23,11 +26,17 @@ packages_requis <- c(
   "survival", "forecast"
 )
 
+manquants <- packages_requis[!vapply(packages_requis, requireNamespace, logical(1),
+                                      quietly = TRUE)]
+if (length(manquants) > 0L) {
+  stop(
+    "Packages R manquants : ", paste(manquants, collapse = ", "),
+    ". Executez renv::restore() depuis la racine du projet, puis relancez.",
+    call. = FALSE
+  )
+}
+
 for (pkg in packages_requis) {
-  if (!requireNamespace(pkg, quietly = TRUE)) {
-    message(sprintf("Package '%s' non installé. Installation en cours...", pkg))
-    install.packages(pkg, dependencies = TRUE, quiet = TRUE)
-  }
   suppressPackageStartupMessages(
     library(pkg, character.only = TRUE, quietly = TRUE)
   )

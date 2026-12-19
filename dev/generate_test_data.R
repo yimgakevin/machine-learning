@@ -229,7 +229,7 @@ generer_donnees_individuelles <- function(
     ifelse(d$sexe == "F", "Négatif", NA_character_))
   d$trimestre_grossesse <- ifelse(d$grossesse == "Oui",
     sample(c("T1", "T2", "T3"), n, replace = TRUE), NA_character_)
-  d$parité <- ifelse(d$sexe == "F" & d$age >= 15, sample(0:8, n, replace = TRUE), NA_integer_)
+  d[["parité"]] <- ifelse(d$sexe == "F" & d$age >= 15, sample(0:8, n, replace = TRUE), NA_integer_)
   d$contraception <- ifelse(d$sexe == "F" & d$age >= 15,
     sample(c("Aucune", "Pilule", "Injectable", "Implant", "Préservatif"),
            n, replace = TRUE, prob = c(0.4, 0.15, 0.2, 0.15, 0.1)),

@@ -429,7 +429,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
           fillOpacity = 0.75, weight = 0.8, color = "#4a646e",
           highlight = leaflet::highlightOptions(weight = 2.5,
                                                 fillOpacity = 0.95),
-          popup = popup_unité(sfz, a = agregat_unites(),
+          popup = popup_unite(sfz, a = agregat_unites(),
                               periode = input$periode_a,
                               lang = lang_r()),
           layerId = sfz[[gadm_colonnes_niveau(input$geo_niveau %||% "admin1")$id]]
@@ -502,7 +502,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
     })
 
     # ── Popup détaillé par unité ────────────────────────────────────────────
-    popup_unité <- function(sfz, a, periode, lang) {
+    popup_unite <- function(sfz, a, periode, lang) {
       # construit le HTML des popups aligné sur les lignes de sfz
       htmls <- rep("", nrow(sfz))
       if (is.null(a) || nrow(a) == 0) return(htmls)

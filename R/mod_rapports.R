@@ -222,7 +222,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     rapports_historique <- shiny::reactiveVal(
       tibble::tibble(
         Horodatage = character(), Titre = character(),
-        Format = character(), Période = character(), Fichier = character()
+        Format = character(), "Période" = character(), Fichier = character()
       )
     )
 
@@ -593,7 +593,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
               tibble::tibble(
                 Horodatage = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
                 Titre = inp$titre, Format = fmt,
-                Période = paste0(
+                "Période" = paste0(
                   if (!is.null(dd0)) format(dd0, "%d/%m/%Y") else "—",
                   " - ",
                   if (!is.null(dff0)) format(dff0, "%d/%m/%Y") else "—"),

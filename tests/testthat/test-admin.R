@@ -51,7 +51,7 @@ test_that("admin : création de compte, rôles, journal réel, refus", {
   expect_false(r_dup$ok)
   lst <- lister_utilisateurs(con)
   expect_true("userx" %in% lst$Identifiant)
-  expect_identical(lst$Rôle[lst$Identifiant == "userx"], "analyste")
+  expect_identical(lst[["Rôle"]][lst$Identifiant == "userx"], "analyste")
   expect_false(any(grepl("hash|salt|mdp", tolower(colnames(lst)))))
 
   # ── Journal mémoire alimenté par journaliser_securite ────────────────────
@@ -82,7 +82,7 @@ test_that("admin : création de compte, rôles, journal réel, refus", {
   expect_true("nouveau" %in% lister_utilisateurs(con)$Identifiant)
   snap2 <- journal_securite_snapshot()
   expect_true(any(snap2$Action == "creation_compte" &
-                  grepl("nouveau", snap2$Détails)))
+                  grepl("nouveau", snap2[["Détails"]])))
 
   # ── Refus : sans can_manage_users, rien n'est créé et c'est journalisé ────
   rv_viewer <- shiny::reactiveValues(user = list(
