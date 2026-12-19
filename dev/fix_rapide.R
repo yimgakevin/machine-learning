@@ -2,8 +2,8 @@
 # fix_rapide.R
 # Correction rapide pour Malaria AI Decision System
 # =============================================================================
-# À SOURCER dans votre session R avant de lancer l'application:
-# source("fix_rapide.R")
+# À SOURCER depuis la racine du projet avant de lancer l'application:
+# source("dev/fix_rapide.R")
 # =============================================================================
 
 cat("\n========================================\n")
