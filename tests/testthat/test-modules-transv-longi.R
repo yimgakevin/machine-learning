@@ -15,7 +15,8 @@ test_that("dictionnaire DOM fusionné intègre (source unique)", {
     racine <- dirname(racine)
   }
   skip_if_not(file.exists(file.path(racine, "R", "i18n_dict_dom.R")))
-  dict <- new.env(parent = emptyenv())
+  # Environnement héritant de base : le dictionnaire utilise c() et <-
+  dict <- new.env(parent = globalenv())
   source(file.path(racine, "R", "i18n_dict_dom.R"), encoding = "UTF-8",
          local = dict)
   d <- dict$I18N_DOM_FR_EN

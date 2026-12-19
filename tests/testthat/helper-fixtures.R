@@ -90,3 +90,17 @@ make_test_con_with_data <- function(...) {
   inserer_cas(con, df, source = "test_fixture")
   list(con = con, df = df)
 }
+
+# -----------------------------------------------------------------------------
+# Expectation personnalisée : |objet - attendu| <= tolerance (écart absolu)
+# -----------------------------------------------------------------------------
+
+expect_approximately_equal <- function(object, expected, tolerance = 0.01) {
+  testthat::expect_true(
+    is.numeric(object) && length(object) == 1L &&
+      abs(object - expected) <= tolerance,
+    label = sprintf("|%s - %s| <= %s", deparse1(substitute(object)),
+                    expected, tolerance)
+  )
+  invisible(object)
+}

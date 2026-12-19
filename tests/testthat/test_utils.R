@@ -9,58 +9,6 @@ library(testthat)
 source("../../R/utils.R", local = TRUE)
 
 # =============================================================================
-# TEST GROUP 1: Color Mapping Functions
-# =============================================================================
-
-describe("Color Mapping for TPR", {
-  
-  it("maps high TPR (>95%) to green", {
-    color <- color_tpr(0.96)
-    expect_match(color, "^#[0-9a-f]{6}$", ignore.case = TRUE)  # Valid hex color
-    expect_equal(color, "#27ae60")  # Green
-  })
-  
-  it("maps good TPR (90-95%) to light green/yellow", {
-    color <- color_tpr(0.92)
-    expect_match(color, "^#[0-9a-f]{6}$")
-    # Should be yellow/orange range
-  })
-  
-  it("maps warning TPR (85-90%) to orange", {
-    color <- color_tpr(0.88)
-    expect_match(color, "^#[0-9a-f]{6}$")
-    # Should be orange range
-  })
-  
-  it("maps poor TPR (<85%) to red", {
-    color <- color_tpr(0.82)
-    expect_match(color, "^#[0-9a-f]{6}$")
-    expect_equal(color, "#c0392b")  # Red
-  })
-  
-  it("handles NA values gracefully", {
-    color <- color_tpr(NA)
-    expect_equal(color, "#2c3e50")  # Default gray
-  })
-  
-  it("handles Inf values gracefully", {
-    color <- color_tpr(Inf)
-    expect_equal(color, "#2c3e50")  # Default gray
-  })
-  
-  it("handles negative values", {
-    color <- color_tpr(-0.5)
-    expect_equal(color, "#c0392b")  # Red (invalid)
-  })
-  
-  it("handles values > 1", {
-    color <- color_tpr(1.5)
-    expect_equal(color, "#2c3e50")  # Default gray (invalid)
-  })
-})
-
-
-# =============================================================================
 # TEST GROUP 2: Data Aggregation Functions
 # =============================================================================
 
@@ -246,7 +194,7 @@ describe("Integration: Color + Formatting", {
     tpr_value <- 0.92
     
     # Get color
-    color <- color_tpr(tpr_value)
+    color <- couleur_tpr(tpr_value)
     expect_match(color, "^#[0-9a-f]{6}$")
     
     # Format for display

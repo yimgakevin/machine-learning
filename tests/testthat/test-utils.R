@@ -49,11 +49,11 @@ test_that("fmt_pourcent gère NA et NULL", {
   expect_equal(fmt_pourcent(NULL), "N/A")
 })
 
-# ── couleur_tpr ───────────────────────────────────────────────────────────────
+# Vert « faible » = #1C9950 depuis l'audit WCAG (8d3f0c2), ex #27ae60.
 
 test_that("couleur_tpr retourne la bonne couleur selon les seuils OMS", {
-  expect_equal(couleur_tpr(0.03),  "#27ae60")  # < 5% : vert
-  expect_equal(couleur_tpr(0.05),  "#27ae60")  # = 5% : vert (limite basse)
+  expect_equal(couleur_tpr(0.03),  "#1C9950")  # < 5% : vert
+  expect_equal(couleur_tpr(0.05),  "#1C9950")  # = 5% : vert (limite basse)
   expect_equal(couleur_tpr(0.10),  "#f1c40f")  # 5–15% : jaune
   expect_equal(couleur_tpr(0.20),  "#e67e22")  # 15–30% : orange
   expect_equal(couleur_tpr(0.40),  "#c0392b")  # > 30% : rouge
@@ -69,7 +69,7 @@ test_that("couleur_risque retourne la bonne couleur par niveau", {
   expect_equal(couleur_risque("critique"), "#c0392b")
   expect_equal(couleur_risque("élevé"),    "#e67e22")
   expect_equal(couleur_risque("modéré"),   "#3498db")
-  expect_equal(couleur_risque("faible"),   "#27ae60")
+  expect_equal(couleur_risque("faible"),   "#1C9950")
 })
 
 test_that("couleur_risque insensible à la casse", {
@@ -106,7 +106,7 @@ test_that("calculer_tendance_recente détecte une baisse > 20%", {
   res <- calculer_tendance_recente(df)
   expect_match(res$label, "baisse", ignore.case = TRUE)
   expect_lt(res$variation, -20)
-  expect_equal(res$couleur, "#27ae60")
+  expect_equal(res$couleur, "#1C9950")
 })
 
 test_that("calculer_tendance_recente détecte la stabilité (±20%)", {

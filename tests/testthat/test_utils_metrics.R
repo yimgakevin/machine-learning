@@ -339,8 +339,9 @@ describe("AIC and BIC Model Selection", {
     # Model A: k=3, ln_L=50
     aic_a <- 2 * 3 - 2 * 50
 
-    # Model B: k=4, ln_L=51 (better likelihood but more params)
-    aic_b <- 2 * 4 - 2 * 51
+    # Model B: k=4, ln_L=50.5 (vraisemblance à peine meilleure : le paramètre
+    # supplémentaire coûte plus qu'il ne rapporte)
+    aic_b <- 2 * 4 - 2 * 50.5
 
     # Model A should be preferred (lower AIC)
     expect_true(aic_a < aic_b)
