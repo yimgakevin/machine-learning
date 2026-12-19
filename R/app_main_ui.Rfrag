@@ -11,11 +11,15 @@
     # NULL ou manquant (virgule finale, condition FALSE) fait planter
     # bs4Dash::menuItem avec « argument manquant » en session Shiny réelle.
     # Helper : encapsule chaque module UI dans tryCatch — si un module
-    # échoue, les autres continuent de fonctionner (dégradation gracieuse)
+    # échoue, les autres continuent de fonctionner (dégradation gracieuse).
+    # Journalisation sans glue : l'appel en faute peut contenir des accolades.
     .safe_mod_ui <- function(tab_name, ui_expr) {
       tryCatch(ui_expr, error = function(e) {
-        logger::log_error("[UI] module {tab_name} : {e$message}")
-        logger::log_error("[UI] module {tab_name} — appel fautif : {paste(deparse(e$call), collapse = ' | ')}")
+        logger::log_error(logger::skip_formatter(
+          "[UI] module ", tab_name, " : ", conditionMessage(e)))
+        logger::log_error(logger::skip_formatter(
+          "[UI] module ", tab_name, " — appel fautif : ",
+          paste(deparse(conditionCall(e)), collapse = " | ")))
         shiny::div(class = "alert alert-danger",
           shiny::icon("triangle-exclamation"),
           paste("Module", tab_name, ": erreur de chargement —", e$message))
@@ -425,7 +429,7 @@
             ),
             bs4Dash::tabItem(
               tabName = "dhis2_export",
-              mod_dhis2_export_ui(ns("dhis2_export"))
+              .safe_mod_ui("dhis2_export", mod_dhis2_export_ui(ns("dhis2_export")))
             ),
 
             # ── Rapports ──────────────────────────────────────────────────

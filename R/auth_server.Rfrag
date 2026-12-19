@@ -393,13 +393,25 @@
       perms <- user$permissions
       mods  <- perms$modules
 
+      pile <- character(0)
       tryCatch(
-        .render_main_app(user, perms, mods, ns),
+        withCallingHandlers(
+          .render_main_app(user, perms, mods, ns),
+          # Pile relevée pendant le signal : elle n'est plus disponible dans
+          # le gestionnaire tryCatch, après le déroulement de la pile.
+          error = function(e) {
+            pile <<- vapply(utils::tail(sys.calls(), 40L), function(appel) {
+              paste(deparse(appel, nlines = 2L), collapse = " ")
+            }, character(1))
+          }
+        ),
         error = function(e) {
-          logger::log_error("[UI] .render_main_app ERREUR : {conditionMessage(e)}")
-          logger::log_error(paste0("[UI] traceback : ",
-            paste(utils::capture.output(traceback(1)), collapse = "
-")))
+          # Journalisés sans glue : message et pile contiennent des accolades,
+          # et un gestionnaire d'erreur qui plante masque l'alerte suivante.
+          logger::log_error(logger::skip_formatter(paste0(
+            "[UI] .render_main_app ERREUR : ", conditionMessage(e))))
+          logger::log_error(logger::skip_formatter(paste0(
+            "[UI] traceback : ", paste(pile, collapse = "\n"))))
           shiny::div(class = "alert alert-danger",
             shiny::icon("bug"),
             paste("Erreur du dashboard :", conditionMessage(e)))

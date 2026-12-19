@@ -522,8 +522,9 @@ mod_import_ui <- function(id) {
             )
           )
         )
-      ),
-
+      )
+      # Pas de virgule après le dernier onglet : argument vide, refusé au
+      # rendu de bs4Dash::bs4TabCard (tout l'onglet Import disparaissait).
     ),
 
     # ── Modèles téléchargeables ────────────────────────────────────────────

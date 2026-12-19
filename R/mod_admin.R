@@ -89,6 +89,9 @@ mod_admin_ui <- function(id) {
 #' @export
 mod_admin_server <- function(id, rv_global, con) {
   shiny::moduleServer(id, function(input, output, session) {
+    # Les entrées de la modale « Nouvel Utilisateur » sont créées côté serveur :
+    # sans cette ligne, ns() est introuvable et le formulaire ne s'ouvre pas.
+    ns <- session$ns
     refresh_users <- shiny::reactiveVal(0L)
     refresh_logs  <- shiny::reactiveVal(0L)
     utilisateur_courant <- function() {

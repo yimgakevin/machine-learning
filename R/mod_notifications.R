@@ -176,8 +176,9 @@ mod_notifications_ui <- function(id) {
           shiny::h6("Canaux à activer"),
           shiny::checkboxInput(ns("notif_email"), "Email", TRUE),
           shiny::checkboxInput(ns("notif_sms"),   "SMS",   FALSE),
-          shiny::checkboxInput(ns("notif_wh"),    "Webhook", FALSE),
-
+          shiny::checkboxInput(ns("notif_wh"),    "Webhook", FALSE)
+          # Pas de virgule en fin d'appel : argument vide, refusé au rendu de
+          # bs4Dash::bs4Card (tout l'onglet Notifications disparaissait).
         )
       ),
 

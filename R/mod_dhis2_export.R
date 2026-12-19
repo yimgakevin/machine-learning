@@ -198,8 +198,9 @@ mod_dhis2_export_ui <- function(id) {
                 multiple = TRUE,
                 options = shinyWidgets::pickerOptions(
                   actionsBox = TRUE, noneSelectedText = "Tous")
-              ),
-
+              )
+              # Pas de virgule ni d'argument vide en fin d'appel : R l'accepte à
+              # l'analyse et bs4Dash::bs4Card échoue au rendu du tableau de bord.
             )
           ),
           shiny::column(6,
