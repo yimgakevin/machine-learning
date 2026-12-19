@@ -16,3 +16,4 @@
 ^docs/
 ^frontend/
 ^\.github/
+^.*\.log$

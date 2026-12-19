@@ -458,14 +458,34 @@ sans chercher les autres tant que le parcours n'était pas terminé.
   types pris en charge ; encart d'avertissement de TES à un mot par ligne ; la
   barre supérieure et son menu « Déconnexion » défilent hors écran ; tables plus
   larges que leur carte ; libellés DataTables en anglais.
-- **D11 — Bruis et performances** : avertissement `Unknown or uninitialised
+- **D11 — Bruit et performances** : avertissement `Unknown or uninitialised
   column: ts_obj` répété des dizaines de fois ; recalcul `[DASH] contenu` toutes
   les 20 s ; Rt au-delà de 25 s ; worker à 1,9 Go après les cartes ;
   `00_startup.R` liste deux fichiers absents (`utils_notifications.R`,
   `config_logging.R`).
+- **D12 — Appels à des fonctions inexistantes** (signalés par
+  `R CMD check`, « Objets manquants ou non exportés », tous antérieurs à
+  cette passe ; non déclenchés par le parcours). `shiny::runjs` dans le bouton
+  « Imprimer / PDF » du dashboard (`R/mod_dashboard.R:638`) ;
+  `arrow::read_orc` à l'import d'un fichier ORC (`R/mod_import.R:53`) ;
+  `graphics::heatmap` dans Multivariée (`R/mod_multivariee.R:1067`) ;
+  `gtsummary::plot` dans Régression (`R/mod_regression_expert.R:233`) ;
+  `shiny::badge` et `shiny::progressBar` dans le profileur
+  (`R/data_profiler.R:772`, `:780`, `:849`).
 
 ### 11.5 Vérifications de l'arbre final
-- Batterie complète et `R CMD check` : voir le compte rendu de la passe.
+- Batterie complète (`MALARIA_MODULE_SMOKE=1`, 3,8 min) : 21 fichiers, 165 tests,
+  894 assertions — **819 réussites, 0 erreur, 4 échecs**. Les quatre échecs sont
+  dans `test-data_dictionary.R` et laissés en échec exprès : le dictionnaire
+  fusionne `district_id` et `district_nom` en `district_sanitaire`, le nom du
+  district est perdu à l'import avec mapping automatique (décision à prendre).
+  22 tests sont vides (gabarits sans assertion).
+- `R CMD check` (locale native, arbre final) : **0 ERROR, 4 WARNINGs, 3 NOTEs**,
+  soit la référence du 12/12. Warnings connus : caractères non-ASCII, pages
+  d'aide manquantes, vignettes. Notes connues : DESCRIPTION, code R, dépendances
+  déclarées non utilisées et fonctions inexistantes (D12).
 - Sauvegarde / restauration (`scripts/backup_duckdb.R`) : 32 assertions réussies.
 - `R CMD check` en vraie locale C (arbre avant les corrections de §11.2) :
   0 ERROR, 6 WARNINGs, 2 NOTEs — le package s'y installe et s'y charge.
+- `.Rbuildignore` exclut désormais `*.log` : les journaux locaux (ignorés par
+  git) se retrouvaient dans l'archive du package (note « hidden files »).
