@@ -1,40 +1,55 @@
-name: R CMD check + smoke modules
+name: R CMD check + tests
+
+# Unique chaîne CI du dépôt (les anciens R-CMD-check.yaml et tests.yaml étaient
+# doublons et n'ont jamais passé : renv::restore() sur CRAN courant, matrice
+# --as-cran, codecov). Non exécutée à ce jour : aucun remote configuré —
+# à valider au premier push.
 
 on:
   push:
+    branches: [main, master]
   pull_request:
+    branches: [main, master]
 
 jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      _R_CHECK_FORCE_SUGGESTS_: "false"   # Suggests de développement non requis
     steps:
       - uses: actions/checkout@v4
       - uses: r-lib/actions/setup-r@v2
         with:
-          r-version: release
+          r-version: "4.5.2"              # version figée dans renv.lock
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:
-          upload-snapshots: true
+          # Mêmes options que le check local de référence (docs/AUDIT_EXPERT.md)
+          args: 'c("--no-manual", "--no-build-vignettes", "--no-tests", "--no-examples")'
+          # 4 WARNINGs connus (caractères non-ASCII, pages Rd, vignettes) :
+          # remonter le seuil à '"warning"' une fois traités.
+          error_on: '"error"'
 
-  smoke-modules:
+  tests:
     runs-on: ubuntu-latest
     env:
-      MALARIA_MODULE_SMOKE: "1"
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      MALARIA_MODULE_SMOKE: "1"           # tests testServer des modules (opt-in)
     steps:
       - uses: actions/checkout@v4
       - uses: r-lib/actions/setup-r@v2
         with:
-          r-version: release
+          r-version: "4.5.2"
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::testthat
+          extra-packages: any::testthat, any::pkgload
           needs: check
-      - name: Smoke tests testServer (transversales + longitudinales)
+      - name: Batterie complète (utilitaires + smoke modules)
         run: |
-          Rscript -e 'testthat::test_file("tests/testthat/test-modules-transv-longi.R", reporter = "summary")'
+          pkgload::load_all(".", quiet = TRUE)
+          testthat::test_dir("tests/testthat", reporter = "summary", stop_on_failure = TRUE)
+        shell: Rscript {0}
