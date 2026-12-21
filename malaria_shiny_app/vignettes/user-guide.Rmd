@@ -1,0 +1,184 @@
+---
+title: "User Guide"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{User Guide}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+# Guide Utilisateur - Malaria AI Decision System
+
+## Vue d'ensemble
+
+Le **Malaria AI Decision System** est un système décisionnel complet pour la surveillance du paludisme, combinant analyses épidémiologiques, intelligence artificielle, et cartographie interactive.
+
+## Table des matières
+
+1. [Dashboard Principal](#dashboard)
+2. [Analyses Temporelles](#tendances)
+3. [Analyses Spatiales](#cartes)
+4. [Intelligence Artificielle](#ia)
+5. [Alertes](#alertes)
+6. [Rapports](#rapports)
+
+---
+
+## Dashboard Principal {#dashboard}
+
+Le dashboard présente une vue synthétique de la situation épidémiologique.
+
+### KPIs (Indicateurs Clés)
+
+| KPI | Description | Seuil OMS |
+|-----|-------------|-----------|
+| Incidence | Cas pour 1000 habitants | < 1/1000 |
+| TPR | Taux de positivité des tests | < 5% |
+| Létalité (CFR) | Taux de mortalité | < 1% |
+| Cas actifs | Nombre total de cas | - |
+
+### Carte Interactive
+
+- **Cercles proportionnels** : taille selon le nombre de cas
+- **Heatmap** : densité de cas
+- **Clusters** : regroupement géographique
+- **Popup informatif** : clic sur un district pour les détails
+
+### Narration Automatique
+
+Le système génère automatiquement une analyse de la situation selon les seuils OMS :
+- **🟢 Contrôlée** : TPR < 5%
+- **🟡 Élevée** : TPR 5-15%
+- **🟠 Alerte** : TPR 15-30%
+- **🔴 Critique** : TPR > 30%
+
+---
+
+## Analyses Temporelles {#tendances}
+
+### Tendances
+
+Visualisez l'évolution des cas dans le temps avec :
+- **Agrégation** : jour, semaine, mois, année
+- **Moyenne mobile** : lissage des fluctuations
+- **Comparaison annuelle** : superposition des années
+
+### Saisonnalité
+
+Analysez les patterns saisonniers :
+- Distribution mensuelle des cas
+- Identification des pics épidémiques
+- Corrélation avec les saisons
+
+---
+
+## Analyses Spatiales {#cartes}
+
+### Carte Interactive (Leaflet)
+
+- Zoom et pan
+- Sélection de variable (TPR, cas, décès)
+- Légende dynamique
+- Export de la vue
+
+### Hotspots
+
+Détection automatique des zones à haut risque :
+- **DBSCAN** : clustering par densité
+- **K-means** : partitionnement
+- **Moran Local** : autocorrélation spatiale
+
+---
+
+## Intelligence Artificielle {#ia}
+
+### Prédictions
+
+Le système utilise plusieurs modèles ML :
+
+| Modèle | Usage | Précision |
+|--------|-------|-----------|
+| Random Forest | Classification risque | ~85% |
+| XGBoost | Prédiction cas | ~82% |
+| Prophet | Séries temporelles | ~80% |
+
+### Score de Risque
+
+Score composite basé sur :
+- TPR (35%)
+- Croissance des cas (25%)
+- Mortalité (20%)
+- Incidence (20%)
+
+### Détection d'Anomalies
+
+Méthodes disponibles :
+- IQR (Interquartile Range)
+- Z-Score
+- Isolation Forest
+- Moyenne mobile
+
+---
+
+## Alertes {#alertes}
+
+### Niveaux d'Alerte
+
+| Niveau | Condition | Action |
+|--------|-----------|--------|
+| Modéré | TPR 15-30% | Surveillance renforcée |
+| Élevé | TPR 30-50% | Intervention ciblée |
+| Critique | TPR > 50% | Réponse d'urgence |
+
+### Gestion des Alertes
+
+- Visualisation sur carte
+- Liste détaillée
+- Actions : résoudre, ignorer, notifier
+
+---
+
+## Rapports {#rapports}
+
+### Génération Automatique
+
+Créez des rapports personnalisés avec :
+- Sections sélectionnables
+- Formats : PDF, HTML, Word
+- Logo et en-tête personnalisables
+
+### Contenu du Rapport
+
+1. Résumé exécutif
+2. Indicateurs clés
+3. Tendances temporelles
+4. Analyse spatiale
+5. Alertes actives
+6. Recommandations
+
+---
+
+## Raccourcis Clavier
+
+| Raccourci | Action |
+|-----------|--------|
+| `Ctrl + R` | Rafraîchir les données |
+| `Ctrl + E` | Exporter le graphique |
+| `Ctrl + P` | Imprimer |
+| `F11` | Plein écran |
+
+---
+
+## Support
+
+Pour toute question :
+- Documentation : [https://yimgakevin.github.io/malariaAISystem](https://yimgakevin.github.io/malariaAISystem)
+- Issues GitHub : [https://github.com/yimgakevin/malariaAISystem/issues](https://github.com/yimgakevin/malariaAISystem/issues)
+- Email : support@malaria-ai.org

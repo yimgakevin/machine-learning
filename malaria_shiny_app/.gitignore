@@ -1,0 +1,82 @@
+# =============================================================================
+# .gitignore — Malaria AI Decision System
+# R / Shiny / renv / DuckDB / Docker
+# =============================================================================
+
+# ── Données sensibles (ne JAMAIS versionner) ─────────────────────────────────
+data/
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.db
+
+# ── R session & RStudio ───────────────────────────────────────────────────────
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+*.Rproj.user
+
+# ── Artefacts de build R ──────────────────────────────────────────────────────
+*.tar.gz
+*.zip
+*.tgz
+/doc/
+/Meta/
+
+# ── renv : bibliothèque locale (restaurable via renv::restore()) ──────────────
+renv/library/
+renv/local/
+renv/cellar/
+renv/lock/
+renv/python/
+renv/staging/
+# Garder : renv/activate.R, renv/settings.json, renv.lock
+
+# ── Logs & temporaires ────────────────────────────────────────────────────────
+*.log
+*.tmp
+*.temp
+nul
+/tmp/
+
+# ── Shiny : cache & uploads utilisateurs ─────────────────────────────────────
+rsconnect/
+shiny_bookmarks/
+uploads/
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+# (Dockerfile et docker-compose.yml sont versionnés — volumes non)
+.docker/
+
+# ── Node / frontend ───────────────────────────────────────────────────────────
+# Dépendances restaurables via `npm install` dans frontend/ — jamais versionnées
+node_modules/
+frontend/node_modules/
+# Sorties de build Vite (le CSS Tailwind compilé www/tailwind_shiny.css EST
+# versionné : l'app Shiny fonctionne sans toolchain Node)
+
+# ── Environnement & secrets ───────────────────────────────────────────────────
+.env
+.env.*
+config/secrets.yml
+*.pem
+*.key
+
+# ── Couverture & profiling ────────────────────────────────────────────────────
+coverage/
+*.coverage
+profvis_output/
+
+# ── Système d'exploitation ───────────────────────────────────────────────────
+# Windows
+Thumbs.db
+Desktop.ini
+# macOS
+.DS_Store
+__MACOSX/
+# Linux
+*~
+.posit/assistant
+_dbcheck.R
+_*.py

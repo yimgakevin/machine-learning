@@ -1,0 +1,136 @@
+# =============================================================================
+# _pkgdown.yml
+# Configuration de la documentation pkgdown
+# Malaria AI Decision System
+# =============================================================================
+
+title: "Malaria AI Decision System — DSAMID"
+template:
+  bootstrap: 5
+  params:
+    bootswatch: flatly
+    ganalytics: UA-XXXXXXXX-X
+  
+navbar:
+  structure:
+    left: [home, intro, reference, articles, tutorials, news]
+    right: [github]
+  components:
+    home:
+      icon: fa-home
+      href: index.html
+    intro:
+      text: Get started
+      href: articles/malariaAISystem.html
+    reference:
+      text: Reference
+      href: reference/index.html
+    articles:
+      text: Articles
+      menu:
+        - text: Installation
+          href: articles/installation.html
+        - text: Architecture
+          href: articles/architecture.html
+        - text: API Reference
+          href: articles/api-reference.html
+        - text: ---
+        - text: User Guide
+          href: articles/user-guide.html
+        - text: Admin Guide
+          href: articles/admin-guide.html
+    github:
+      icon: fa-github
+      href: https://github.com/yimgakevin/malariaAISystem
+
+reference:
+  - title: Application Core
+    desc: Fonctions principales de l'application
+    contents:
+      - run_app
+      - app_ui
+      - app_server
+  
+  - title: Database Functions
+    desc: Gestion de la base de données DuckDB
+    contents:
+      - open_db
+      - close_db
+      - initialize_schema
+      - requeter_cas
+      - inserer_cas
+      - requeter_climat
+      - requeter_alertes
+      - log_audit
+  
+  - title: Utility Functions
+    desc: Fonctions utilitaires
+    contents:
+      - starts_with("fmt_")
+      - starts_with("couleur_")
+      - stats_desc
+      - test_normalite
+      - kpis_vides
+      - palette_carte
+  
+  - title: Dashboard Modules
+    desc: Modules du dashboard
+    contents:
+      - starts_with("mod_dashboard")
+      - starts_with("mod_tendances")
+      - starts_with("mod_stats")
+      - starts_with("mod_tests")
+  
+  - title: Spatial Analysis
+    desc: Analyses spatiales et cartographie
+    contents:
+      - starts_with("mod_carte")
+      - starts_with("mod_hotspots")
+  
+  - title: AI & Machine Learning
+    desc: Intelligence artificielle et prédictions
+    contents:
+      - starts_with("mod_predictions")
+      - starts_with("mod_risque")
+      - starts_with("mod_anomalies")
+  
+  - title: Advanced Analytics
+    desc: Analyses statistiques avancées
+    contents:
+      - starts_with("mod_survie")
+      - starts_with("mod_cox")
+      - starts_with("mod_climat")
+      - starts_with("mod_simulation")
+  
+  - title: Administration
+    desc: Gestion et administration
+    contents:
+      - starts_with("mod_alertes")
+      - starts_with("mod_import")
+      - starts_with("mod_qualite")
+      - starts_with("mod_audit")
+      - starts_with("mod_rapports")
+
+articles:
+  - title: Getting Started
+    navbar: ~
+    contents:
+      - installation
+      - architecture
+  
+  - title: User Guides
+    navbar: User Guides
+    contents:
+      - user-guide
+      - admin-guide
+      - api-reference
+
+development:
+  mode: auto
+
+home:
+  links:
+    - text: Learn more about Shiny
+      href: https://shiny.rstudio.com
+    - text: WHO Malaria Guidelines
+      href: https://www.who.int/malaria

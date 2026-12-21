@@ -1,0 +1,88 @@
+# =============================================================================
+# R/app_data.R
+# Données réactives partagées entre les modules (df, df_individuel, alertes)
+# SOURCÉ avec local=TRUE DANS mod_authentification_server (hérite du scope)
+# Nécessite : input, output, session, rv_global, con
+# Testé par tests/testthat/test-donnees-partagees.R
+# =============================================================================
+
+
+    # ── Données réactives partagées ──────────────────────────────────────────
+    trigger_refresh <- shiny::reactiveVal(0L)
+    date_debut_r <- shiny::reactive(rv_global$date_debut) |>
+      shiny::debounce(400L)
+    date_fin_r <- shiny::reactive(rv_global$date_fin) |>
+      shiny::debounce(400L)
+
+    # ── Données déjà en base ─────────────────────────────────────────────────
+    # Le drapeau data_imported ne marque pas un import de la session : il ne
+    # doit pas attendre un import pour lire une base qui contient déjà des
+    # données (rechargement de page, autre utilisateur, compte lecture seule).
+    if (base_contient_donnees(con)) rv_global$data_imported <- TRUE
+
+    df <- shiny::reactive({
+      trigger_refresh()
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
+      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+      tryCatch(
+        requeter_cas(con, date_debut_r(), date_fin_r()),
+        error = function(e) {
+          logger::log_warn(e$message)
+          tibble::tibble()
+        }
+      )
+    })
+
+    df_individuel <- shiny::reactive({
+      trigger_refresh()
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
+      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+      tryCatch(
+        # Limite interactive : au-delà, la sérialisation vers le navigateur
+        # et les recalculs rendent l'application inutilisable. Les analyses
+        # portent sur les observations les plus récentes.
+        requeter_cas_individuels(con, date_debut_r(), date_fin_r(), limite = 30000L),
+        error = function(e) {
+          logger::log_warn(e$message)
+          tibble::tibble()
+        }
+      )
+    })
+
+    alertes <- shiny::reactive({
+      trigger_refresh()
+      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
+      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
+      tryCatch(
+        requeter_alertes(con, date_debut_r(), date_fin_r()),
+        error = function(e) tibble::tibble()
+      )
+    })
+
+    shiny::observe(sans_erreur(function() {
+      df()
+      waiter::waiter_hide()
+    }, contexte = "[APP] waiter"))
+
+    # ── Rafraîchissement inter-sessions : poll du mtime de la base ─────────
+    # Quand un autre utilisateur importe, les sessions ouvertes rechargent
+    # les données sans reconnexion (mtime du fichier DuckDB ou de son WAL).
+    memo_db_mtime <- shiny::reactiveVal(NULL)
+    shiny::observe({
+      shiny::invalidateLater(30000)
+      p <- tryCatch(get_db_path(), error = function(e) NULL)
+      if (!is.null(p) && file.exists(p)) {
+        mt <- max(file.info(p)$mtime,
+                  file.info(paste0(p, ".wal"))$mtime,
+                  na.rm = TRUE)
+        anc <- shiny::isolate(memo_db_mtime())
+        if (!is.null(anc) && !is.na(mt) && mt > anc) {
+          # Une session ouverte sur une base vide prend aussi les données
+          if (!isTRUE(rv_global$data_imported) && base_contient_donnees(con)) {
+            rv_global$data_imported <- TRUE
+          }
+          trigger_refresh(trigger_refresh() + 1L)
+        }
+        memo_db_mtime(mt)
+      }
+    })

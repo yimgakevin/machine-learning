@@ -1,0 +1,7 @@
+default:
+  app_prod: false
+  db_path: !expr file.path(getwd(), "data", "malaria.duckdb")
+
+production:
+  app_prod: true
+  db_path: "/data/malaria.duckdb"

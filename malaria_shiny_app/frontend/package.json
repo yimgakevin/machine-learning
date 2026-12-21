@@ -1,0 +1,19 @@
+{
+  "scripts": {
+    "build:shiny": "tailwindcss -i ./shiny.css -o ../www/tailwind_shiny.css",
+    "build:shiny:min": "tailwindcss -i ./shiny.css -o ../www/tailwind_shiny.css --minify",
+    "build:v2": "tailwindcss -i ./shiny_v2.css -o ../www/tailwind_v2.css",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.0",
+    "lucide-react": "^1.82.0",
+    "recharts": "^3.11.2",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5"
+  }
+}
