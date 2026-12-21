@@ -1212,6 +1212,28 @@ requeter_alertes <- function(
 }
 
 
+#' La base contient-elle des données à analyser ?
+#'
+#' Une session n'a pas besoin d'un import pour lire la base : les données déjà
+#' en base (importées par cette session ou par une autre) doivent être
+#' disponibles à l'ouverture. Une ligne dans l'une des deux tables de cas
+#' suffit ; les lignes invalidées sont écartées ensuite par les requêtes.
+#'
+#' @param con Connexion DBI
+#' @return TRUE si `cas_individuels` ou `cas_paludisme` contient une ligne
+#' @export
+base_contient_donnees <- function(con) {
+  if (is.null(con) || !DBI::dbIsValid(con)) return(FALSE)
+  for (table in c("cas_individuels", "cas_paludisme")) {
+    n <- tryCatch(
+      DBI::dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM %s", table))$n,
+      error = function(e) 0L)
+    if (length(n) == 1L && !is.na(n) && n > 0) return(TRUE)
+  }
+  FALSE
+}
+
+
 # =============================================================================
 # PRÉCHARGEMENT DES DONNÉES DE DÉMONSTRATION
 # =============================================================================

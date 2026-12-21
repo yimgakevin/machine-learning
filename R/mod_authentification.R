@@ -39,11 +39,13 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     # ── Sourcer les sous-fichiers DANS le scope du moduleServer ───────────
     # auth_server.Rfrag : observers login/inscription/tokens/déconnexion
     # app_main_ui.Rfrag : .render_main_app + output$main_app_ui
-    # app_modules.Rfrag : données réactives + 38 appels mod_*_server
+    # app_data.Rfrag    : données réactives partagées (df, df_individuel…)
+    # app_modules.Rfrag : 38 appels mod_*_server
     # (.Rfrag : fragments sourcés en local=TRUE dans ce scope, jamais
     #  parsés au lazy-loading du package — voir R CMD INSTALL)
     source(file.path("R", "auth_server.Rfrag"), local = TRUE)
     source(file.path("R", "app_main_ui.Rfrag"), local = TRUE)
+    source(file.path("R", "app_data.Rfrag"), local = TRUE)
     source(file.path("R", "app_modules.Rfrag"), local = TRUE)
 
     invisible(NULL)

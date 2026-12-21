@@ -1,80 +1,11 @@
 # =============================================================================
 # R/app_modules.R
-# Données réactives partagées + enregistrement des 38 modules serveur
+# Enregistrement des 38 modules serveur
 # SOURCÉ avec local=TRUE DANS mod_authentification_server (hérite du scope)
-# Nécessite : input, output, session, ns, rv_global, con, trigger_refresh
+# Nécessite : input, output, session, ns, rv_global, con, trigger_refresh,
+#             df, df_individuel, alertes, date_debut_r, date_fin_r (app_data.Rfrag)
 # =============================================================================
 
-
-    # ── Données réactives partagées ──────────────────────────────────────────
-    trigger_refresh <- shiny::reactiveVal(0L)
-    date_debut_r <- shiny::reactive(rv_global$date_debut) |>
-      shiny::debounce(400L)
-    date_fin_r <- shiny::reactive(rv_global$date_fin) |>
-      shiny::debounce(400L)
-
-    df <- shiny::reactive({
-      trigger_refresh()
-      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
-      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
-      tryCatch(
-        requeter_cas(con, date_debut_r(), date_fin_r()),
-        error = function(e) {
-          logger::log_warn(e$message)
-          tibble::tibble()
-        }
-      )
-    })
-
-    df_individuel <- shiny::reactive({
-      trigger_refresh()
-      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
-      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
-      tryCatch(
-        # Limite interactive : au-delà, la sérialisation vers le navigateur
-        # et les recalculs rendent l'application inutilisable. Les analyses
-        # portent sur les observations les plus récentes.
-        requeter_cas_individuels(con, date_debut_r(), date_fin_r(), limite = 30000L),
-        error = function(e) {
-          logger::log_warn(e$message)
-          tibble::tibble()
-        }
-      )
-    })
-
-    alertes <- shiny::reactive({
-      trigger_refresh()
-      if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
-      if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
-      tryCatch(
-        requeter_alertes(con, date_debut_r(), date_fin_r()),
-        error = function(e) tibble::tibble()
-      )
-    })
-
-    shiny::observe(sans_erreur(function() {
-      df()
-      waiter::waiter_hide()
-    }, contexte = "[APP] waiter"))
-
-    # ── Rafraîchissement inter-sessions : poll du mtime de la base ─────────
-    # Quand un autre utilisateur importe, les sessions ouvertes rechargent
-    # les données sans reconnexion (mtime du fichier DuckDB ou de son WAL).
-    memo_db_mtime <- shiny::reactiveVal(NULL)
-    shiny::observe({
-      shiny::invalidateLater(30000)
-      p <- tryCatch(get_db_path(), error = function(e) NULL)
-      if (!is.null(p) && file.exists(p)) {
-        mt <- max(file.info(p)$mtime,
-                  file.info(paste0(p, ".wal"))$mtime,
-                  na.rm = TRUE)
-        anc <- shiny::isolate(memo_db_mtime())
-        if (!is.null(anc) && !is.na(mt) && mt > anc) {
-          trigger_refresh(trigger_refresh() + 1L)
-        }
-        memo_db_mtime(mt)
-      }
-    })
 
     # ── Reactive metadata pour les modules dynamiques ────────────────────────
     metadata_r <- shiny::reactive({
