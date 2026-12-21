@@ -344,6 +344,16 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    # Le site d'inclusion s'appelle `site_id` dans patients_tes ; certains
+    # jeux importés le nomment `site`. NA si le jeu ne le porte pas.
+    colonne_site <- function(data) {
+      intersect(c("site_id", "site"), names(data))[1]
+    }
+    nb_sites <- function(data) {
+      cs <- colonne_site(data)
+      if (nrow(data) == 0 || is.na(cs)) 0L else dplyr::n_distinct(data[[cs]])
+    }
+
     # ─────────────────────────────────────────────────────────────────────────
     # ONGLET 1 : INCLUSION & BASELINE
     # ─────────────────────────────────────────────────────────────────────────
@@ -394,7 +404,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # KPI 3: Couverture géographique
     output$kpi_couverture_geo <- shiny::renderUI({
       data <- reactive_data()
-      n_sites <- if (nrow(data) > 0) n_distinct(data$site) else 0
+      n_sites <- nb_sites(data)
       kpi_box(
         value = n_sites,
         subtitle = "Sites/Aire de santé",
@@ -478,16 +488,17 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # Plot couverture géographique
     output$plot_geo_coverage <- plotly::renderPlotly({
       data <- reactive_data()
-      if (nrow(data) == 0 || !("site" %in% names(data))) return(NULL)
+      cs <- colonne_site(data)
+      if (nrow(data) == 0 || is.na(cs)) return(NULL)
 
       geo_data <- data |>
-        dplyr::group_by(site) |>
-        dplyr::summarise(n = n(), .groups = "drop") |>
-        dplyr::arrange(desc(n))
+        dplyr::group_by(.data[[cs]]) |>
+        dplyr::summarise(n = dplyr::n(), .groups = "drop") |>
+        dplyr::arrange(dplyr::desc(n))
 
       plotly::plot_ly(
         data = geo_data,
-        x = ~reorder(site, n),
+        x = ~reorder(.data[[cs]], n),
         y = ~n,
         type = "bar",
         marker = list(color = "#3498db")
@@ -504,17 +515,17 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # Tableau sites
     output$table_geo_sites <- shiny::renderTable({
       data <- reactive_data()
-      if (nrow(data) == 0) return(NULL)
+      cs <- colonne_site(data)
+      if (nrow(data) == 0 || is.na(cs)) return(NULL)
 
       sites_df <- data |>
-        dplyr::group_by(site) |>
+        dplyr::group_by(.data[[cs]]) |>
         dplyr::summarise(
-          "Site / Aire" = unique(site),
-          "N patients" = n(),
-          "% couverture" = paste0(round(100 * n() / nrow(data), 1), "%"),
+          "Site / Aire" = unique(.data[[cs]]),
+          "N patients" = dplyr::n(),
+          "% couverture" = paste0(round(100 * dplyr::n() / nrow(data), 1), "%"),
           .groups = "drop"
-        ) |>
-        dplyr::select(-site)
+        )
 
       sites_df
     }, striped = TRUE, hover = TRUE)
