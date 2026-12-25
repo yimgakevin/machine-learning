@@ -227,7 +227,7 @@ dash_generale_server <- function(id, data, dates) {
         )),
         shiny::column(3, dash_kpi_card(
           if (is.na(e$pct_anemie)) "—" else paste0(round(e$pct_anemie, 1), "%"),
-          "Proportion d'anémie", "drop", "warning",
+          "Proportion d'anémie", "droplet", "warning",
           complement = if (!is.na(e$n_anemie)) paste0(e$n_anemie, " patients") else NULL,
           definition = "Hémoglobine < seuil OMS (13 M / 12 F / 11 F enceinte)."
         ))
@@ -257,7 +257,7 @@ dash_generale_server <- function(id, data, dates) {
         pos = pos, deces = dec
       ) |>
         dplyr::group_by(periode) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), sum, na.rm = TRUE)) |>
+        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE))) |>
         dplyr::arrange(periode)
 
       if (lissage > 0 && nrow(g) > lissage) {
@@ -361,7 +361,7 @@ dash_generale_server <- function(id, data, dates) {
       ) |>
         tidyr::drop_na(lat, lon) |>
         dplyr::group_by(zone) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), sum, na.rm = TRUE),
+        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
                          lat = mean(lat, na.rm = TRUE), lon = mean(lon, na.rm = TRUE),
                          .groups = "drop") |>
         dplyr::mutate(tpr = ifelse(consult > 0, round(100 * pos / consult, 1), NA))
@@ -386,10 +386,12 @@ dash_generale_server <- function(id, data, dates) {
           color = ~pal(tpr), fillColor = ~pal(tpr), fillOpacity = 0.75,
           stroke = TRUE, weight = 1, opacity = 0.9,
           popup = paste0(
-            "<b>", g$zone, "</b><br>Consultations : ", g$consult,
-            "<br>Cas confirmés : ", g$pos,
-            "<br>TPR : ", ifelse(is.na(g$tpr), "—", paste0(g$tpr, "%")),
-            "<br>Décès : ", g$deces
+            "<b>", echapper_html(g$zone), "</b><br>Consultations : ",
+            echapper_html(g$consult),
+            "<br>Cas confirmés : ", echapper_html(g$pos),
+            "<br>TPR : ",
+            ifelse(is.na(g$tpr), "—", paste0(echapper_html(g$tpr), "%")),
+            "<br>Décès : ", echapper_html(g$deces)
           ),
           group = "Zones"
         ) |>
@@ -435,7 +437,7 @@ dash_generale_server <- function(id, data, dates) {
         Deces = as.numeric(dec)
       ) |>
         dplyr::group_by(District) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), sum, na.rm = TRUE),
+        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
                          .groups = "drop") |>
         dplyr::mutate(
           TPR = ifelse(Consultations > 0, round(100 * Positifs / Consultations, 1), NA),

@@ -1668,20 +1668,21 @@ valider_token_souvenir <- function(con, token) {
   hash <- digest::digest(token, algo = "sha256")
   u <- tryCatch(
     DBI::dbGetQuery(con,
-      "SELECT t.identifiant, u.nom_complet, u.role
+      "SELECT t.identifiant, u.nom_complet, u.role, u.region
        FROM sessions_tokens t
        JOIN utilisateurs u ON lower(u.identifiant) = lower(t.identifiant)
        WHERE t.token_hash = ? AND t.expire_le > now() AND u.statut = 'actif'",
       params = list(hash)),
     error = function(e) NULL)
   if (is.null(u) || nrow(u) == 0) return(NULL)
-  # role est OBLIGATOIRE : l'auto-login construit permissions[[u$role]] —
+  # role est OBLIGATOIRE : l'auto-login construit permissions[[u$role]] -
   # sans cette colonne, u$role vaut NULL et permissions[[NULL]] lève
   # « tentative de sélection de moins d'un élément dans get1index », ce qui
   # cassait la session à chaque reconnexion automatique.
   data.frame(username = u$identifiant[1],
              nom_complet = u$nom_complet[1],
              role = if (!is.null(u$role) && length(u$role) > 0) u$role[1] else "standard",
+             region = if (!is.null(u$region) && length(u$region) > 0) u$region[1] else "Toutes",
              stringsAsFactors = FALSE)
 }
 

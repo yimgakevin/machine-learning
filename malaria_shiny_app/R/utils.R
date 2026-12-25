@@ -173,16 +173,21 @@ agreger_donnees <- function(df, granularite = "month") {
     return(tibble::tibble())
   }
   
+  if (!granularite %in% c("day", "week", "month", "year")) {
+    granularite <- "month"
+  }
+  # Calcul vectorise hors mutate : equivalent de l'ancien case_when a
+  # conditions scalaires (deprecie dans dplyr 1.2, et source d'avertissements)
+  periode <- switch(
+    granularite,
+    day = as.character(df$date),
+    week = as.character(lubridate::floor_date(df$date, "week")),
+    month = format(df$date, "%Y-%m"),
+    year = format(df$date, "%Y")
+  )
+
   df |>
-    dplyr::mutate(
-      periode = dplyr::case_when(
-        granularite == "day" ~ as.character(date),
-        granularite == "week" ~ as.character(lubridate::floor_date(date, "week")),
-        granularite == "month" ~ format(date, "%Y-%m"),
-        granularite == "year" ~ format(date, "%Y"),
-        TRUE ~ format(date, "%Y-%m")
-      )
-    ) |>
+    dplyr::mutate(periode = periode) |>
     dplyr::group_by(periode) |>
     dplyr::summarise(
       cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
@@ -432,6 +437,126 @@ promises_sans_risque <- function(f) {
       invisible(NULL)
     })
   }
+}
+
+#' Lance un calcul asynchrone dans un environnement isolé
+#'
+#' `promises::future_promise()` s'appuie sur `future::resolved()` qui interroge
+#' les connexions PSOCK via `base::socketSelect()` : sur Windows, chaque
+#' interrogation bloque le thread principal ~200 ms, ce qui fige l'interface
+#' Shiny pendant toute la durée d'un calcul (les autres onglets ne répondent
+#' plus). Ce wrapper résout les globales dans `envir`, les place dans un petit
+#' environnement isolé (parent `baseenv()`) et exécute le calcul dans un daemon
+#' `mirai`, dont la résolution de promesse est non bloquante.
+#' Les fonctions définies dans un environnement local sont clonées pour pointer
+#' vers cet environnement isolé (leurs variables libres y sont déjà résolues).
+#'
+#' @param expr Expression à évaluer (capturée si `substitute = TRUE`)
+#' @param envir Environnement de résolution des globales
+#' @param ... Réservé pour compatibilité (ignoré)
+#' @param substitute Capturer `expr` (NSE)
+#' @param queue Réservé pour compatibilité (ignoré)
+#' @param seed Utiliser une graine aléatoire fixée dans le worker
+#' @param packages Packages supplémentaires à charger dans le worker
+#' @return Objet promise
+#' @export
+future_promise_isole <- function(expr = NULL, envir = parent.frame(), ...,
+                                 substitute = TRUE,
+                                 queue = NULL,
+                                 seed = FALSE, packages = NULL) {
+  if (substitute) expr <- substitute(expr)
+
+  # Résolution rapide des globales : `method = "ordered"` évite le parcours
+  # DFS de codetools (plusieurs secondes sur les gros pipelines), et
+  # `mustExist = FALSE` ignore les noms de colonnes du data masking dplyr.
+  # Seules les valeurs trouvées hors base/packages sont transférées.
+  resolution <- tryCatch({
+    g <- globals::globalsOf(
+      expr, envir = envir, substitute = FALSE,
+      method = "ordered", mustExist = FALSE,
+      recursive = TRUE, unlist = TRUE, locals = TRUE,
+      dotdotdot = "return"
+    )
+    w <- attr(g, "where")
+    garder <- vapply(seq_along(g), function(i) {
+      e <- w[[i]]
+      if (is.null(e) || identical(e, baseenv()) || identical(e, emptyenv())) {
+        return(FALSE)
+      }
+      if (isNamespace(e)) return(FALSE)
+      !startsWith(environmentName(e), "package:")
+    }, logical(1))
+    pkgs_w <- vapply(w, function(e) {
+      if (is.null(e)) return("")
+      nm <- environmentName(e)
+      if (startsWith(nm, "package:")) sub("^package:", "", nm) else ""
+    }, character(1))
+    noms_g <- names(g)[garder]
+    vals_g <- lapply(which(garder), function(i) g[[i]])
+    names(vals_g) <- noms_g
+    list(globals = vals_g, packages = unique(pkgs_w[nzchar(pkgs_w)]))
+  }, error = function(e) NULL)
+
+  if (is.null(resolution)) {
+    # Repli robuste (expression exotique) : résolution standard future.
+    gp <- future::getGlobalsAndPackages(expr, envir = envir)
+    vals_g <- lapply(seq_along(gp$globals), function(i) gp$globals[[i]])
+    names(vals_g) <- names(gp$globals)
+    resolution <- list(globals = vals_g, packages = gp$packages)
+  }
+
+  globs <- resolution$globals
+  # Parent = globalenv() : au worker, cet environnement pointe vers le
+  # globalenv du worker dont la search path contient les packages chargés
+  # par mirai (library()) — indispensable pour les fonctions de utils/stats.
+  iso <- new.env(parent = globalenv())
+  noms <- names(globs)
+  for (i in seq_along(noms)) {
+    val <- globs[[i]]
+    if (is.function(val)) {
+      e <- environment(val)
+      if (!is.null(e) &&
+          !identical(e, baseenv()) && !identical(e, emptyenv()) &&
+          !isNamespace(e)) {
+        # Clone : la fonction pointe vers l'environnement isolé au lieu de
+        # l'environnement du module ou du globalenv (sinon les helpers
+        # appelés dans le worker ne seraient pas résolus : globalenv du
+        # worker vide, ou module sérialisé en entier).
+        f_clone <- val
+        environment(f_clone) <- iso
+        val <- f_clone
+      }
+    }
+    assign(noms[i], val, envir = iso)
+  }
+  pkgs <- unique(c(resolution$packages, packages))
+
+  # Les daemons sont normalement démarrés par run_app() ; démarrage paresseux
+  # de secours pour les tests ou appels hors application.
+  if (!mirai::daemons_set()) {
+    mirai::daemons(2L)
+  }
+
+  seed_val <- if (isTRUE(seed)) sample.int(.Machine$integer.max, 1L) else NULL
+
+  m <- mirai::mirai(
+    {
+      if (!is.null(seed_val)) set.seed(seed_val)
+      if (length(pkgs_load) > 0L) {
+        for (pkg_nm in pkgs_load) {
+          suppressPackageStartupMessages(
+            suppressWarnings(library(pkg_nm, character.only = TRUE))
+          )
+        }
+      }
+      (function() eval(expr_call, envir = iso_env))()
+    },
+    expr_call = expr,
+    iso_env = iso,
+    pkgs_load = pkgs,
+    seed_val = seed_val
+  )
+  promises::as.promise(m)
 }
 
 
@@ -686,6 +811,381 @@ sans_erreur <- function(action, session = NULL, titre = "Opération impossible",
     }
   )
   if (!is.null(resultat$silencieuse)) stop(resultat$silencieuse)
+  # Un observateur Shiny qui retourne une promesse maintient la session
+  # « occupée » (busyCount) jusqu'à sa résolution : `flushOutput()` est alors
+  # bloqué et AUCUNE sortie (y compris l'UI déjà prête) n'est envoyée au
+  # client pendant toute la durée du calcul asynchrone. Les observateurs
+  # retournent toujours NULL ; le résultat async est consommé par le `.then()`.
+  if (promises::is.promise(resultat$valeur)) return(invisible(NULL))
   resultat$valeur
 }
 
+
+# =============================================================================
+# Échappement HTML pour valeurs dynamiques insérées dans du HTML brut
+# =============================================================================
+# Utilisé pour les popups/légendes Leaflet et les cartes KPI : toute valeur
+# issue des données importées, d'un champ de saisie ou d'un paramètre doit
+# être échappée avant concaténation dans du HTML (protection XSS stockée).
+# Une chaîne vide remplace NULL et NA.
+
+#' Échappe une ou plusieurs valeurs pour insertion dans du HTML brut
+#' @param x Vecteur (caractère, numérique, facteur...)
+#' @return Vecteur caractère échappé
+#' @noRd
+echapper_html <- function(x) {
+  if (is.null(x) || length(x) == 0L) return("")
+  x <- as.character(x)
+  x[is.na(x)] <- ""
+  as.character(htmltools::htmlEscape(x))
+}
+
+# =============================================================================
+# Garde-fou d'exécution de code R (console R et code généré par l'agent IA)
+# =============================================================================
+# R n'offre pas de bac à sable en mémoire : un environnement dont le parent
+# est baseenv() laisse malgré tout accessibles system(), unlink(), source(),
+# globalenv(), et l'opérateur :: permet d'atteindre n'importe quel package
+# installé. On combine donc quatre couches :
+#   1. un contrôle statique de l'AST avant exécution (.verifier_code_r) :
+#      fonctions interdites, packages non autorisés, opérateur ::: refusé ;
+#   2. des fonctions leurres dans l'environnement d'exécution ;
+#   3. une library()/require() restreinte aux packages autorisés, qui expose
+#      leurs exports dans l'environnement sans toucher à la search path ;
+#   4. un cat() restreint qui refuse d'écrire dans un fichier.
+
+.R_PACKAGES_AUTORISES <- c(
+  "base", "stats", "utils", "grDevices", "graphics",
+  "dplyr", "tidyr", "ggplot2", "stringr", "forcats", "lubridate",
+  "purrr", "tibble", "readr", "scales", "MASS", "zoo", "survival",
+  "forecast", "data.table", "classInt", "RColorBrewer"
+)
+
+.R_FONCTIONS_INTERDITES <- c(
+  # Processus / interaction système
+  "system", "system2", "shell", "shell.exec", "pipe", "fifo",
+  "quit", "q", "browseURL", "browseEnv", "browseVignettes", "help.start",
+  "install.packages", "update.packages", "download.packages",
+  "file.choose", "choose.files", "choose.dir",
+  # Accès disque / lecture-écriture de fichiers
+  "file", "file.access", "file.exists", "file.info", "file.show",
+  "file.remove", "file.create", "file.rename", "file.copy", "file.append",
+  "file.symlink", "file.link", "file.truncate", "files", "list.files",
+  "list.dirs", "dir", "dir.create", "setwd", "Sys.glob", "Sys.setFileTime",
+  "Sys.chmod", "Sys.umask", "normalizePath", "path.expand", "shortPathName",
+  "unlink", "gzfile", "bzfile", "xzfile", "unzip", "untar", "zip", "tar",
+  "readRenviron", "scan", "readLines", "read.csv", "read.csv2",
+  "read.delim", "read.delim2", "read.DIF", "read.table", "read.fwf",
+  "read.fortran", "readBin", "readChar", "readClipboard", "writeClipboard",
+  "readRDS", "load", "save", "save.image", "savehistory", "loadhistory",
+  "loadRconsole", "write", "writeLines", "write.table", "write.csv",
+  "write.csv2", "writeBin", "writeChar", "sink", "capture.output",
+  "dput", "dump", "sourceCpp",
+  # Packages exposés : lecture/écriture de fichiers (readr, data.table,
+  # utils, stats, MASS, zoo, ggplot2)
+  "download.file", "url.show", "curlGetHeaders", "make.socket",
+  "close.socket", "read.socket", "write.socket", "socketConnection",
+  "socketAccept", "serverSocket",
+  "read_csv", "read_csv_chunked", "read_csv2", "read_csv2_chunked",
+  "read_delim", "read_delim_chunked", "read_file", "read_file_raw",
+  "read_fwf", "read_lines", "read_lines_chunked", "read_lines_raw",
+  "read_lines_raw_chunked", "read_log", "read_rds", "read_table",
+  "read_tsv", "read_tsv_chunked", "read_builtin", "readr_example",
+  "datasource", "write_csv", "write_csv2", "write_delim", "write_file",
+  "write_excel_csv", "write_excel_csv2", "write_lines", "write_rds",
+  "write_tsv", "fread", "fwrite", "ggsave", "write.matrix",
+  "write.ftable", "read.ftable", "read.zoo", "write.zoo",
+  "read.csv.zoo", "read.csv2.zoo", "read.delim.zoo", "read.delim2.zoo",
+  "read.table.zoo",
+  # Écriture ou évaluation indirecte via utils (Sweave, prompts, squelettes)
+  "package.skeleton", "prompt", "promptPackage", "promptImport",
+  "promptData", "promptClass", "promptMethods", "Sweave", "Stangle",
+  "RweaveLatex", "Rtangle", "RweaveEvalWithOpt", "RweaveLatexWritedoc",
+  "RtangleWritedoc", "edit", "fix", "page",
+  # Périphériques graphiques (écriture de fichiers PNG/PDF/SVG...)
+  "png", "jpeg", "jpg", "tiff", "bmp", "svg", "pdf", "postscript",
+  "cairo_pdf", "cairo_ps", "xfig", "pictex", "wmf", "emf", "win.metafile",
+  "savePlot", "dev.off", "dev.new", "dev.copy", "dev.copy2pdf",
+  "dev.copy2eps", "dev.print", "dev.set", "dev2bitmap", "bitmap",
+  "embedFonts", "X11", "x11", "quartz", "quartz.save", "windows",
+  "win.graph",
+  # Réflexion / évaluation / namespaces
+  "source", "sys.source", "eval", "evalq", "eval.parent", "parse",
+  "str2lang", "str2expression", "get", "get0", "mget", "getFromNamespace",
+  "getNamespace", "asNamespace", "loadNamespace", "attachNamespace",
+  "requireNamespace", "do.call", "match.fun", "call", "as.call", "exec",
+  "auto_browse", "dyn.load", "getNativeSymbolInfo", "getLoadedDLLs",
+  "getDLLRegisteredRoutines",
+  "globalenv", "baseenv", "emptyenv", "parent.env", "topenv",
+  "sys.frames", "sys.calls", "sys.function", "sys.parent", "sys.parents",
+  "parent.frame", "environment", "attach", "detach", "as.environment",
+  ".Internal", ".Primitive", ".Call", ".C", ".External", ".External2",
+  "trace", "untrace", "debug", "debugonce", "browser",
+  # Bases de données (dplyr exposé)
+  "dbConnect", "dbDisconnect", "dbSendQuery", "dbGetQuery", "dbExecute",
+  "dbWriteTable", "dbReadTable", "dbRemoveTable", "dbCreateTable",
+  "dbAppendTable", "dbSendStatement", "dbListTables", "dbExistsTable",
+  "db_save_query", "db_write_table",
+  # Environnement / secrets
+  "Sys.getenv", "Sys.setenv", "Sys.unsetenv"
+)
+
+#' Installe des leurres pour les fonctions interdites dans un environnement
+#' @noRd
+.bloquer_fonctions_env <- function(env) {
+  for (nom in .R_FONCTIONS_INTERDITES) {
+    local({
+      n <- nom
+      assign(n, function(...) {
+        stop("Fonction non autorisée dans cet environnement : ", n,
+             call. = FALSE)
+      }, envir = env)
+    })
+  }
+  invisible(env)
+}
+
+#' Expose les exports d'un package autorisé dans un environnement sandbox
+#' (sans les fonctions interdites)
+#' @noRd
+.exposer_exports_sandbox <- function(env, pkg) {
+  pkg <- as.character(pkg)[1]
+  if (is.na(pkg) || !nzchar(pkg) || !pkg %in% .R_PACKAGES_AUTORISES) {
+    stop("Package non autorisé dans cet environnement : ", pkg, call. = FALSE)
+  }
+  if (!requireNamespace(pkg, quietly = TRUE)) {
+    stop("Package non installé : ", pkg, call. = FALSE)
+  }
+  ns_pkg <- asNamespace(pkg)
+  for (fn in getNamespaceExports(ns_pkg)) {
+    if (fn %in% .R_FONCTIONS_INTERDITES) next
+    if (!exists(fn, envir = env, inherits = FALSE)) {
+      assign(fn, get(fn, envir = ns_pkg), envir = env)
+    }
+  }
+  invisible(pkg)
+}
+
+#' Remplace library()/require() dans un sandbox par une version qui expose
+#' les exports dans `env` au lieu de modifier la search path globale
+#' @noRd
+.installer_bibliotheque_sandbox <- function(env) {
+  assign("library", function(package, ..., character.only = FALSE) {
+    expr <- substitute(package)
+    pkg <- if (isTRUE(character.only)) as.character(eval(expr, parent.frame()))
+           else if (is.character(expr)) expr else deparse(expr)
+    .exposer_exports_sandbox(env, pkg)
+    invisible(pkg)
+  }, envir = env)
+  assign("require", function(package, ..., character.only = FALSE) {
+    expr <- substitute(package)
+    pkg <- if (isTRUE(character.only)) as.character(eval(expr, parent.frame()))
+           else if (is.character(expr)) expr else deparse(expr)
+    tryCatch({
+      .exposer_exports_sandbox(env, pkg)
+      TRUE
+    }, error = function(e) FALSE)
+  }, envir = env)
+  invisible(env)
+}
+
+#' Prépare un environnement d'exécution R restreint
+#' @noRd
+.preparer_env_sandbox <- function(env) {
+  .bloquer_fonctions_env(env)
+  .installer_bibliotheque_sandbox(env)
+  # cat() : sortie console autorisée, écriture dans un fichier refusée
+  cat_sur <- base::cat
+  assign("cat", function(..., file = "", sep = " ", fill = FALSE,
+                         labels = NULL, append = FALSE) {
+    if (!identical(file, "")) {
+      stop("Écriture dans un fichier non autorisée dans cet environnement.",
+           call. = FALSE)
+    }
+    cat_sur(..., sep = sep, fill = fill, labels = labels)
+  }, envir = env)
+  invisible(env)
+}
+
+#' Contrôle statique du code R avant exécution
+#'
+#' Analyse l'arbre syntaxique et retourne le nom de la première fonction
+#' interdite, du premier package non autorisé ou du premier accès `:::`
+#' rencontré (ou NULL si le code est acceptable). Un code qui ne se parse pas
+#' retourne NULL : l'erreur de syntaxe sera signalée à l'exécution.
+#' Les noms de colonnes (`donnees$source`, `file = ...` en argument nommé,
+#' `filter(source == "x")`) ne sont pas confondus avec des appels de
+#' fonctions.
+#'
+#' @param code Code R (character)
+#' @return Nom de l'élément interdit, ou NULL
+#' @noRd
+.verifier_code_r <- function(code) {
+  if (is.null(code) || !is.character(code) || !nzchar(trimws(code))) {
+    return(NULL)
+  }
+  expr <- tryCatch(parse(text = code), error = function(e) NULL)
+  if (is.null(expr)) return(NULL)
+
+  interdits <- .R_FONCTIONS_INTERDITES
+  pkgs_ok <- .R_PACKAGES_AUTORISES
+  ordre_sup <- c(
+    "lapply", "sapply", "vapply", "mapply", "Map", "Filter", "Find",
+    "Position", "Reduce", "apply", "tapply", "rapply", "eapply",
+    "outer", "Vectorize", "Negate", "integrate"
+  )
+
+  verifier_qualifie <- function(q, op) {
+    if (length(q) < 3L) return(NULL)
+    pkg <- tryCatch(as.character(q[[2]]), error = function(e) "")
+    cible <- tryCatch(as.character(q[[3]]), error = function(e) "")
+    if (length(pkg) != 1L) pkg <- ""
+    if (length(cible) != 1L) cible <- ""
+    # Accès aux internes d'un package : toujours refusé
+    if (identical(op, ":::")) return(paste0(pkg, ":::", cible))
+    # Seuls les packages d'analyse explicitement autorisés sont accessibles
+    if (!nzchar(pkg) || !pkg %in% pkgs_ok) return(paste0(pkg, "::", cible))
+    if (cible %in% interdits) return(paste0(pkg, "::", cible))
+    if (pkg == "base" && cible %in% c("library", "require")) {
+      return(paste0("base::", cible))
+    }
+    NULL
+  }
+
+  chercher <- function(x) {
+    if (is.null(x)) return(NULL)
+    if (is.expression(x)) {
+      for (i in seq_along(x)) {
+        r <- chercher(x[[i]])
+        if (!is.null(r)) return(r)
+      }
+      return(NULL)
+    }
+    if (!is.call(x)) return(NULL)
+    f <- x[[1]]
+    if (is.symbol(f)) {
+      nom <- as.character(f)
+      if (nom %in% c("::", ":::")) {
+        r <- verifier_qualifie(x, nom)
+        if (!is.null(r)) return(r)
+      } else {
+        if (nom %in% interdits) return(nom)
+        # Parenthèses autour d'un symbole interdit : (system)("x")
+        if (nom == "(" && length(x) >= 2L && is.symbol(x[[2]]) &&
+            as.character(x[[2]]) %in% interdits) {
+          return(as.character(x[[2]]))
+        }
+        # Alias direct : f <- system ; la RHS base::system est vue en récursion
+        if (nom %in% c("<-", "=", "<<-") && length(x) >= 3L &&
+            is.symbol(x[[3]]) && as.character(x[[3]]) %in% interdits) {
+          return(as.character(x[[3]]))
+        }
+        # Fonctions d'ordre supérieur : lapply(x, system)
+        if (nom %in% ordre_sup) {
+          for (i in seq_along(x)[-1L]) {
+            if (is.symbol(x[[i]]) && as.character(x[[i]]) %in% interdits) {
+              return(paste0(nom, "(", as.character(x[[i]]), ")"))
+            }
+          }
+        }
+        # library()/require() avec un package littéral non autorisé
+        if (nom %in% c("library", "require") && length(x) >= 2L) {
+          arg <- x[[2]]
+          pkg <- if (is.character(arg)) arg[1]
+                 else if (is.symbol(arg)) as.character(arg) else NULL
+          if (!is.null(pkg) && nzchar(pkg) && !pkg %in% pkgs_ok) {
+            return(paste0(nom, "(", pkg, ")"))
+          }
+        }
+      }
+    } else if (is.call(f)) {
+      # Appel qualifié : base::f(...), pkg::f(...), ou (f)(...)
+      if (is.symbol(f[[1]]) && as.character(f[[1]]) %in% c("::", ":::")) {
+        r <- verifier_qualifie(f, as.character(f[[1]]))
+        if (!is.null(r)) return(r)
+      }
+    }
+    for (i in seq_along(x)) {
+      el <- x[[i]]
+      if (is.language(el)) {
+        r <- chercher(el)
+        if (!is.null(r)) return(r)
+      }
+    }
+    NULL
+  }
+  chercher(expr)
+}
+
+# =============================================================================
+# Rôles et permissions (source unique de vérité)
+# =============================================================================
+# utilisée par R/auth_server.Rfrag (connexion, reconnexion automatique) et
+# testée dans tests/testthat/test-auth-db.R. Un rôle inconnu ou absent ne
+# produit jamais `permissions = NULL` : il retombe sur les droits lecture
+# seule, comme « viewer » (observateur) et « standard » (inscription libre).
+
+.permissions_par_role <- function() {
+  tous_les_modules <- c(
+    "dashboard", "tendances", "stats", "tests", "regression",
+    "cartes", "carte_interactive", "carte_statique", "hotspots",
+    "predictions", "ml_predictions", "risque", "anomalies",
+    "survie", "cox", "climat", "simulation",
+    "epidemio", "forecast", "ts_forecast", "indicateurs_oms",
+    "tes", "tes_kpis",
+    "alertes", "notifications",
+    "import", "qualite", "dhis2_export", "rapports",
+    "admin", "agent_ia", "manipulation_r",
+    "cas_temoin", "longitudinales", "transversales", "accessibilite", "multivariee"
+  )
+  droits_complets <- list(
+    modules = tous_les_modules,
+    can_export = TRUE, can_import = TRUE,
+    can_delete = TRUE, can_manage_users = TRUE
+  )
+  # Rôles lecture seule : « standard » (inscription libre) et « viewer »
+  # (observateur), conformément aux libellés de l'interface.
+  modules_lecture <- c("import", "dashboard", "tendances", "stats",
+                       "carte_interactive", "rapports", "notifications",
+                       "accessibilite")
+  droits_lecture <- list(
+    modules = modules_lecture,
+    can_export = FALSE, can_import = FALSE,
+    can_delete = FALSE, can_manage_users = FALSE
+  )
+  list(
+    admin      = droits_complets,
+    analyste   = droits_complets,
+    supervisor = droits_complets,
+    viewer     = droits_lecture,
+    standard   = droits_lecture
+  )
+}
+
+#' Normalise le rôle d'un utilisateur (inconnu -> standard, lecture seule)
+#' @export
+role_effectif <- function(role) {
+  roles <- names(.permissions_par_role())
+  if (is.null(role) || length(role) != 1L || is.na(role) || !nzchar(role)) {
+    "standard"
+  } else {
+    role <- as.character(role)
+    if (!role %in% roles) {
+      logger::log_warn(
+        "Rôle inconnu en base : droits lecture seule appliqués")
+      "standard"
+    } else {
+      role
+    }
+  }
+}
+
+#' Droits effectifs d'un rôle
+#' @export
+droits_pour_role <- function(role) {
+  perms <- .permissions_par_role()
+  role <- role_effectif(role)
+  droits <- perms[[role]]
+  if (is.null(droits)) droits <- perms$standard
+  droits
+}

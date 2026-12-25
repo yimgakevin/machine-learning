@@ -215,7 +215,7 @@ dash_therapeutique_server <- function(id, data) {
         Hospitalisations = as.numeric(e$hosp)
       ) |>
         dplyr::group_by(District) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), sum, na.rm = TRUE),
+        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
                          .groups = "drop") |>
         dplyr::mutate(`Conformité %` = ifelse(Evaluables > 0,
                         round(100 * Conformes / Evaluables, 1), NA))

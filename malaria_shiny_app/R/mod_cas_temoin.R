@@ -539,6 +539,11 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
 
     rv <- shiny::reactiveValues(data = NULL, import = NULL)
 
+    # Placeholder initial : le handler réel est réassigné au clic sur
+    # « Décrire ». Sans lui, Shiny 1.13 laisse cette sortie visible dans un
+    # état .recalculating permanent.
+    output$table_desc <- DT::renderDT({ NULL })
+
     # ── Dépôt d'un jeu de données cas-témoins ───────────────────────────────
     # Le fichier est lu et contrôlé dès le dépôt ; il devient le jeu de la
     # source « Données importées » au clic sur « Charger ». Tout le traitement
@@ -854,7 +859,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
       if (isTRUE(ct_running())) return()
 
       ct_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         purrr::map_dfr(vs, function(v) {
           tryCatch({
             res <- calculate_odds_ratio(d, v, label_cas = "cas")
@@ -917,7 +922,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
       if (isTRUE(ct_running())) return()
 
       ct_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(
           calculate_or_multivariate(d, "statut", vs, label_cas = "cas"),
           error = function(e) list(erreur = conditionMessage(e))
@@ -1055,7 +1060,7 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
       if (isTRUE(ct_running())) return()
 
       ct_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         d$.y <- as.integer(d$statut == "cas")
         fm   <- as.formula(paste(".y ~", paste(vs, collapse = " + ")))
         tryCatch({

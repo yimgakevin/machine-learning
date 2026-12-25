@@ -439,12 +439,13 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       if (!is.null(leg_labels) && length(leg_labels) > 0) {
         html <- paste0(
           "<div style='font-size:12px;font-weight:700;margin-bottom:4px;'>",
-          shiny::HTML(kpi_nom(input$kpi, lang_r())),
+          echapper_html(kpi_nom(input$kpi, lang_r())),
           " <span style='font-weight:400;color:#607983;'>(",
-          kpi_meta(input$kpi)$unite, ")</span></div>",
+          echapper_html(kpi_meta(input$kpi)$unite), ")</span></div>",
           paste0("<div style='display:flex;align-items:center;gap:6px;margin:2px 0;'>",
                  "<span style='display:inline-block;width:14px;height:14px;background:",
-                 leg_couls, ";border:1px solid #999;'></span>", leg_labels, "</div>",
+                 echapper_html(leg_couls), ";border:1px solid #999;'></span>",
+                 echapper_html(leg_labels), "</div>",
                  collapse = ""),
           "<div style='display:flex;align-items:center;gap:6px;margin-top:4px;'>",
           "<span style='display:inline-block;width:14px;height:14px;background:#cfcfcf;",
@@ -518,10 +519,10 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
         v <- calculer_kpi(ligne, input$kpi)
         fmt <- kpi_meta(input$kpi)$format %||% function(x) round(x, 2)
         htmls[i] <- paste0(
-          "<b>", shiny::HTML(sfz$COUNTRY[i] %||% ""), " — ",
-          ligne$nom[1], "</b><br>",
-          shiny::HTML(kpi_nom(input$kpi, lang)), " : ",
-          if (is.na(v)) "<i>Données indisponibles</i>" else fmt(v),
+          "<b>", echapper_html(sfz$COUNTRY[i]), " — ",
+          echapper_html(ligne$nom[1]), "</b><br>",
+          echapper_html(kpi_nom(input$kpi, lang)), " : ",
+          if (is.na(v)) "<i>Données indisponibles</i>" else echapper_html(fmt(v)),
           "<br>Cas : ", scales::comma(ligne$cas_confirmes[1]),
           "<br>Population : ",
           if (!is.na(ligne$population_totale[1]))
@@ -530,7 +531,7 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
             paste0("<br>Tests : ", scales::comma(ligne$cas_testes[1])),
           if (!is.na(ligne$deces[1]))
             paste0("<br>Décès : ", scales::comma(ligne$deces[1])),
-          "<br>Période : ", periode %||% "—")
+          "<br>Période : ", echapper_html(periode %||% "—"))
       }
       htmls
     }

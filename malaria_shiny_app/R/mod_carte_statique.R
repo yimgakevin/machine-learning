@@ -71,17 +71,25 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
     # Le chargement des polygones + la jointure spatiale bloqueraient le
     # thread principal (websocket mort au login) : future_promise obligatoire.
     data_map <- shiny::reactiveVal(NULL)
+    data_niveau <- shiny::reactiveVal("district")
     csm_running <- shiny::reactiveVal(FALSE)
+    csm_pending <- shiny::reactiveVal(FALSE)
+    csm_trigger <- shiny::reactiveVal(0L)
 
-    shiny::observeEvent(list(df(), input$niveau), sans_erreur(function() {
+    shiny::observeEvent(list(df(), input$niveau, csm_trigger()), sans_erreur(function() {
       if (!onglet_actif()) return()
       d <- df()
-      if (!is.data.frame(d) || nrow(d) == 0) { data_map(NULL); return() }
-      if (isTRUE(csm_running())) return()
+      if (!is.data.frame(d) || nrow(d) == 0) {
+        csm_pending(FALSE); data_map(NULL); return()
+      }
+      # Une demande arrive pendant qu'un worker tourne (ex : bascule
+      # district → pays immédiate) : mémoriser et relancer dès la fin du
+      # calcul en cours, sinon la dernière sélection serait perdue.
+      if (isTRUE(csm_running())) { csm_pending(TRUE); return() }
       niveau <- input$niveau %||% "district"
 
       csm_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         if (identical(niveau, "pays")) {
           agg <- agreger_par_pays(d)
           if (is.null(agg)) return(NULL)
@@ -109,10 +117,16 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
         promises::then(
           onFulfilled = promises_sans_risque(function(sf) {
             csm_running(FALSE)
+            if (!is.null(sf)) data_niveau(niveau)
             data_map(sf)
+            if (isTRUE(csm_pending())) {
+              csm_pending(FALSE)
+              csm_trigger(csm_trigger() + 1L)
+            }
           }),
           onRejected = promises_sans_risque(function(e) {
             csm_running(FALSE)
+            csm_pending(FALSE)
             logger::log_error("[CARTE-STATIQUE] worker : {conditionMessage(e)}")
           })
         )
@@ -139,7 +153,10 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
         "Blues"   = ggplot2::scale_fill_gradient(low = "#eff3ff", high = "#08519c"),
         ggplot2::scale_fill_distiller(palette = "Spectral")
       )
-      titre_zone <- if (identical(input$niveau, "pays")) "Pays" else "Districts sanitaires"
+      # Le titre suit le niveau des données réellement chargées (pas la
+      # sélection en cours) : évite « par pays » sur une carte districts
+      # pendant que le worker calcule le nouveau niveau.
+      titre_zone <- if (identical(data_niveau(), "pays")) "Pays" else "Districts sanitaires"
 
       p <- ggplot2::ggplot() +
         (if (nrow(sf_fond) > 0) {

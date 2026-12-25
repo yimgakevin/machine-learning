@@ -703,7 +703,7 @@ mod_data_profiler_server <- function(id, data_r) {
         shiny::column(3, bs4Dash::bs4ValueBox(
           value = scales::comma(resume$n_observations),
           subtitle = "Observations",
-          icon = shiny::icon("rows"),
+          icon = shiny::icon("table-list"),
           color = "info", width = 12
         )),
         shiny::column(3, bs4Dash::bs4ValueBox(

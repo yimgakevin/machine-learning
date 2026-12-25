@@ -157,7 +157,7 @@ mod_regression_expert_server <- function(id, df) {
       formula_str <- paste(y, "~", paste(x_list, collapse = " + "))
 
       reg_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           fit <- if (m_type == "negbin") {
             MASS::glm.nb(as.formula(formula_str), data = d_clean)

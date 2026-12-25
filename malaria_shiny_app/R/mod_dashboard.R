@@ -77,9 +77,16 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     })
 
     # ── Contenu : état vide ou dashboard complet ────────────────────────────
+    # Ce rendu construit TOUTE l'UI du dashboard (filtres + 9 sous-vues). Il
+    # ne doit dépendre que de la disponibilité des données, jamais des filtres
+    # de période : sinon chaque changement de date détruit et recrée les
+    # widgets (perte de focus, cartes Leaflet démontées en plein rendu) et la
+    # requête DB filtrée par date_debut_r/date_fin_r déclenche un second rendu.
+    # `df()` est donc lu isolément ; les sous-vues restent, elles, réactives.
     output$contenu <- shiny::renderUI({
       logger::log_info("[DASH] contenu: début du calcul")
-      d <- tryCatch(df(), error = function(e) NULL)
+      if (!is.null(rv_global)) rv_global$data_imported
+      d <- tryCatch(shiny::isolate(df()), error = function(e) NULL)
       logger::log_info("[DASH] contenu: df = {if (is.null(d)) 'NULL' else nrow(d)} lignes")
 
       d_res <- if (is.null(d) || !is.data.frame(d) || nrow(d) == 0) {
@@ -242,12 +249,13 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d_res
     })
 
-    # Le dashboard est livré dans une UI injectée après login : sans cette
-    # option (placée APRÈS la création de l'output, sinon l'output n'existe
-    # pas encore et outputOptions lève une erreur fatale), le renderUI reste
-    # suspendu (pane caché à l'injection) et le pane « Dashboard » reste
-    # définitivement vide (même classe de bug que main_app_ui).
-    shiny::outputOptions(output, "contenu", suspendWhenHidden = FALSE)
+    # Les sorties du dashboard restent suspendues tant que le pane
+    # « Dashboard » est masqué. La commutation d'onglet de la sidebar
+    # déclenche « shown.bs.tab » (voir app_ui.R), ce qui réveille Shiny au
+    # premier affichage. Ne PAS forcer suspendWhenHidden = FALSE ici : le
+    # dashboard serait calculé dès l'ouverture de la session, avant même la
+    # connexion, et bloquerait le fil R (login retardé de plusieurs dizaines
+    # de secondes).
 
     # ── Filtres globaux partagés ────────────────────────────────────────────
     filtres <- dashboard_filters_server("filtres", df = df, rv_global = rv_global)

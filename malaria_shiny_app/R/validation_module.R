@@ -409,13 +409,6 @@ mod_validation_status_server <- function(id, nom_module, metadata_r, config_requ
       }
     })
     
-    # La validation vit dans des panes/cartes tardives : désactiver la
-    # suspension (bs4Dash ne réveille pas fiablement ces sorties).
-    for (o in names(output)) {
-      tryCatch(shiny::outputOptions(output, o, suspendWhenHidden = FALSE),
-               error = function(e) NULL)
-    }
-
     # Retourner la validation
     return(validation_r)
   })

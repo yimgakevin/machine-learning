@@ -335,10 +335,17 @@ mod_import_ui <- function(id) {
       ),
       shiny::column(4,
         shiny::br(),
-        shiny::actionButton(
-          ns("btn_import"),
-          shiny::tagList(shiny::icon("check-circle"), " Valider l'import"),
-          class = "btn-success btn-lg btn-block"
+        # Désactivé au rendu initial : le serveur du module est enregistré
+        # avant que cette UI (injectée après login) n'existe dans le DOM, donc
+        # shinyjs::disable("btn_import") à l'init ne trouve pas encore le
+        # bouton. Il est réactivé par shinyjs::enable() après analyse.
+        shiny::tagAppendAttributes(
+          shiny::actionButton(
+            ns("btn_import"),
+            shiny::tagList(shiny::icon("check-circle"), " Valider l'import"),
+            class = "btn-success btn-lg btn-block"
+          ),
+          disabled = "disabled"
         )
       )
     ),
@@ -356,10 +363,7 @@ mod_import_ui <- function(id) {
       # ── Onglet 2 : KoBoToolbox ────────────────────────────────────────
       shiny::tabPanel(
         title = shiny::tagList(
-          shiny::tags$img(
-            src = "https://kobo.humanitarianresponse.info/favicon.ico",
-            height = "16px", style = "margin-right:4px;"
-          ), " KoBoToolbox"
+          shiny::icon("cloud"), " KoBoToolbox"
         ),
 
         shiny::fluidRow(
@@ -648,7 +652,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         input$kobo_server_custom else input$kobo_server
       tok_kobo <- input$kobo_token; asset_kobo <- input$kobo_asset
       shinyjs::disable("btn_kobo_fetch")
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(fetch_kobo(server, tok_kobo, asset_kobo),
                  error = function(e) e)
       }, seed = TRUE) |>
@@ -688,7 +692,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       pwd_odk <- input$odk_password; prj_odk <- input$odk_project
       frm_odk <- input$odk_form
       shinyjs::disable("btn_odk_fetch")
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(fetch_odk(srv_odk, eml_odk, pwd_odk, prj_odk, frm_odk),
                  error = function(e) e)
       }, seed = TRUE) |>
@@ -730,7 +734,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       pwd_d2 <- input$dhis2_pass; ou_d2 <- input$dhis2_ou
       per_d2 <- input$dhis2_period
       shinyjs::disable("btn_dhis2_fetch")
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(fetch_dhis2(srv_d2, usr_d2, pwd_d2, ou_d2, elements, per_d2),
                  error = function(e) e)
       }, seed = TRUE) |>
@@ -767,7 +771,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       shiny::req(input$redcap_url, input$redcap_token)
       url_rc <- input$redcap_url; tok_rc <- input$redcap_token
       shinyjs::disable("btn_redcap_fetch")
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(fetch_redcap(url_rc, tok_rc), error = function(e) e)
       }, seed = TRUE) |>
         promises::then(
@@ -1076,15 +1080,17 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         glue::glue(" Valeurs manquantes : {na_pct}%")
       )
 
-      # Colonnes clés
+      # Colonnes clés (date + district, district_id ou district_nom)
       has_date    <- "date" %in% names(df)
-      has_dist    <- "district_id" %in% names(df)
+      col_dist    <- intersect(c("district_id", "district_nom"), names(df))
+      has_dist    <- length(col_dist) > 0L
       items[[2]] <- shiny::div(
         class = glue::glue("alert alert-{if (has_date && has_dist) 'success' else 'warning'}"),
         shiny::icon(if (isTRUE(has_date && has_dist)) "check" else "exclamation-triangle"),
         glue::glue(
           " Colonne 'date' : {if (has_date) '✓' else '✗'}  |  ",
-          " Colonne 'district_id' : {if (has_dist) '✓' else '✗'}"
+          "Colonne district ({paste(col_dist, collapse = ' / ')}) : ",
+          "{if (has_dist) '✓' else '✗'}"
         )
       )
 
@@ -1105,12 +1111,22 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
 
       # Plage de dates
       if ("date" %in% names(df)) {
-        d_range <- range(as.Date(df$date), na.rm = TRUE)
-        items[[5]] <- shiny::div(
-          class = "alert alert-light border",
-          shiny::icon("calendar"),
-          glue::glue(" Période : {d_range[1]} → {d_range[2]}")
-        )
+        dates_valides <- .import_date(df$date)
+        dates_valides <- dates_valides[!is.na(dates_valides)]
+        if (length(dates_valides) > 0L) {
+          d_range <- range(dates_valides)
+          items[[5]] <- shiny::div(
+            class = "alert alert-light border",
+            shiny::icon("calendar"),
+            glue::glue(" Période : {d_range[1]} → {d_range[2]}")
+          )
+        } else {
+          items[[5]] <- shiny::div(
+            class = "alert alert-warning",
+            shiny::icon("calendar"),
+            " Aucune date valide détectée dans la colonne 'date'."
+          )
+        }
       }
 
       do.call(shiny::tagList, items)
@@ -1165,14 +1181,13 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         return()
       }
 
-      # (mapping manuel déjà appliqué via mapping_applique ci-dessus)
-
       target  <- input$target_table %||% "cas_paludisme"
       dry     <- isTRUE(input$dry_run)
       replace <- isTRUE(input$replace_dupes)
 
       # Cible d'écriture : whitelist serveur (ne jamais faire confiance à l'input)
-      if (!target %in% c("cas_paludisme", "donnees_climat", "ref_districts")) {
+      if (!target %in% c("cas_paludisme", "donnees_climat", "ref_districts",
+                         "interventions", "alertes")) {
         shinyWidgets::sendSweetAlert(session, title = "Table cible invalide",
           text = paste0("Table « ", target, " » non autorisée à l'import."),
           type = "error")
@@ -1199,21 +1214,23 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       }
       purge_autorisee(FALSE)
 
-      # Gate qualité avant écriture : colonnes requises + doublons
+      # Préparation vers le schéma de la table cible : alias de colonnes,
+      # dates/nombres typés, district_id résolu, identifiants générés.
+      # Une erreur ici est explicite (SweetAlert) au lieu d'un échec SQL brut.
+      prep <- tryCatch(preparer_import_cible(df, target, con = con),
+                       error = function(e) e)
+      if (inherits(prep, "error")) {
+        shinyWidgets::sendSweetAlert(session,
+          title = "Colonnes requises manquantes",
+          text  = paste0(conditionMessage(prep), " Import annulé."),
+          type  = "error")
+        return()
+      }
+      df_cible <- prep
+
+      # Gate qualité : doublons signalés avant écriture
       if (!dry) {
-        cols_requises <- switch(target,
-          cas_paludisme = c("date", "district_nom"), character(0))
-        manquantes <- setdiff(cols_requises, names(df))
-        if (length(manquantes)) {
-          shinyWidgets::sendSweetAlert(session,
-            title = "Colonnes requises manquantes",
-            text = paste0("Colonnes requises pour ", target, " : ",
-                          paste(manquantes, collapse = ", "),
-                          ". Import annulé."),
-            type = "error")
-          return()
-        }
-        n_doublons <- sum(duplicated(df))
+        n_doublons <- sum(duplicated(df_cible))
         if (n_doublons > 0) {
           shiny::showNotification(
             paste0(n_doublons,
@@ -1222,11 +1239,11 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         }
       }
 
-      withProgress(message = "Import en cours…", value = 0.1, {
+      withProgress(message = "Import en cours.", value = 0.1, {
 
-        # ── Vider les tables si UPSERT demandé ─────────────────────────
+        # Vider les tables si UPSERT demandé
         if (!dry && replace && target == "cas_paludisme") {
-          setProgress(0.2, detail = "Suppression des données existantes…")
+          setProgress(0.2, detail = "Suppression des données existantes.")
           tryCatch({
             DBI::dbExecute(con, "DELETE FROM cas_paludisme")
             DBI::dbExecute(con, "DELETE FROM cas_individuels")
@@ -1235,39 +1252,34 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
           })
         }
 
-        setProgress(0.3, detail = "Insertion des données…")
+        setProgress(0.3, detail = "Insertion des données.")
 
         n <- tryCatch(DBI::dbWithTransaction(con, {
           if (dry) {
-            nrow(df)        # Simulation — rien n'est écrit
+            nrow(df_cible)        # Simulation - rien n'est écrit
           } else {
             switch(target,
-              "cas_paludisme" = inserer_cas(con, df, "import_manuel"),
-              "donnees_climat" = {
-                DBI::dbWriteTable(con, "donnees_climat", df,
-                                  append = TRUE, row.names = FALSE)
-                nrow(df)
-              },
+              "cas_paludisme" = inserer_cas(con, df_cible, "import_manuel"),
               "ref_districts" = {
-                # Éviter les doublons sur district_id
-                if ("district_id" %in% names(df)) {
-                  existing_ids <- tryCatch(
-                    DBI::dbGetQuery(con,
-                      "SELECT district_id FROM ref_districts")$district_id,
-                    error = function(e) character(0)
-                  )
-                  df <- df[!df$district_id %in% existing_ids, , drop = FALSE]
-                }
-                if (nrow(df) > 0) {
-                  DBI::dbWriteTable(con, "ref_districts", df,
+                # Éviter les doublons sur district_id (base + fichier)
+                existing_ids <- tryCatch(
+                  DBI::dbGetQuery(con,
+                    "SELECT district_id FROM ref_districts")$district_id,
+                  error = function(e) character(0)
+                )
+                df_cible <- df_cible[!df_cible$district_id %in% existing_ids &
+                                     !duplicated(df_cible$district_id), ,
+                                     drop = FALSE]
+                if (nrow(df_cible) > 0) {
+                  DBI::dbWriteTable(con, "ref_districts", df_cible,
                                     append = TRUE, row.names = FALSE)
                 }
-                nrow(df)
+                nrow(df_cible)
               },
               {
-                DBI::dbWriteTable(con, target, df,
+                DBI::dbWriteTable(con, target, df_cible,
                                   append = TRUE, row.names = FALSE)
-                nrow(df)
+                nrow(df_cible)
               }
             )
           }
@@ -1281,7 +1293,7 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
         setProgress(1)
       })  # fin withProgress
 
-      # ── Feedback selon résultat ─────────────────────────────────────
+      # Feedback selon résultat
       if (is.null(n) || n < 0) {
         # Erreur déjà affichée via sendSweetAlert dans le tryCatch
         return()
@@ -1315,15 +1327,15 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
           "{if (dry) 'seraient importées' else 'importées'} ",
           "dans '{target}'.",
           "{if (replace && !dry) '\n\u26a0\ufe0f Données précédentes remplacées.' else ''}",
-          "{if (dry) '\n(Simulation \u2014 aucune donnée écrite)' else ''}"
+          "{if (dry) '\n(Simulation — aucune donnée écrite)' else ''}"
         ),
         type = if (dry) "info" else "success"
       )
 
-      if (!dry && n < nrow(df)) {
+      if (!dry && n < nrow(df_cible)) {
         shiny::showNotification(
-          paste0(nrow(df) - n, " lignes non insérées sur ", nrow(df),
-                 " (doublons ou erreurs de colonnes) — voir journal serveur."),
+          paste0(nrow(df_cible) - n, " lignes non insérées sur ", nrow(df_cible),
+                 " (doublons ou erreurs de colonnes) - voir journal serveur."),
           type = "warning", duration = 10)
       }
 
@@ -1409,16 +1421,4 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
       )
     )
   })
-}
-
-
-# ---------------------------------------------------------------------------
-# Helper : normalisation des noms de colonnes (sans dépendance externe)
-# ---------------------------------------------------------------------------
-normaliser_noms_colonnes_simple <- function(noms) {
-  noms <- tolower(noms)
-  noms <- gsub("[^a-z0-9_]", "_", noms)
-  noms <- gsub("_+", "_", noms)
-  noms <- gsub("^_|_$", "", noms)
-  make.unique(noms, sep = "_")
 }

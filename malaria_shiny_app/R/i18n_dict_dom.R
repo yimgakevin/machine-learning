@@ -1069,6 +1069,11 @@ I18N_DOM_FR_EN <- c(
   "Analyste Épidémiologiste" = "Epidemiologist Analyst",
   "Observateur" = "Observer",
   "Superviseur Régional" = "Regional Supervisor",
+  "standard (lecture seule)" = "standard (read-only)",
+  "viewer (lecture seule)" = "viewer (read-only)",
+  "analyste (accès complet)" = "analyst (full access)",
+  "supervisor (accès complet)" = "supervisor (full access)",
+  "admin (accès complet)" = "admin (full access)",
 
   # ── Chaînes composées / module Import ──
   "Import de données" = "Data import",

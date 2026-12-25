@@ -27,7 +27,7 @@ dash_clinique_ui <- function(id) {
     ),
     shiny::column(6,
       bs4Dash::bs4Card(
-        title = shiny::tagList(shiny::icon("drop"),
+        title = shiny::tagList(shiny::icon("droplet"),
                                " Distribution de l'hémoglobine selon le sexe"),
         status = "info", solidHeader = TRUE, width = 12,
         plotly::plotlyOutput(ns("hb_plot"), height = "330px")
@@ -101,7 +101,7 @@ dash_clinique_server <- function(id, data) {
         )),
         shiny::column(3, dash_kpi_card(
           if (n_hb > 0) paste0(round(100 * n_anemie / n_hb, 1), "%") else "—",
-          "Prévalence de l'anémie", "drop", "secondary",
+          "Prévalence de l'anémie", "droplet", "secondary",
           complement = if (n_hb > 0) paste0(n_anemie, " / ", dash_fmt(n_hb), " dosées") else NULL,
           definition = "Hb < seuil OMS selon sexe et grossesse (13/12/11 g/dL)."
         )),

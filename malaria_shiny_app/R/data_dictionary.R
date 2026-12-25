@@ -41,13 +41,25 @@ get_malaria_data_dictionary <- function() {
       source = "DHIS2/PNLP"
     ),
 
-    district_sanitaire = list(
-      standard = "district_sanitaire",
+    district_id = list(
+      standard = "district_id",
       synonyms = c(
-        "district_sanitaire", "district", "district_id", "code_district",
-        "dist_id", "id_district", "district_code", "district_name",
-        "nom_district", "districtid", "health_district", "hdistrict",
-        "zone_sante", "zs", "code_zs", "district_nom", "nom_dist"
+        "district_id", "districtid", "dist_id", "id_district",
+        "code_district", "district_code"
+      ),
+      description = "Identifiant du district sanitaire",
+      source = "DHIS2/PNLP"
+    ),
+
+    # Nom standard = colonne du schema cas_paludisme / ref_districts
+    # (`district_nom`). Le libelle historique « district_sanitaire » reste
+    # accepte en synonyme, ainsi que « district » (DHIS2/PNLP).
+    district_nom = list(
+      standard = "district_nom",
+      synonyms = c(
+        "district_nom", "district_sanitaire", "district", "district_name",
+        "nom_district", "nom_dist", "health_district", "hdistrict",
+        "zone_sante", "zs", "code_zs"
       ),
       description = "District sanitaire",
       source = "DHIS2/PNLP"
@@ -849,7 +861,8 @@ get_malaria_data_dictionary <- function() {
       synonyms = c(
         "confirmed_malaria_cases", "mal_confirmed_cases", "cas_confirmes",
         "cas_paludisme_confirmes", "confirmed_cases", "cas_conf",
-        "total_confirmed", "MAL - Confirmed malaria cases"
+        "total_confirmed", "MAL - Confirmed malaria cases",
+        "confirmed", "cas", "cases", "cas_positifs", "conf_case"
       ),
       description = "Nombre de cas de paludisme confirmés",
       source = "DHIS2"
@@ -859,7 +872,9 @@ get_malaria_data_dictionary <- function() {
       standard = "cas_testes",
       synonyms = c(
         "tested_cases", "cases_tested", "cas_testes", "total_tested",
-        "tests_realises", "MAL - Suspected malaria cases tested"
+        "tests_realises", "tested", "tests", "cas_examines", "cas_suspects",
+        "suspected_cases", "total_tests", "nb_tests", "nb_teste",
+        "MAL - Suspected malaria cases tested"
       ),
       description = "Nombre de cas suspects testés",
       source = "DHIS2"
@@ -911,9 +926,10 @@ get_malaria_data_dictionary <- function() {
     date = list(
       standard = "date",
       synonyms = c(
-        "date", "date_report", "report_date", "date_rapport",
-        "date_notification", "period", "date_visite", "visit_date",
-        "date_consultation", "date_admission", "date_inclusion"
+        "date", "dates", "date_report", "report_date", "date_rapport",
+        "date_notification", "period", "periode", "date_visite", "visit_date",
+        "date_consultation", "date_admission", "date_inclusion",
+        "date_surveillance", "date_saisie"
       ),
       description = "Date de l'événement", source = "DHIS2/OMS"
     ),
@@ -1433,9 +1449,11 @@ nettoyer_nom_colonne <- function(nom) {
 #' @export
 detecter_type_donnees <- function(df) {
   noms <- tolower(names(df))
+  noms_clean <- vapply(noms, nettoyer_nom_colonne, character(1))
 
-  # Détection par mots-clés présents
-  has <- function(pat) any(stringr::str_detect(noms, pat))
+  # Détection par mots-clés présents (noms nettoyés : accents, espaces,
+  # ponctuation et casse neutralisés).
+  has <- function(pat) any(stringr::str_detect(noms_clean, pat))
 
   type <- if (has("protocol_id|bras_etude|randomisation|guerison_parasitologique")) {
     "essai_clinique_tes"
@@ -1445,8 +1463,8 @@ detecter_type_donnees <- function(df) {
     "mii"
   } else if (has("h37|ipt|tpig|fansidar")) {
     "tpig"
-  } else if (has("cas_confirmes|confirmed.*malaria|confirmed_cases")) {
-    "cas_paludisme_agreges"
+  } else if (has("cas_confirmes|confirmed.*malaria|confirmed_cases|^confirmed$")) {
+    "cas_paludisme"
   } else if (has("rain|precip|humid|ndvi|temp.*min|temp.*max")) {
     "climat"
   } else if (has("parasit|densite_parasitaire|goutte_epaisse|espece_plasmodium")) {
@@ -1463,10 +1481,9 @@ detecter_type_donnees <- function(df) {
     nettoyer_nom_colonne(x$synonyms)
   }))
 
-  noms_clean <- sapply(noms, nettoyer_nom_colonne)
   reconnus <- noms_clean %in% all_synonyms
-  colonnes_reconnues <- noms[reconnus]
-  colonnes_inconnues <- noms[!reconnus]
+  colonnes_reconnues <- names(df)[reconnus]
+  colonnes_inconnues <- names(df)[!reconnus]
 
   list(
     type_detecte        = type,

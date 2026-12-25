@@ -566,8 +566,10 @@ mod_forecast_server <- function(id, df, rv_global) {
     # ── Série temporelle préparée (réactive, synchrone et rapide) ─────────────
     serie_ts <- shiny::reactive({
 
-      # Calcul à la demande : ne calcule que si l'onglet a été visité
-      if (!"forecast" %in% rv_global$visited_tabs) return(tibble::tibble())
+      # Calcul à la demande : ne calcule que si l'onglet a été visité.
+      # NULL (et non un tibble vide) : les appelants testent is.null(serie)
+      # puis serie$ts_obj, qui avertirait sur un tibble sans colonne ts_obj.
+      if (!"forecast" %in% rv_global$visited_tabs) return(NULL)
 
       d    <- df()
       shiny::req(nrow(d) > 0)
@@ -606,7 +608,7 @@ mod_forecast_server <- function(id, df, rv_global) {
       if (isTRUE(rv$forecasting)) {
         return(shiny::div(
           class = "alert alert-info",
-          shiny::icon("spinner fa-spin"),
+          shiny::icon("spinner", class = "fa-spin"),
           " Calcul en cours dans un worker séparé…"
         ))
       }
@@ -690,7 +692,7 @@ mod_forecast_server <- function(id, df, rv_global) {
       #   ✓ Uniquement série, h, methode, variable (valeurs capturées ci-dessus)
       #   ✓ prevoir_*, backtester auto-détectés comme globaux par {future}
       #
-      promises::future_promise({
+      future_promise_isole({
 
         # Sélection de la fonction de prévision
         fn <- switch(methode,
@@ -1037,8 +1039,7 @@ mod_forecast_server <- function(id, df, rv_global) {
             list(width = "12%", targets = 3),
             list(width = "35%", targets = 4)
           )
-        ),
-        escape = FALSE
+        )
       ) |>
         DT::formatRound("statistique", 3) |>
         DT::formatRound("p_valeur", 4) |>
@@ -1051,19 +1052,10 @@ mod_forecast_server <- function(id, df, rv_global) {
         )
     })
 
-    # ── Diagnostics ACF/PACF/STL toujours actifs ────────────────────────────
-    # Ces sorties ne doivent pas être suspendues quand l'onglet est masqué :
-    # la commutation d'onglets bs4Dash ne réveille pas toujours les sorties
-    # suspendues, ce qui laissait les corrélogrammes vides au retour sur
-    # l'onglet. Coût de calcul négligeable (série agrégée mensuelle).
-    for ( sortie in c("plot_acf_ts", "plot_pacf_ts", "plot_stl_ts",
-                      "plot_seasonal_ts", "tests_stat_ts") ) {
-      tryCatch(
-        shiny::outputOptions(output, sortie, suspendWhenHidden = FALSE),
-        error = function(e) NULL
-      )
-    }
-
+    # Les diagnostics (ACF/PACF/STL/tests) sont suspendus comme les autres
+    # sorties tant que l'onglet Forecast est masqué : la commutation d'onglet
+    # déclenche « shown.bs.tab » (voir app_ui.R), ce qui réveille les sorties
+    # Shiny sans les calculer avant la connexion ni à chaque session.
     # =========================================================================
     # Diagnostics des résidus du modèle ajusté
     # =========================================================================
@@ -1354,33 +1346,5 @@ mod_forecast_server <- function(id, df, rv_global) {
 
 
 
-    # ── suspendWhenHidden = FALSE pour tous les outputs ──
-    lapply(c(
-      "model_info",
-      "forecast_subtitle",
-      "plot_forecast",
-      "backtest_table",
-      "forecast_table",
-      "dl_forecast_csv",
-      "plot_acf_ts",
-      "plot_pacf_ts",
-      "plot_stl_ts",
-      "plot_seasonal_ts",
-      "tests_stat_ts",
-      "resid_model_header",
-      "plot_resid_ts_time",
-      "plot_resid_ts_acf",
-      "plot_resid_ts_hist",
-      "plot_resid_ts_qq",
-      "plot_scenarios",
-      "scenario_kpi",
-      "plot_canal_epidemique",
-      "alertes_resume"
-    ), function(id) {
-      tryCatch(
-        outputOptions(output, id, suspendWhenHidden = FALSE),
-        error = function(e) NULL
-      )
-    })
   })
 }

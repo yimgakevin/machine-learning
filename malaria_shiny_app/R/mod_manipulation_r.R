@@ -247,8 +247,13 @@ mod_manipulation_r_server <- function(id, df = NULL, rv_global = NULL) {
     # Les fonctions des packages courants sont exposées explicitement
     # (même patron que le sandbox de l'agent IA).
     exec_env <- new.env(parent = baseenv())
+    # Défense en profondeur (en plus du contrôle statique .verifier_code_r
+    # avant chaque exécution) : leurres pour les fonctions système/fichiers/
+    # évaluation et library()/require() restreintes à cet environnement.
+    .preparer_env_sandbox(exec_env)
 
-    # Pré-charger les packages dans l'environnement (exports assignés)
+    # Pré-charger les packages dans l'environnement (exports assignés,
+    # hors fonctions interdites)
     shiny::observe(sans_erreur(function() {
       tryCatch({
         for (pkg in c("dplyr", "tidyr", "ggplot2", "stringr", "forcats",
@@ -257,41 +262,12 @@ mod_manipulation_r_server <- function(id, df = NULL, rv_global = NULL) {
                       "zoo", "survival", "forecast", "data.table",
                       "classInt", "RColorBrewer")) {
           if (!requireNamespace(pkg, quietly = TRUE)) next
-          ns_pkg <- asNamespace(pkg)
-          for (fn in getNamespaceExports(ns_pkg)) {
-            if (!exists(fn, envir = exec_env, inherits = FALSE)) {
-              assign(fn, get(fn, envir = ns_pkg), envir = exec_env)
-            }
-          }
+          .exposer_exports_sandbox(exec_env, pkg)
         }
       }, error = function(e) {
         logger::log_warn("Chargement packages manipulation: {e$message}")
       })
     }, contexte = "[MANIP-R] packages"))
-
-    # library()/require() dans le sandbox : exposent les exports du package
-    # dans exec_env (le library() de base attacherait hors du sandbox).
-    assign("library", function(package, ...) {
-      pkg <- deparse(substitute(package))
-      if (!requireNamespace(pkg, quietly = TRUE))
-        stop("Package non installé : ", pkg)
-      ns_pkg <- asNamespace(pkg)
-      for (fn in getNamespaceExports(ns_pkg)) {
-        if (!exists(fn, envir = exec_env, inherits = FALSE))
-          assign(fn, get(fn, envir = ns_pkg), envir = exec_env)
-      }
-      invisible(pkg)
-    }, envir = exec_env)
-    assign("require", function(package, ...) {
-      pkg <- deparse(substitute(package))
-      if (!requireNamespace(pkg, quietly = TRUE)) return(FALSE)
-      ns_pkg <- asNamespace(pkg)
-      for (fn in getNamespaceExports(ns_pkg)) {
-        if (!exists(fn, envir = exec_env, inherits = FALSE))
-          assign(fn, get(fn, envir = ns_pkg), envir = exec_env)
-      }
-      TRUE
-    }, envir = exec_env)
 
     # Injecter les données dans l'environnement d'exécution
     shiny::observe(sans_erreur(function() {
@@ -316,6 +292,21 @@ mod_manipulation_r_server <- function(id, df = NULL, rv_global = NULL) {
         exec_msg(shiny::div(
           class = "alert alert-warning",
           shiny::icon("exclamation-triangle"), " Aucun code à exécuter."
+        ))
+        return()
+      }
+
+      # Contrôle statique : refuse process système, accès fichiers/réseau,
+      # eval/parse, manipulation de l'environnement global, etc.
+      interdit <- .verifier_code_r(code)
+      if (!is.null(interdit)) {
+        logger::log_warn("[MANIP-R] code refusé : {interdit}")
+        exec_msg(shiny::div(
+          class = "alert alert-warning",
+          shiny::icon("ban"),
+          shiny::strong(" Commande refusée : "),
+          "l'utilisation de ", shiny::code(interdit),
+          " n'est pas autorisée dans la console R."
         ))
         return()
       }
@@ -612,13 +603,9 @@ mod_manipulation_r_server <- function(id, df = NULL, rv_global = NULL) {
       )
     })
 
-    # La bibliothèque vit dans une carte repliée : sans ce réglage, la sortie
-    # reste suspendue quand la carte est fermée et jamais réveillée par
-    # bs4Dash (même mécanisme que les corrélogrammes du module Forecast).
-    tryCatch(
-      shiny::outputOptions(output, "aed_library", suspendWhenHidden = FALSE),
-      error = function(e) NULL
-    )
+    # La carte étant repliée au départ, la sortie est réveillée par
+    # l'événement Bootstrap « shown.bs.collapse » à l'ouverture (Shiny écoute
+    # cet événement pour mettre à jour la visibilité des sorties).
 
 
     # ── Outputs ────────────────────────────────────────────────────────────

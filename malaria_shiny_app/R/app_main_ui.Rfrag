@@ -18,23 +18,138 @@
         logger::log_error(logger::skip_formatter(
           "[UI] module ", tab_name, " : ", conditionMessage(e)))
         logger::log_error(logger::skip_formatter(
-          "[UI] module ", tab_name, " — appel fautif : ",
+          "[UI] module ", tab_name, " - appel fautif : ",
           paste(deparse(conditionCall(e)), collapse = " | ")))
         shiny::div(class = "alert alert-danger",
           shiny::icon("triangle-exclamation"),
-          paste("Module", tab_name, ": erreur de chargement —", e$message))
+          paste("Module", tab_name, ": erreur de chargement -", e$message))
       })
     }
 
+    # ── Construction de l'UI d'un onglet (à la demande) ───────────────────
+    # Chaque onglet a un module UI déterministe : on ne construit son HTML
+    # qu'à la première visite (voir .render_main_app / app_modules.Rfrag).
+    # Évite de construire ~1 Mo de DOM pour 38 onglets avant la connexion.
+    .ui_onglet <- function(tab, ns) {
+      id <- ns(tab)
+      switch(tab,
+        import             = mod_import_ui(id),
+        dashboard          = mod_dashboard_ui(id),
+        manipulation_r     = mod_manipulation_r_ui(id),
+        tendances          = mod_tendances_ui(id),
+        stats              = mod_stats_descriptives_ui(id),
+        regression         = mod_regression_expert_ui(id),
+        tests              = mod_tests_statistiques_ui(id),
+        carte_interactive  = mod_carte_interactive_ui(id),
+        carte_statique     = mod_carte_statique_ui(id),
+        hotspots           = mod_hotspots_ui(id),
+        carto_inla         = mod_carto_inla_ui(id),
+        multivariee        = mod_multivariee_ui(id),
+        map_decisionnel    = mod_map_decisionnel_ui(id),
+        agent_ia           = mod_agent_ia_ui(id),
+        predictions        = mod_predictions_ui(id),
+        ml_predictions     = mod_ml_predictions_ui(id),
+        risque             = mod_risque_ui(id),
+        anomalies          = mod_anomalies_ui(id),
+        survie             = mod_survie_ui(id),
+        cox                = mod_cox_ui(id),
+        climat             = mod_climat_ui(id),
+        simulation         = mod_simulation_ui(id),
+        epidemio           = mod_epidemio_ui(id),
+        forecast           = mod_forecast_ui(id),
+        ts_forecast        = mod_ts_forecast_ui(id),
+        indicateurs_oms    = mod_indicateurs_oms_ui(id),
+        tes                = mod_tes_ui(id),
+        tes_kpis           = mod_tes_kpis_avances_ui(id),
+        cas_temoin         = mod_cas_temoin_ui(id),
+        longitudinales     = mod_longitudinales_ui(id),
+        transversales      = mod_transversales_ui(id),
+        alertes            = mod_alertes_ui(id),
+        notifications      = mod_notifications_ui(id),
+        qualite            = mod_qualite_ui(id),
+        dhis2_export       = mod_dhis2_export_ui(id),
+        rapports           = mod_rapports_ui(id),
+        accessibilite      = mod_accessibilite_ui(id),
+        admin              = mod_admin_ui(id),
+        stop("Onglet inconnu : ", tab, call. = FALSE)
+      )
+    }
+
+    # ── Suppression des dépendances externes ajoutées par bs4Dash ──────────
+    # bs4Dash 2.3.5 attache au <body> des feuilles CDN (ionicons, Google Fonts)
+    # en plus des dépendances locales. L'application devant fonctionner hors
+    # ligne et sans requête tierce, on retire ces dépendances ; les icônes
+    # Font Awesome 6 locales restent chargées par shiny::icon via le package
+    # fontawesome.
+    .retirer_deps_externes <- function(x) {
+      noms_externes <- c("ionicons", "googlefonts", "fontawesome")
+      est_externe <- function(d) {
+        inherits(d, "html_dependency") && isTRUE(d$name %in% noms_externes)
+      }
+      retirer_attr <- function(x) {
+        deps <- attr(x, "html_dependencies", exact = TRUE)
+        if (!is.null(deps)) {
+          deps2 <- Filter(function(d) !est_externe(d), deps)
+          if (length(deps2) == 0L) attr(x, "html_dependencies") <- NULL
+          else attr(x, "html_dependencies") <- deps2
+        }
+        x
+      }
+      if (inherits(x, "html_dependency")) {
+        if (est_externe(x)) return(NULL)
+        return(x)
+      }
+      if (inherits(x, "shiny.tag")) {
+        x <- retirer_attr(x)
+        if (!is.null(x$children)) {
+          enfants <- lapply(x$children, .retirer_deps_externes)
+          x$children <- Filter(Negate(is.null), enfants)
+        }
+        return(x)
+      }
+      if (inherits(x, "shiny.tag.list")) {
+        x <- retirer_attr(x)
+        elements <- lapply(unclass(x), .retirer_deps_externes)
+        elements <- Filter(Negate(is.null), elements)
+        attributes(elements) <- attributes(x)
+        return(elements)
+      }
+      if (is.list(x)) {
+        x <- retirer_attr(x)
+        elements <- lapply(x, .retirer_deps_externes)
+        return(Filter(Negate(is.null), elements))
+      }
+      x
+    }
+
     .render_main_app <- function(user, perms, mods, ns) {
-      bs4Dash::dashboardPage(
+      # Ordre d'affichage des onglets (identique à l'ordre historique)
+      .onglets <- c(
+        "import", "dashboard", "manipulation_r", "tendances", "stats",
+        "regression", "tests", "carte_interactive", "carte_statique",
+        "hotspots", "carto_inla", "multivariee", "map_decisionnel",
+        "agent_ia", "predictions", "ml_predictions", "risque", "anomalies",
+        "survie", "cox", "climat", "simulation", "epidemio", "forecast",
+        "ts_forecast", "indicateurs_oms", "tes", "tes_kpis", "cas_temoin",
+        "longitudinales", "transversales", "alertes", "notifications",
+        "qualite", "dhis2_export", "rapports", "accessibilite", "admin"
+      )
+
+      page <- bs4Dash::dashboardPage(
         title = "Malaria AI Decision System",
 
         # ── HEADER ──────────────────────────────────────────────────────────
         header = bs4Dash::dashboardHeader(
           title = bs4Dash::dashboardBrand(
             title = "Malaria AI", color = "danger",
-            image = "https://adminlte.io/themes/v3/dist/img/AdminLTELogo.png"
+            # Logo SVG embarqué (data URI) : aucun appel réseau externe.
+            image = paste0(
+              "data:image/svg+xml,",
+              "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E",
+              "%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E",
+              "%3Ctext x='16' y='23' text-anchor='middle' font-family='Arial,sans-serif' ",
+              "font-size='20' font-weight='700' fill='%23087f74'%3EM%3C/text%3E%3C/svg%3E"
+            )
           ),
           shiny::div(
             class = "dropdown",
@@ -57,8 +172,10 @@
               shiny::tags$div(class = "dropdown-divider"),
               shiny::actionLink(
                 ns("btn_logout"),
-                class = "dropdown-item text-danger",
-                shiny::icon("right-from-bracket"), " Déconnexion"
+                label = shiny::tagList(
+                  shiny::icon("right-from-bracket"), " Déconnexion"
+                ),
+                class = "dropdown-item text-danger"
               )
             )
           )
@@ -289,165 +406,21 @@
             )
           ),
 
-          bs4Dash::tabItems(
-
-            # ── Import ─────────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "import", .safe_mod_ui("import", mod_import_ui(ns("import")))
-            ),
-
-            # ── Dashboard ──────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "dashboard", .safe_mod_ui("dashboard", mod_dashboard_ui(ns("dashboard")))
-            ),
-
-            # ── Console R (nouveau) ────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "manipulation_r",
-              .safe_mod_ui("manipulation_r", mod_manipulation_r_ui(ns("manipulation_r")))
-            ),
-
-            # ── Analyses ───────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "tendances", .safe_mod_ui("tendances", mod_tendances_ui(ns("tendances")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "stats", .safe_mod_ui("stats", mod_stats_descriptives_ui(ns("stats")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "regression",
-              .safe_mod_ui("regression", mod_regression_expert_ui(ns("regression")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "tests", .safe_mod_ui("tests", mod_tests_statistiques_ui(ns("tests")))
-            ),
-
-            # ── Cartographie ───────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "carte_interactive",
-              .safe_mod_ui("carte_interactive", mod_carte_interactive_ui(ns("carte_interactive")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "carte_statique",
-              .safe_mod_ui("carte_statique", mod_carte_statique_ui(ns("carte_statique")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "hotspots", .safe_mod_ui("hotspots", mod_hotspots_ui(ns("hotspots")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "carto_inla", .safe_mod_ui("carto_inla", mod_carto_inla_ui(ns("carto_inla")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "multivariee",
-              .safe_mod_ui("multivariee", mod_multivariee_ui(ns("multivariee")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "map_decisionnel",
-              .safe_mod_ui("map_decisionnel", mod_map_decisionnel_ui(ns("map_decisionnel")))
-            ),
-
-            # ── IA & Prédictions ───────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "agent_ia", .safe_mod_ui("agent_ia", mod_agent_ia_ui(ns("agent_ia")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "predictions", .safe_mod_ui("predictions", mod_predictions_ui(ns("predictions")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "ml_predictions",
-              .safe_mod_ui("ml_predictions", mod_ml_predictions_ui(ns("ml_predictions")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "risque", .safe_mod_ui("risque", mod_risque_ui(ns("risque")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "anomalies", .safe_mod_ui("anomalies", mod_anomalies_ui(ns("anomalies")))
-            ),
-
-            # ── Avancé ─────────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "survie", .safe_mod_ui("survie", mod_survie_ui(ns("survie")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "cox", .safe_mod_ui("cox", mod_cox_ui(ns("cox")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "climat", .safe_mod_ui("climat", mod_climat_ui(ns("climat")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "simulation", .safe_mod_ui("simulation", mod_simulation_ui(ns("simulation")))
-            ),
-
-            # ── Épidémiologie ──────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "epidemio", .safe_mod_ui("epidemio", mod_epidemio_ui(ns("epidemio")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "forecast", .safe_mod_ui("forecast", mod_forecast_ui(ns("forecast")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "ts_forecast",
-              .safe_mod_ui("ts_forecast", mod_ts_forecast_ui(ns("ts_forecast")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "indicateurs_oms",
-              .safe_mod_ui("indicateurs_oms", mod_indicateurs_oms_ui(ns("indicateurs_oms")))
-            ),
-
-            # ── Études ─────────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "tes", .safe_mod_ui("tes", mod_tes_ui(ns("tes")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "tes_kpis",
-              .safe_mod_ui("tes_kpis", mod_tes_kpis_avances_ui(ns("tes_kpis")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "cas_temoin", .safe_mod_ui("cas_temoin", mod_cas_temoin_ui(ns("cas_temoin")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "longitudinales",
-              .safe_mod_ui("longitudinales", mod_longitudinales_ui(ns("longitudinales")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "transversales",
-              .safe_mod_ui("transversales", mod_transversales_ui(ns("transversales")))
-            ),
-
-            # ── Alertes & Notifications ────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "alertes", .safe_mod_ui("alertes", mod_alertes_ui(ns("alertes")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "notifications",
-              .safe_mod_ui("notifications", mod_notifications_ui(ns("notifications")))
-            ),
-
-            # ── Données ────────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "qualite", .safe_mod_ui("qualite", mod_qualite_ui(ns("qualite")))
-            ),
-            bs4Dash::tabItem(
-              tabName = "dhis2_export",
-              .safe_mod_ui("dhis2_export", mod_dhis2_export_ui(ns("dhis2_export")))
-            ),
-
-            # ── Rapports ──────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "rapports", .safe_mod_ui("rapports", mod_rapports_ui(ns("rapports")))
-            ),
-
-            # ── Accessibilité ─────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "accessibilite",
-              .safe_mod_ui("accessibilite", mod_accessibilite_ui(ns("accessibilite")))
-            ),
-
-            # ── Admin ─────────────────────────────────────────────────────
-            bs4Dash::tabItem(
-              tabName = "admin", .safe_mod_ui("admin", mod_admin_ui(ns("admin")))
-            )
-          )
+          do.call(bs4Dash::tabItems, lapply(.onglets, function(tab) {
+            if (identical(tab, "import")) {
+              bs4Dash::tabItem(
+                tabName = "import",
+                .safe_mod_ui("import", mod_import_ui(ns("import")))
+              )
+            } else {
+              # Onglet paresseux : UI et serveur construits a la premiere visite
+              bs4Dash::tabItem(
+                tabName = tab,
+                shiny::uiOutput(ns(paste0("onglet_", tab)))
+              )
+            }
+          }))
         )
       )
+      .retirer_deps_externes(page)
     }  # fin .render_main_app

@@ -29,7 +29,7 @@ run_app <- function(...) {
     if (!exists("get_config", mode = "function", inherits = TRUE)) source_global("app_config.R")
     skip_files <- c(
       "00_startup.R", "utils.R", "app_config.R", "app_server.R", "app_ui.R",
-      "run_app.R", "config_logging.R", "diagnostic_app.R", "fix_rapide.R",
+      "run_app.R", "diagnostic_app.R", "fix_rapide.R",
       "RVALIDATION_MODULES_EPIDEMIO.R"
     )
     for (file_name in sort(setdiff(
@@ -108,13 +108,16 @@ run_app <- function(...) {
   
   logger::log_info("Fonctions utilitaires initialisées")
 
-  # Plan multi-process : les entraînements ML lourds (future_promise dans
-  # mod_predictions / mod_ml_predictions) tournent dans des workers et ne
-  # bloquent plus le thread principal — sans cela, le websocket Shiny
-  # meurt pendant les calculs longs et l'interface se fige.
-  # 2 workers suffisent (Auto-ML + ML dynamique) sur un poste standard.
-  future::plan(future::multisession, workers = 2)
-  logger::log_info("Plan async initialise en mode multisession (2 workers)")
+  # Workers asynchrones : les calculs lourds (future_promise_isole dans les
+  # modules) tournent dans des daemons mirai et ne bloquent plus le thread
+  # principal. On évite future::plan(multisession) : sur Windows, son
+  # interrogation `future::resolved()` passe par base::socketSelect() qui
+  # bloque le thread principal ~200 ms à chaque poll, ce qui fige l'interface.
+  # 2 daemons suffisent (Auto-ML + ML dynamique) sur un poste standard.
+  if (!mirai::daemons_set()) {
+    mirai::daemons(2L)
+  }
+  logger::log_info("Workers async initialises via mirai (2 daemons)")
 
   # -- Nettoyer tout verrou DuckDB résiduel d'une session précédente ----------
   db_path <- tryCatch(get_db_path(), error = function(e) NULL)
@@ -140,6 +143,9 @@ run_app <- function(...) {
       shiny::onStop(function() {
         if (!is.null(.app_con)) close_db(.app_con)
         logger::log_info("Connexion DuckDB app-level fermée (onStop)")
+        tryCatch({
+          if (mirai::daemons_set()) mirai::daemons(0)
+        }, error = function(e) NULL)
       })
     },
     ...

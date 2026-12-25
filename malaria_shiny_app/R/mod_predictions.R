@@ -168,7 +168,7 @@ mod_predictions_server <- function(id, df) {
       if (isTRUE(rv$training)) {
         shiny::div(
           class = "text-info",
-          shiny::icon("spinner fa-spin"), " Entraînement en cours…"
+          shiny::icon("spinner", class = "fa-spin"), " Entraînement en cours…"
         )
       } else if (isTRUE(rv$trained)) {
         shiny::div(
@@ -191,7 +191,7 @@ mod_predictions_server <- function(id, df) {
       if (isTRUE(rv$training)) {
         return(shiny::div(
           class = "alert alert-info mt-3",
-          shiny::icon("spinner fa-spin"), " ",
+          shiny::icon("spinner", class = "fa-spin"), " ",
           paste0(
             "Entraînement en cours (worker séparé) — ",
             "l'interface reste disponible."
@@ -504,7 +504,7 @@ mod_predictions_server <- function(id, df) {
       #   ✓ Les fonctions helpers (.predict_future_*) sont auto-détectées
       #      comme globales et exportées vers le worker par {future}
       #
-      promises::future_promise({
+      future_promise_isole({
         # Suppréssion des alertes linter pour les variables globales (worker)
         semaine <- mois <- trimestre <- annee <- lag1 <- lag2 <- NULL
         lag4 <- roll_mean4 <- district_id <- feature <- shap_value <- NULL

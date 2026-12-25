@@ -260,9 +260,9 @@ mod_risque_server <- function(id, df) {
           fillColor = ~pal(score_risque),
           fillOpacity = 0.8,
           popup = ~glue::glue(
-            "<b>{district_nom}</b><br>",
+            "<b>{echapper_html(district_nom)}</b><br>",
             "Score: {round(score_risque * 100, 1)}%<br>",
-            "Niveau: {niveau_risque}<br>",
+            "Niveau: {echapper_html(niveau_risque)}<br>",
             "TPR: {tpr_pct}%"
           )
         ) |>

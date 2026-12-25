@@ -167,16 +167,19 @@ mod_tendances_server <- function(id, df, granularite) {
       
       gran <- tryCatch(granularite(), error = function(e) "month") %||% "month"
       
+      d <- dplyr::mutate(d, .date_tmp = as.Date(.data[[date_col]]))
+      # Calcul vectorise hors mutate (evite le case_when a condition scalaire,
+      # deprecie dans dplyr 1.2)
+      d$periode <- switch(
+        gran,
+        day = as.character(d$.date_tmp),
+        week = as.character(lubridate::floor_date(d$.date_tmp, "week")),
+        month = format(d$.date_tmp, "%Y-%m"),
+        year = format(d$.date_tmp, "%Y"),
+        format(d$.date_tmp, "%Y-%m")
+      )
       d |>
         dplyr::mutate(
-          .date_tmp = as.Date(.data[[date_col]]),
-          periode = dplyr::case_when(
-            gran == "day" ~ as.character(.date_tmp),
-            gran == "week" ~ as.character(lubridate::floor_date(.date_tmp, "week")),
-            gran == "month" ~ format(.date_tmp, "%Y-%m"),
-            gran == "year" ~ format(.date_tmp, "%Y"),
-            TRUE ~ format(.date_tmp, "%Y-%m")
-          ),
           annee = lubridate::year(.date_tmp),
           mois = lubridate::month(.date_tmp),
           semaine = lubridate::isoweek(.date_tmp)

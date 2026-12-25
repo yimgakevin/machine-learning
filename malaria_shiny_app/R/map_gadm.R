@@ -29,6 +29,7 @@ gadm_pays <- function() {
   }
 
   f1 <- list.files("gadm_cache", pattern = "_L1[.]rds$", full.names = TRUE)
+  f1 <- f1[!startsWith(basename(f1), "_")]
   pays <- do.call(rbind, lapply(f1, function(f) {
     x <- tryCatch(readRDS(f), error = function(e) NULL)
     if (is.null(x) || nrow(x) == 0) return(NULL)
