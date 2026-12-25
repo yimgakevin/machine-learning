@@ -69,7 +69,9 @@ harmoniser_colonnes <- function(df_raw) {
 
   # ── district_id : générer si absent ──────────────────────────────────────
   if (!"district_id" %in% names(df) && "district_nom" %in% names(df)) {
-    df$district_id <- paste0("DIST_", as.integer(factor(df$district_nom)))
+    # Identifiant deterministe derive du nom (et non de l'ordre des lignes) :
+    # deux imports du meme district produisent ainsi le meme district_id.
+    df$district_id <- .id_depuis_nom_district(df$district_nom)
   }
 
   # ── Stabiliser region_nom par district (mode = plus fréquent) ────────────
@@ -395,4 +397,406 @@ extraire_ref_districts <- function(df) {
         as.integer(round(sum(poids_individu, na.rm = TRUE))) else dplyr::n(),
       .groups = "drop"
     )
+}
+
+# =============================================================================
+# Preparation des donnees pour les tables cibles d'import (DuckDB)
+# =============================================================================
+
+#' Cle de comparaison pour noms de colonnes (minuscule, sans accents)
+#' @noRd
+.import_cle <- function(x) {
+  x <- tolower(trimws(as.character(x)))
+  x <- iconv(x, from = "UTF-8", to = "ASCII//TRANSLIT", sub = "")
+  x[is.na(x)] <- ""
+  x <- gsub("[^a-z0-9]+", "_", x)
+  gsub("^_+|_+$", "", x)
+}
+
+#' Identifiant de district deterministe et lisible derive du nom
+#' @noRd
+.id_depuis_nom_district <- function(nom) {
+  cle <- .import_cle(nom)
+  ifelse(is.na(nom) | cle == "", NA_character_, paste0("DIST_", toupper(cle)))
+}
+
+#' Convertit une colonne en Date (ISO, FR, YYYYMM, YYYYMMDD, serial Excel)
+#' @noRd
+.import_date <- function(x) {
+  if (inherits(x, "Date")) return(x)
+  if (inherits(x, c("POSIXct", "POSIXlt"))) return(as.Date(x))
+  if (is.numeric(x)) {
+    # Numero de serie Excel (plage plausible 1954..2064)
+    out <- rep(as.Date(NA), length(x))
+    ok <- !is.na(x) & x > 20000 & x < 60000
+    out[ok] <- as.Date(x[ok], origin = "1899-12-30")
+    return(out)
+  }
+  s <- trimws(as.character(x))
+  s[s == ""] <- NA_character_
+  out <- as.Date(rep(NA_character_, length(s)))
+  # Periodes partielles : "202501" (DHIS2) et "2025-01" -> 1er du mois
+  d6 <- grepl("^[0-9]{6}$", s) & !is.na(s)
+  if (any(d6)) out[d6] <- as.Date(paste0(s[d6], "01"), format = "%Y%m%d")
+  ym <- grepl("^[0-9]{4}-[0-9]{2}$", s) & !is.na(s)
+  if (any(ym)) out[ym] <- as.Date(paste0(s[ym], "-01"), format = "%Y-%m-%d")
+  formats <- c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y",
+               "%m/%d/%Y", "%Y%m%d", "%d/%m/%y")
+  for (fmt in formats) {
+    reste <- is.na(out) & !is.na(s)
+    if (!any(reste)) break
+    essai <- suppressWarnings(as.Date(s[reste], format = fmt))
+    out[reste] <- essai
+  }
+  # Dernier recours : formats ISO horodates ("2024-01-15 00:00:00")
+  reste <- is.na(out) & !is.na(s)
+  iso <- reste & grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}", s)
+  if (any(iso)) {
+    out[iso] <- as.Date(substr(s[iso], 1L, 10L), format = "%Y-%m-%d")
+  }
+  out
+}
+
+#' Convertit une colonne en numerique (virgule decimale, symbole %, espaces)
+#' @noRd
+.import_numerique <- function(x) {
+  if (is.numeric(x)) return(x)
+  if (is.logical(x)) return(as.numeric(x))
+  s <- trimws(as.character(x))
+  s <- gsub("[[:space:]]|%|\u00a0", "", s)
+  s[s == ""] <- NA_character_
+  virgule <- grepl(",", s, fixed = TRUE)
+  point <- grepl(".", s, fixed = TRUE)
+  decimale <- virgule & !point
+  s[decimale] <- sub(",", ".", s[decimale], fixed = TRUE)
+  s[!decimale] <- gsub(",", "", s[!decimale], fixed = TRUE)
+  suppressWarnings(as.numeric(s))
+}
+
+#' @noRd
+.import_texte <- function(x) {
+  s <- trimws(as.character(x))
+  s[s == ""] <- NA_character_
+  s
+}
+
+#' Alias de colonnes acceptes pour chaque table cible (ordre = priorite)
+#' @noRd
+.import_alias_cible <- list(
+  donnees_climat = list(
+    date = c("date", "dates", "date_mesure", "date_observation",
+             "periode", "period", "mois", "month"),
+    district_id = c("district_id", "districtid", "dist_id", "id_district",
+                    "code_district", "district_code", "organisation_unit",
+                    "org_unit", "orgunit"),
+    district_nom = c("district_nom", "district_sanitaire", "district",
+                     "nom_district", "district_name", "health_district"),
+    precipitations_mm = c("precipitations_mm", "precipitation_mm",
+                          "precipitations", "precipitation", "pluviometrie_mm",
+                          "pluviometrie", "pluviometrie_annuelle_mm",
+                          "rainfall", "rain_mm", "rain", "pluie_mm", "pluie"),
+    temperature_moy_c = c("temperature_moy_c", "temperature_moyenne_c",
+                          "temp_moy_c", "temp_moy", "temperature_moyenne",
+                          "temperature_mean", "temp_mean", "temperature",
+                          "temperature_c", "temp_c", "temp",
+                          "temperature_axillaire_c"),
+    temperature_min_c = c("temperature_min_c", "temp_min_c",
+                          "temperature_min", "temp_min", "tmin"),
+    temperature_max_c = c("temperature_max_c", "temp_max_c",
+                          "temperature_max", "temp_max", "tmax"),
+    humidite_pct = c("humidite_pct", "humidite", "humidite_relative",
+                     "humidity", "relative_humidity", "humid", "humid_pct"),
+    ndvi = c("ndvi", "indice_vegetation_ndvi", "indice_ndvi",
+             "vegetation_index")
+  ),
+  ref_districts = list(
+    district_id = c("district_id", "districtid", "dist_id", "id_district",
+                    "code_district", "district_code"),
+    district_nom = c("district_nom", "district_sanitaire", "district",
+                     "nom_district", "district_name", "health_district"),
+    region_nom = c("region_nom", "region", "region_name", "nom_region",
+                   "province", "region_sanitaire"),
+    latitude = c("latitude", "lat", "latitude_gps", "gps_lat", "y_coord"),
+    longitude = c("longitude", "lon", "lng", "long", "longitude_gps",
+                  "gps_lon", "x_coord"),
+    population_totale = c("population_totale", "population", "pop",
+                          "pop_total", "total_population", "habitants"),
+    superficie_km2 = c("superficie_km2", "superficie", "surface_km2",
+                       "area_km2", "superficie_km")
+  ),
+  interventions = list(
+    date_debut = c("date_debut", "date_start", "start_date", "date",
+                   "debut", "date_dintervention"),
+    date_fin = c("date_fin", "date_end", "end_date", "fin"),
+    district_id = c("district_id", "districtid", "dist_id", "id_district",
+                    "code_district", "district_code"),
+    district_nom = c("district_nom", "district_sanitaire", "district",
+                     "nom_district", "district_name", "health_district"),
+    type_intervention = c("type_intervention", "type", "intervention",
+                          "type_interv", "categorie", "type_intervention_"),
+    description = c("description", "details", "detail", "commentaire"),
+    couverture_pct = c("couverture_pct", "couverture", "coverage",
+                       "coverage_pct", "taux_couverture")
+  ),
+  alertes = list(
+    date_detection = c("date_detection", "date", "date_alerte",
+                       "date_creation"),
+    district_id = c("district_id", "districtid", "dist_id", "id_district",
+                    "code_district", "district_code"),
+    district_nom = c("district_nom", "district_sanitaire", "district",
+                     "nom_district", "district_name", "health_district"),
+    niveau = c("niveau", "level", "severite", "gravite"),
+    tpr = c("tpr", "taux_positivite", "positivity_rate"),
+    cas_semaine = c("cas_semaine", "cas", "cas_confirmes", "cases"),
+    deces = c("deces", "deaths", "deces_paludisme"),
+    statut = c("statut", "status"),
+    date_resolution = c("date_resolution", "resolution_date"),
+    commentaire = c("commentaire", "comment", "notes", "note")
+  )
+)
+
+#' Colonnes du schema DuckDB acceptees par chaque table cible
+#' @noRd
+.import_schema_cible <- list(
+  donnees_climat = c("id", "date", "district_id", "precipitations_mm",
+                     "temperature_moy_c", "temperature_min_c",
+                     "temperature_max_c", "humidite_pct", "ndvi"),
+  ref_districts = c("district_id", "district_nom", "region_nom", "latitude",
+                    "longitude", "population_totale", "superficie_km2"),
+  interventions = c("id", "date_debut", "date_fin", "district_id",
+                    "type_intervention", "description", "couverture_pct"),
+  alertes = c("id", "date_detection", "district_id", "niveau", "tpr",
+              "cas_semaine", "deces", "statut", "date_resolution",
+              "commentaire")
+)
+
+#' Recopie les colonnes reconnues vers leur nom canonique
+#' @noRd
+.import_basculer_colonnes <- function(df, alias) {
+  cles <- .import_cle(names(df))
+  for (canon in names(alias)) {
+    if (canon %in% names(df)) next
+    cibles <- .import_cle(alias[[canon]])
+    idx <- which(cles %in% cibles)
+    if (!length(idx)) next
+    idx <- idx[order(match(cles[idx], cibles))][1]
+    df[[canon]] <- df[[idx]]
+  }
+  df
+}
+
+#' Complete les district_id manquants (ref_districts puis nom normalise)
+#' @noRd
+.import_resoudre_district_id <- function(df, con = NULL) {
+  ids <- if ("district_id" %in% names(df)) {
+    .import_texte(df$district_id)
+  } else {
+    rep(NA_character_, nrow(df))
+  }
+  noms <- if ("district_nom" %in% names(df)) .import_texte(df$district_nom) else NULL
+  manquant <- is.na(ids) | !nzchar(ids)
+  if (any(manquant)) {
+    remplies <- rep(NA_character_, nrow(df))
+    if (!is.null(noms) && !is.null(con) && DBI::dbIsValid(con)) {
+      ref <- tryCatch(
+        DBI::dbGetQuery(con, "SELECT district_id, district_nom FROM ref_districts"),
+        error = function(e) NULL
+      )
+      if (!is.null(ref) && nrow(ref) > 0) {
+        m <- match(.import_cle(noms), .import_cle(ref$district_nom))
+        remplies <- ref$district_id[m]
+      }
+    }
+    if (!is.null(noms)) {
+      encore <- is.na(remplies)
+      remplies[encore] <- .id_depuis_nom_district(noms[encore])
+    }
+    ids[manquant] <- remplies[manquant]
+  }
+  df$district_id <- ids
+  df
+}
+
+#' @noRd
+.import_generer_id <- function(prefixe, n) {
+  ts <- format(Sys.time(), "%Y%m%d%H%M%S")
+  jeton <- sprintf("%04X", sample.int(65536L, 1L) - 1L)
+  paste0(prefixe, "_", ts, "_", jeton, "_", seq_len(n))
+}
+
+#' Prepare un data.frame pour l'insertion dans une table cible DuckDB
+#'
+#' Harmonise les noms de colonnes (alias FR/EN/DHIS2), convertit les dates et
+#' nombres, resout district_id/district_nom, genere les identifiants manquants
+#' et ne conserve que les colonnes existant dans le schema de la table cible.
+#'
+#' @param df Data frame issu du mapping d'import
+#' @param target Table cible : cas_paludisme, donnees_climat, ref_districts,
+#'   interventions ou alertes
+#' @param con Connexion DuckDB (optionnelle, pour resoudre district_id)
+#' @return Data frame pret a inserer (ou erreur explicite si colonnes requises
+#'   manquantes)
+#' @export
+preparer_import_cible <- function(df, target, con = NULL) {
+  if (is.null(df) || nrow(df) == 0) {
+    stop("Aucune ligne a importer.", call. = FALSE)
+  }
+  df <- as.data.frame(df, stringsAsFactors = FALSE)
+  cibles_valides <- c("cas_paludisme", "donnees_climat", "ref_districts",
+                      "interventions", "alertes")
+  if (!target %in% cibles_valides) {
+    stop("Table cible invalide : ", target, call. = FALSE)
+  }
+
+  if (target == "cas_paludisme") {
+    out <- harmoniser_colonnes(df)
+    requis <- c("date", "district_nom")
+    manquants <- setdiff(requis, names(out))
+    if (length(manquants)) {
+      stop("Colonnes requises manquantes pour ", target, " : ",
+           paste(manquants, collapse = ", "), call. = FALSE)
+    }
+    out$date <- .import_date(out$date)
+    if (all(is.na(out$date))) {
+      stop("La colonne date ne contient aucune date valide.", call. = FALSE)
+    }
+    out$district_nom <- .import_texte(out$district_nom)
+    if (all(is.na(out$district_nom))) {
+      stop("La colonne district_nom est vide.", call. = FALSE)
+    }
+    num_cols <- intersect(
+      c("cas_confirmes", "cas_testes", "cas_hospitalises", "deces",
+        "guerisons", "population_totale", "cas_confirmes_u5",
+        "cas_confirmes_5plus", "deces_u5"),
+      names(out)
+    )
+    for (col in num_cols) out[[col]] <- .import_numerique(out[[col]])
+    cols_ent <- intersect(
+      c("cas_confirmes", "cas_testes", "cas_hospitalises", "deces",
+        "guerisons", "population_totale", "cas_confirmes_u5",
+        "cas_confirmes_5plus", "deces_u5"),
+      names(out)
+    )
+    for (col in cols_ent) {
+      v <- out[[col]]
+      if (!all(is.na(v))) out[[col]] <- as.integer(round(v))
+    }
+    out <- .import_resoudre_district_id(out, con)
+    # Lignes inexploitables (date ou district manquant) : ecartees avant
+    # ecriture (sinon violation NOT NULL et echec de tout l'import).
+    out <- out[!is.na(out$date) & !is.na(out$district_nom), , drop = FALSE]
+    if (nrow(out) == 0) {
+      stop("Aucune ligne avec une date et un district valides.", call. = FALSE)
+    }
+    return(out)
+  }
+
+  alias <- .import_alias_cible[[target]]
+  out <- .import_basculer_colonnes(df, alias)
+
+  # Colonnes requises par table
+  requis <- switch(target,
+    donnees_climat = c("date"),
+    ref_districts  = c("district_nom"),
+    interventions  = c("date_debut", "type_intervention"),
+    alertes        = c("date_detection", "niveau")
+  )
+  manquants <- setdiff(requis, names(out))
+  if (length(manquants)) {
+    stop("Colonnes requises manquantes pour ", target, " : ",
+         paste(manquants, collapse = ", "), call. = FALSE)
+  }
+
+  # Resolution du district (district_id ou nom -> identifiant)
+  if (!"district_id" %in% names(out) && !"district_nom" %in% names(out)) {
+    stop("Colonne requise manquante pour ", target,
+         " : district_id (ou district_nom)", call. = FALSE)
+  }
+  if ("district_id" %in% names(out) || "district_nom" %in% names(out)) {
+    out <- .import_resoudre_district_id(out, con)
+    if (all(is.na(out$district_id) | !nzchar(out$district_id))) {
+      stop("Impossible de determiner district_id (district absent ou vide).",
+           call. = FALSE)
+    }
+  }
+
+  # Conversions de dates
+  cols_date <- intersect(c("date", "date_debut", "date_fin", "date_detection",
+                           "date_resolution"), names(out))
+  for (col in cols_date) out[[col]] <- .import_date(out[[col]])
+  date_principale <- setdiff(cols_date, "date_fin")
+  if (length(date_principale) &&
+      all(is.na(out[[date_principale[1]]]))) {
+    stop("La colonne ", date_principale[1],
+         " ne contient aucune date valide.", call. = FALSE)
+  }
+
+  # Conversions numeriques
+  cols_num <- intersect(
+    c("precipitations_mm", "temperature_moy_c", "temperature_min_c",
+      "temperature_max_c", "humidite_pct", "ndvi", "latitude", "longitude",
+      "population_totale", "superficie_km2", "couverture_pct", "tpr",
+      "cas_semaine", "deces"),
+    names(out)
+  )
+  for (col in cols_num) out[[col]] <- .import_numerique(out[[col]])
+  cols_ent <- intersect(c("population_totale", "cas_semaine", "deces"),
+                        names(out))
+  for (col in cols_ent) {
+    v <- out[[col]]
+    if (!all(is.na(v))) out[[col]] <- as.integer(round(v))
+  }
+
+  # Conversions texte
+  cols_texte <- intersect(
+    c("district_nom", "region_nom", "type_intervention", "description",
+      "niveau", "statut", "commentaire"),
+    names(out)
+  )
+  for (col in cols_texte) out[[col]] <- .import_texte(out[[col]])
+
+  # Lignes inexploitables : colonnes NOT NULL du schema cible. Les ecarter
+  # evite qu'une seule ligne vide ne fasse echouer tout l'import.
+  cols_obligatoires <- switch(target,
+    donnees_climat = c("date", "district_id"),
+    ref_districts  = c("district_id", "district_nom"),
+    interventions  = c("date_debut", "district_id", "type_intervention"),
+    alertes        = c("date_detection", "district_id", "niveau")
+  )
+  valide <- rep(TRUE, nrow(out))
+  for (col in cols_obligatoires) {
+    v <- out[[col]]
+    valide <- valide & !is.na(v) & nzchar(as.character(v))
+  }
+  out <- out[valide, , drop = FALSE]
+  if (nrow(out) == 0) {
+    stop("Aucune ligne valide pour ", target,
+         " : colonnes obligatoires manquantes (",
+         paste(cols_obligatoires, collapse = ", "), ").", call. = FALSE)
+  }
+  # Cle primaire district_id : ne garder qu'une ligne par district
+  if (target == "ref_districts") {
+    out <- out[!duplicated(out$district_id), , drop = FALSE]
+  }
+
+  # Valeurs par defaut des colonnes NOT NULL / statut
+  if (target == "alertes") {
+    if ("statut" %in% names(out)) {
+      out$statut[is.na(out$statut) | !nzchar(out$statut)] <- "active"
+    } else {
+      out$statut <- "active"
+    }
+  }
+
+  # Identifiant unique pour les tables a cle primaire id
+  if (target %in% c("donnees_climat", "interventions", "alertes")) {
+    prefixe <- switch(target, donnees_climat = "CLIM",
+                      interventions = "INT", alertes = "ALR")
+    out$id <- .import_generer_id(prefixe, nrow(out))
+  }
+
+  schema <- .import_schema_cible[[target]]
+  out <- out[, intersect(schema, names(out)), drop = FALSE]
+  rownames(out) <- NULL
+  out
 }

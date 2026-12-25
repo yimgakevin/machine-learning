@@ -250,6 +250,12 @@ mod_dhis2_export_server <- function(id, df, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    # Placeholders initiaux : les handlers réels sont réassignés au clic sur
+    # « Pousser vers DHIS2 ». Sans eux, Shiny 1.13 laisse ces deux sorties
+    # dans un état .recalculating permanent.
+    output$dhis2_result <- shiny::renderUI({ NULL })
+    output$adx_preview <- shiny::renderText({ "" })
+
     # ── Mise à jour districts ─────────────────────────────────────────────
     shiny::observe(sans_erreur(function() {
       d <- df()
@@ -336,7 +342,7 @@ mod_dhis2_export_server <- function(id, df, rv_global = NULL) {
       pwd_d2 <- input$d2_pass %||% ""
       dry_d2 <- isTRUE(input$d2_dryrun)
       shinyjs::disable("btn_push_dhis2")
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(
           pousser_dhis2(server_url, usr_d2, pwd_d2, adx, dry_d2),
           error = function(e) list(status = 0L,

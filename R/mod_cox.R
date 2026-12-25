@@ -209,7 +209,7 @@ mod_cox_server <- function(id, df, df_individuel = NULL) {
 
       cox_running(TRUE)
       cox_res_val <- NULL
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           fit <- survival::coxph(formula, data = df_cox)
           list(fit = fit, summary = summary(fit), data = df_cox)

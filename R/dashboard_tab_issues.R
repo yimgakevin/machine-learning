@@ -204,7 +204,7 @@ dash_issues_server <- function(id, data) {
         Aggravations = as.numeric(!is.na(issue) & grepl("aggrav", issue, ignore.case = TRUE))
       ) |>
         dplyr::group_by(District) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), sum, na.rm = TRUE),
+        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
                          .groups = "drop") |>
         dplyr::mutate(
           `Létalité %` = ifelse(Confirmes > 0, round(100 * Deces / Confirmes, 2), NA)

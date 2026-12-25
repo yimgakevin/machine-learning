@@ -20,7 +20,9 @@ app_ui <- function(request) {
         waiter::spin_loaders(12, color = "#ffffff"),
         shiny::br(),
         shiny::p(
-          "Chargement de l'application…",
+          # waiterShowOnLoad insère le HTML dans une chaîne JS délimitée par
+          # des apostrophes : ne jamais utiliser d'apostrophe droite ici.
+          "Chargement de l\u2019application…",
           style = "color:#fff; font-size:15px; margin-top:10px;"
         )
       ),
@@ -29,6 +31,15 @@ app_ui <- function(request) {
 
     # CSS global + drag-and-drop
     shiny::tags$head(
+      shiny::tags$title("Malaria AI Decision System"),
+      # Favicon embarqué (data URI) : évite un 404 /favicon.ico à chaque chargement.
+      shiny::tags$link(
+        rel = "icon", type = "image/svg+xml",
+        href = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23087f74'/%3E%3Ctext x='16' y='23' font-size='19' font-weight='700' text-anchor='middle' fill='white' font-family='Arial'%3EM%3C/text%3E%3C/svg%3E"
+      ),
+      shiny::tags$script(shiny::HTML(
+        "document.documentElement.setAttribute('lang', 'fr');"
+      )),
       shiny::tags$style(shiny::HTML("
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         .login-page {
@@ -70,10 +81,13 @@ app_ui <- function(request) {
         .login-panel-heading p:last-child { margin: 0; color: #627782; font-size: 14px; line-height: 1.5; }
         .login-panel .login-kicker { color: #087f74; }
         .login-fields .form-group { margin-bottom: 19px; }
+        .login-fields .shiny-input-container { width: 100%; max-width: 100%; }
         .login-fields .control-label { display: block; margin-bottom: 8px; color: #27414f; font-size: 13px; font-weight: 700; }
         .login-fields .form-control {
-          height: 50px; border: 1px solid #d6e0e4; border-radius: 11px; box-shadow: none;
-          color: #163443; font-size: 15px; transition: border-color .2s, box-shadow .2s;
+          display: block; width: 100%; height: 50px; padding: 0.75rem 1rem;
+          border: 1px solid #d6e0e4; border-radius: 11px; box-shadow: none;
+          background: #fff; color: #163443; font-size: 15px; line-height: 1.4;
+          transition: border-color .2s, box-shadow .2s;
         }
         .login-fields .form-control::placeholder { color: #98aab2; }
         .login-fields .form-control:focus { border-color: #079587; box-shadow: 0 0 0 4px rgba(7,149,135,.13); }
@@ -228,18 +242,10 @@ app_ui <- function(request) {
         }
       ")),
 
-      # ── Design system moderne (typographie Inter + raffinements) ─────────
-      shiny::tags$link(
-        rel = "preconnect", href = "https://fonts.googleapis.com"
-      ),
-      shiny::tags$link(
-        rel = "preconnect", href = "https://fonts.gstatic.com",
-        crossorigin = "anonymous"
-      ),
-      shiny::tags$link(
-        rel = "stylesheet",
-        href = "https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap"
-      ),
+      # Design system moderne : la pile de polices CSS utilise "Inter" si elle
+      # est installée localement, sinon ui-sans-serif / Segoe UI. Aucun appel
+      # réseau externe (Google Fonts retiré) : l'application reste utilisable
+      # hors ligne et aucun ERR_BLOCKED_BY_ORB n'est généré.
       # Inline (et non via www/) : le dossier www n'est pas servi par tous les
       # modes de lancement (runApp sur objet shinyApp). includeCSS embarque le
       # contenu au moment de la construction de l'UI.
@@ -254,6 +260,173 @@ app_ui <- function(request) {
 
       # ── Réinitialisation du Treeview + Tab switching fix ─────────────────
       shiny::tags$script(shiny::HTML("
+        // Shiny ne détecte un changement de visibilité des sorties que sur
+        // les événements Bootstrap (shown/hidden.bs.tab, shown.bs.collapse).
+        // La navigation latérale étant gérée manuellement ci-dessous, on
+        // déclenche « shown.bs.tab » après chaque affichage de pane pour que
+        // Shiny réveille les sorties suspendues du pane (sinon elles restent
+        // vides). Ne pas utiliser d'apostrophe droite dans ce script.
+        function notifyTabShown(pane) {
+          if (!pane || !window.jQuery) return;
+          var el = pane.jquery ? pane : jQuery(pane);
+          el.trigger('shown.bs.tab');
+        }
+
+        // ── Garde-fou Leaflet : ne jamais re-rendre un widget masqué ────────
+        // Le binding leaflet 2.2.3 recrée la carte à chaque renderValue. Si
+        // le conteneur est caché (onglet inactif), doRenderValue diffère
+        // l'initialisation (layerManager non créé) alors qu'un timer de
+        // 100 ms (layeradd/layerremove du rendu précédent) appelle
+        // map.layerManager.getVisibleGroups() → TypeError. On mémorise la
+        // dernière valeur reçue et on ne l'applique qu'une fois visible.
+        (function() {
+          if (!window.Shiny || !Shiny.outputBindings ||
+              Shiny.outputBindings.__leafletGuard) return;
+          var origRegister = Shiny.outputBindings.register;
+          if (typeof origRegister !== 'function') return;
+          var pending = [];
+          function visible(el) {
+            return !!(el && el.isConnected && el.offsetWidth > 0 &&
+                      el.offsetHeight > 0);
+          }
+          function flush(el) {
+            if (!el || !el.__leafletPending) return;
+            if (!el.isConnected) {
+              delete el.__leafletPending;
+              delete el.__leafletRender;
+              return;
+            }
+            if (!visible(el)) return;
+            var data = el.__leafletPending;
+            var fn = el.__leafletRender;
+            delete el.__leafletPending;
+            delete el.__leafletRender;
+            if (fn) {
+              try { fn(data); } catch (e) {}
+            }
+          }
+          function flushAll() {
+            for (var i = pending.length - 1; i >= 0; i--) {
+              var el = pending[i];
+              if (!el.isConnected || !el.__leafletPending) {
+                pending.splice(i, 1);
+                continue;
+              }
+              if (visible(el)) {
+                pending.splice(i, 1);
+                flush(el);
+              }
+            }
+          }
+          if (window.jQuery) {
+            jQuery(document).on(
+              'shown.bs.tab shown.bs.collapse shown.htmlwidgets',
+              function() { setTimeout(flushAll, 20); });
+          }
+          window.addEventListener('resize', function() {
+            setTimeout(flushAll, 60);
+          });
+          setInterval(flushAll, 300);
+          Shiny.outputBindings.register = function(binding, name) {
+            if (name === 'leaflet' && binding &&
+                typeof binding.renderValue === 'function' &&
+                !binding.__leafletGuarded) {
+              var origRender = binding.renderValue;
+              binding.renderValue = function(el, data) {
+                if (data && data.x !== null &&
+                    (el.offsetWidth === 0 || el.offsetHeight === 0)) {
+                  el.__leafletPending = data;
+                  el.__leafletRender = function(d) {
+                    return origRender.call(binding, el, d);
+                  };
+                  if (pending.indexOf(el) < 0) pending.push(el);
+                  return;
+                }
+                delete el.__leafletPending;
+                delete el.__leafletRender;
+                return origRender.call(binding, el, data);
+              };
+              binding.__leafletGuarded = true;
+            }
+            return origRegister.call(this, binding, name);
+          };
+          Shiny.outputBindings.__leafletGuard = true;
+        })();
+
+        // ── Plotly : retirer le logo Plotly des barres d'outils ─────────────
+        // Chaque modebar Plotly embarque un SVG « plotly-logomark » contenant
+        // <g id=\"symbol\"> : plusieurs graphiques sur la même page dupliquent
+        // donc cet id (DOM invalide, sélecteurs #symbol ambigus). Le logo
+        // n'est d'aucune utilité ici : on le retire dès son insertion.
+        (function() {
+          function removeLogos(root) {
+            if (!root || root.nodeType !== 1) return;
+            if (root.classList && root.classList.contains('modebar-btn--logo')) {
+              root.remove();
+              return;
+            }
+            var list = root.querySelectorAll ? root.querySelectorAll('.modebar-btn--logo') : [];
+            for (var i = 0; i < list.length; i++) {
+              try { list[i].remove(); } catch (e) {}
+            }
+          }
+          if (window.MutationObserver && document.documentElement) {
+            var mo = new MutationObserver(function(muts) {
+              for (var i = 0; i < muts.length; i++) {
+                var added = muts[i].addedNodes;
+                for (var j = 0; j < added.length; j++) {
+                  if (added[j].nodeType === 1) removeLogos(added[j]);
+                }
+              }
+            });
+            mo.observe(document.documentElement, { childList: true, subtree: true });
+          }
+          removeLogos(document.body);
+        })();
+
+        // Active un onglet de premier niveau (panes shiny-tab-*) et
+        // synchronise l'etat actif de la sidebar. Utilise au demarrage
+        // (bs4Dash ne pose pas la classe active lors d'un rendu renderUI)
+        // et par la navigation laterale.
+        function activateTopTab(tabName) {
+          if (!tabName) return null;
+          document.querySelectorAll(
+            '.content-wrapper .tab-pane[id^=shiny-tab-]'
+          ).forEach(function(pp) {
+            pp.classList.remove('active', 'show');
+          });
+          var t = document.getElementById('shiny-tab-' + tabName);
+          if (!t) return null;
+          t.classList.add('active', 'show');
+          document.querySelectorAll(
+            '.main-sidebar li a[data-value]'
+          ).forEach(function(a) {
+            a.classList.toggle('active',
+              a.getAttribute('data-value') === tabName);
+          });
+          notifyTabShown(t);
+          if (window.Shiny && Shiny.setInputValue) {
+            window.__lastTabSent = tabName;
+            Shiny.setInputValue('auth-active_tab_js', tabName,
+                                { priority: 'event' });
+          }
+          setTimeout(function() {
+            if (window.Plotly) {
+              jQuery(t).find('.js-plotly-plot').each(function() {
+                try { Plotly.Plots.resize(this); } catch (e) {}
+              });
+            }
+          }, 200);
+          return t;
+        }
+
+        function ensureInitialTab() {
+          if (!document.querySelector(
+                '.content-wrapper .tab-pane[id^=shiny-tab-].active')) {
+            activateTopTab('import');
+          }
+        }
+
         // ── Fonction de réinitialisation du treeview sidebar ──────────────
         function reinitSidebarTree() {
           var items = document.querySelectorAll(
@@ -294,67 +467,16 @@ app_ui <- function(request) {
         }
 
         // ── Fix pour le tab switching dans renderUI dynamique ─────────────
-        // bs4Dash/AdminLTE ne gère pas bien les tabs créés après le chargement
+        // Les clics de la sidebar sont désormais gérés par un unique
+        // gestionnaire délégué (.main-sidebar li a[data-value]) qui appelle
+        // activateTopTab() : bascule du pane, synchronisation de la classe
+        // active de la sidebar, notifyTabShown() (réveil des sorties
+        // suspendues), envoi de auth-active_tab_js et resize ciblé Plotly.
+        // Les anciens gestionnaires click.fixTabs / click.fixSubTabs
+        // faisaient doublon (double shown.bs.tab, double resize) ; la
+        // fonction est conservée comme point d'extension sans effet.
         function fixTabSwitching() {
-          // Attacher les événements de clic sur les liens de sidebar
-          $(document).off('click.fixTabs').on('click.fixTabs',
-            '.nav-sidebar .nav-link[data-value]', function(e) {
-              var tabName = $(this).attr('data-value');
-              if (!tabName) return;
-
-              // Désactiver les panneaux de MODULES uniquement (id
-              // shiny-tab-*) : les panneaux des onglets internes d'un module
-              // (TES, Cas-Témoin, Import…) gardent leur onglet actif — sans
-              // cette restriction, un module arrivé ici par le menu affichait
-              // un onglet souligné au contenu vide.
-              $('.content-wrapper .tab-pane[id^=shiny-tab-]').removeClass('active show');
-
-              // Chercher le tab-pane correspondant
-              var tabPane = $('.content-wrapper .tab-pane').filter(function() {
-                return $(this).attr('data-value') === tabName ||
-                       $(this).attr('id') === 'shiny-tab-' + tabName;
-              });
-              tabPane.addClass('active show');
-
-              // Trigger resize pour redimensionner les graphiques/cartes
-              // Resize ciblé : redimensionner uniquement les widgets plotly du pane
-              // visible (un $(window).trigger('resize') global force les ~68
-              // widgets de toutes les pages à se redessiner).
-              setTimeout(function() {
-                if (window.Plotly && tabPane && tabPane[0]) {
-                  $(tabPane[0]).find('.js-plot-ly-register').each(function() {
-                    try { Plotly.Plots.resize(this); } catch (e) {}
-                  });
-                }
-              }, 200);
-          });
-
-          // Aussi gérer les sous-items
-          $(document).off('click.fixSubTabs').on('click.fixSubTabs',
-            '.nav-treeview .nav-link', function(e) {
-              var tabName = $(this).attr('data-value');
-              if (!tabName) return;
-
-              // Modules uniquement (voir ci-dessus)
-              $('.content-wrapper .tab-pane[id^=shiny-tab-]').removeClass('active show');
-
-              var tabPane = $('.content-wrapper .tab-pane').filter(function() {
-                return $(this).attr('data-value') === tabName ||
-                       $(this).attr('id') === 'shiny-tab-' + tabName;
-              });
-              tabPane.addClass('active show');
-
-              // Resize ciblé : redimensionner uniquement les widgets plotly du pane
-              // visible (un $(window).trigger('resize') global force les ~68
-              // widgets de toutes les pages à se redessiner).
-              setTimeout(function() {
-                if (window.Plotly && tabPane && tabPane[0]) {
-                  $(tabPane[0]).find('.js-plot-ly-register').each(function() {
-                    try { Plotly.Plots.resize(this); } catch (e) {}
-                  });
-                }
-              }, 200);
-          });
+          return true;
         }
 
         // ── Écouter shiny:value pour détecter le rendu du dashboard ───────
@@ -363,25 +485,16 @@ app_ui <- function(request) {
             event.target.id : '';
           if (targetId.indexOf('main_app_ui') === -1) return;
 
-          [300, 900, 2500].forEach(function(delay) {
+          [0, 100, 300, 900, 2500].forEach(function(delay) {
             setTimeout(function() {
               reinitSidebarTree();
               fixTabSwitching();
+              ensureInitialTab();
             }, delay);
           });
           // Traduction i18n une fois la sidebar rendue
           [800, 2500, 5000].forEach(function(delay) {
             setTimeout(applyI18n, delay);
-          });
-          // Signal serveur : l'UI est liée → les modules peuvent renvoyer
-          // leurs mises à jour (choix des pickers alimentés par la base)
-          [1500, 8000].forEach(function(delay) {
-            setTimeout(function() {
-              if (typeof Shiny.setInputValue === 'function') {
-                Shiny.setInputValue('auth-ui_rendered', Date.now(),
-                                    { priority: 'event' });
-              }
-            }, delay);
           });
         });
 
@@ -426,15 +539,13 @@ app_ui <- function(request) {
           if (window.Shiny && Shiny.shinyapp && Shiny.shinyapp.$socket &&
               Shiny.setInputValue) {
             Shiny.setInputValue('keepalive_ts', Date.now(), { priority: 'event' });
-            // Filet de sécurité : heal global périodique des outputs vidés
-            try { healOutputs(document); } catch (e) { /* silencieux */ }
             // Onglet actif : le binding bs4Dash de la sidebar ne délivre pas
             // input$sidebar_menu de façon fiable — on le déduit du DOM et
             // on l'envoie par le canal qui fonctionne (setInputValue).
-            var pane = document.querySelector('.content-wrapper .tab-pane.active');
+            var pane = document.querySelector(
+              '.content-wrapper .tab-pane[id^=shiny-tab-].active');
             var tabId = (pane && pane.id.indexOf('shiny-tab-') === 0)
               ? pane.id.replace('shiny-tab-', '') : null;
-            var tabId = pane ? pane.id.replace('shiny-tab-', '') : null;
             if (tabId && window.__lastTabSent !== tabId) {
               window.__lastTabSent = tabId;
               Shiny.setInputValue('auth-active_tab_js', tabId,
@@ -456,65 +567,17 @@ app_ui <- function(request) {
           var tv = $(this).attr('data-value');
           if (!tv) return;
           window.__lastTabClicked = tv;
-          var panes = document.querySelectorAll(
-            '.content-wrapper .tab-pane[id^=shiny-tab-]');
-          panes.forEach(function(pp) { pp.classList.remove('active', 'show'); });
-          var t = document.getElementById('shiny-tab-' + tv);
-          if (t) {
-            t.classList.add('active', 'show');
-            $(window).trigger('resize');
-          }
-          if (window.Shiny && Shiny.setInputValue) {
-            Shiny.setInputValue('auth-active_tab_js', tv,
-                                { priority: 'event' });
-          }
-          healOutputs(t);
-          [1500, 4000].forEach(function(d) {
-            setTimeout(function() { healOutputs(t); }, d);
-          });
+          activateTopTab(tv);
         });
 
-        // ── Heal des outputs vidés ───────────────────────────────────────
-        // Classe de bug observée : après la re-délivrance déclenchée par
-        // ui_rendered (trigger_refresh → re-calcul massif des outputs), la
-        // valeur peut rester dans $values sans être réappliquée au DOM —
-        // tous les panes restent alors vides. Pire : quand un conteneur
-        // (main_app_ui, dashboard-contenu) reçoit sa valeur, il écrase ses
-        // descendants sans qu'aucun shiny:value ne parte pour eux. Le heal
-        // parcourt donc le SOUS-ARBE de tout élément livré.
-        function healOutputs(root) {
-          if (!window.Shiny || !Shiny.shinyapp || !Shiny.shinyapp.$values ||
-              typeof Shiny.renderContent !== 'function') return;
-          var base = root || document;
-          var els = base.querySelectorAll ?
-            base.querySelectorAll('.shiny-html-output') : [];
-          els.forEach(function(o) {
-            if (!o.id || o.innerHTML.trim().length > 0) return;
-            var v = Shiny.shinyapp.$values[o.id];
-            if (v && v.html && v.html.length > 0) {
-              try { Shiny.renderContent(o, v); } catch (e) { /* silencieux */ }
-            }
-          });
-        }
-
-        // Heal ciblé après chaque livraison de valeur : l'élément lui-même
-        // (s'il est resté vide) ET tout son sous-arbre écrasé par la
-        // nouvelle valeur du conteneur.
-        $(document).on('shiny:value', function(ev) {
-          if (!ev || !ev.name) return;
-          setTimeout(function() {
-            var o = document.getElementById(ev.name);
-            if (!o) return;
-            if (o.classList && o.classList.contains('shiny-html-output') &&
-                o.innerHTML.trim().length === 0) {
-              var v = Shiny.shinyapp.$values[ev.name];
-              if (v && v.html && v.html.length > 0) {
-                try { Shiny.renderContent(o, v); } catch (e) { /* silencieux */ }
-              }
-            }
-            healOutputs(o);
-          }, 400);
-        });
+        // NOTE : l'ancien mécanisme « healOutputs » (appels manuels à
+        // Shiny.renderContent toutes les 5 s et 400 ms après chaque
+        // shiny:value) a été supprimé. En Shiny 1.13, HtmlOutputBinding
+        // passe par renderContentAsync qui délie puis attend le chargement
+        // des dépendances avant d'insérer le HTML : le heal, déclenché
+        // pendant cette attente, réinsérait le contenu en parallèle et
+        // provoquait des doubles bindings (« Duplicate input/output IDs »)
+        // ainsi que des rendus multiples de toute l'UI.
 
         // ── Recovery automatique de session ──────────────────────────────
         // Les tempêtes de messages du démarrage (rendu UI complet, rendus

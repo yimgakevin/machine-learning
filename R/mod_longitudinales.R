@@ -1192,7 +1192,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     output$lme_icc <- shiny::renderUI({
       if (isTRUE(lme_running())) return(shiny::p(
-        shiny::icon("spinner fa-spin"), " Ajustement en cours…",
+        shiny::icon("spinner", class = "fa-spin"), " Ajustement en cours…",
         class = "text-center text-muted"))
       res <- shiny::req(lme_res())
       shiny::h3(paste0(round(res$ICC * 100, 1), "%"),
@@ -1201,7 +1201,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
     })
     output$lme_aic <- shiny::renderUI({
       if (isTRUE(lme_running())) return(shiny::p(
-        shiny::icon("spinner fa-spin"), " …", class = "text-center text-muted"))
+        shiny::icon("spinner", class = "fa-spin"), " …", class = "text-center text-muted"))
       res <- shiny::req(lme_res())
       shiny::h3(round(res$AIC, 1), class = "text-center text-muted")
     })
@@ -1239,7 +1239,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
       compteur_incrementer("workers_actifs")
       compteur_incrementer("workers_total")
       lme_res(NULL)
-      promises::future_promise({
+      future_promise_isole({
         tryCatch(
           fit_mixed_model(d, vy, vt, var_groupe = grp, var_sujet = "sujet_id"),
           error = function(e) list(erreur = conditionMessage(e))
@@ -1398,7 +1398,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
 
     output$cox_result <- shiny::renderUI({
       if (isTRUE(cox_running())) return(shiny::div(class = "alert alert-info",
-        shiny::icon("spinner fa-spin"), " Ajustement en cours…"))
+        shiny::icon("spinner", class = "fa-spin"), " Ajustement en cours…"))
       res <- shiny::req(cox_res())
       coul <- if (any(!is.na(res$tab$p_value) & res$tab$p_value < .05))
         "success" else "secondary"
@@ -1465,7 +1465,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
       compteur_incrementer("workers_actifs")
       compteur_incrementer("workers_total")
       cox_res(NULL)
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           temps_num <- suppressWarnings(as.numeric(d[[vt]]))
           est_ev <- !is.na(d[[ve]]) & d[[ve]] == 1

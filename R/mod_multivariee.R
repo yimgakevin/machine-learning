@@ -418,7 +418,7 @@ mod_multivariee_server <- function(id, df) {
       mv_running(TRUE)
       result(NULL)
 
-      promises::future_promise(
+      future_promise_isole(
         .mv_compute(d_raw, methode, n_cl, std_m, do_varimax,
                     dist_m, link_m, grp_full),
         seed = TRUE
@@ -704,20 +704,10 @@ mod_multivariee_server <- function(id, df) {
       }
     )
 
-    # ── Helper : suspendWhenHidden = FALSE pour tous les outputs ────────────
-    # (les graphiques dans les onglets cachés calculent dès que leurs
-    # dépendances changent, pas seulement quand l'onglet devient visible)
-    lapply(c("pca_biplot", "pca_loadings", "pca_scree", "pca_cos2",
-             "clust_dendro", "clust_kmeans", "clust_silhouette",
-             "clust_effectifs", "cluster_profiling", "lda_plot",
-             "lda_confusion", "mds_plot", "mds_iso_plot", "shepard_plot",
-             "heatmap_plot", "manova_out", "manova_posthoc",
-             "elbow_plot"), function(id) {
-      tryCatch(
-        outputOptions(output, id, suspendWhenHidden = FALSE),
-        error = function(e) NULL
-      )
-    })
+    # Les sorties restent suspendues tant que leur onglet est masqué : la
+    # commutation d'onglet déclenche « shown.bs.tab » (voir app_ui.R), ce qui
+    # réveille les sorties Shiny au premier affichage sans calculer tout le
+    # module avant la connexion.
 
     # ── GRAPHIQUES PLOTLY PAR MÉTHODE ─────────────────────────────────────────
 

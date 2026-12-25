@@ -18,7 +18,7 @@ racine_projet <- function() {
 # Listes de modules de R/auth_server.Rfrag, relues telles quelles pour ne pas
 # diverger de l'application.
 lire_modules_role <- function(nom) {
-  lignes <- readLines(file.path(racine_projet(), "R", "auth_server.Rfrag"),
+  lignes <- readLines(file.path(racine_projet(), "R", "utils.R"),
                       encoding = "UTF-8", warn = FALSE)
   debut <- grep(paste0("^[ \t]*", nom, " <- c[(]"), lignes)
   expect_length(debut, 1L)

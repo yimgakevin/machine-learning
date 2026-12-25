@@ -23,16 +23,16 @@
       if (isTRUE(auto_logue()) || !is.null(rv_global$user) || is.null(tok)) return()
       u <- tryCatch(valider_token_souvenir(con, tok), error = function(e) NULL)
       if (is.null(u) || nrow(u) == 0) return()
-      # Garde : un rôle inconnu ferait planter permissions[[u$role]]
-      if (is.null(u$role) || !u$role %in% names(permissions)) return()
+      # Un rôle inconnu retombe sur les droits lecture seule au lieu de
+      # bloquer la reconnexion ou de laisser permissions NULL.
       auto_logue(TRUE)
       remember_token(tok)
       rv_global$user <- list(
         username     = u$username,
-        role         = u$role,
+        role         = role_effectif(u$role),
         nom_complet  = u$nom_complet,
         region       = u$region,
-        permissions  = permissions[[u$role]],
+        permissions  = droits_pour_role(u$role),
         connexion_time = Sys.time()
       )
       rv_global$lang <- input$lang %||% "fr"
@@ -49,20 +49,23 @@
       # est recalculée dès que rv_global$user change et liée par Shiny. Un
       # second envoi par shinyjs::html la remplaçait après coup par du HTML
       # non lié (entrées et boutons inertes).
+      # Enregistrement différé des modules (une seule fois par session).
+      .initialiser_modules()
       # Même amorçage que la connexion par formulaire : sans lui, les
       # modules démarrent sur des données vides (refresh jamais déclenché).
-      shiny::observeEvent(input$ui_rendered, sans_erreur(function() {
-        trigger_refresh(trigger_refresh() + 1L)
-      }, contexte = "[AUTH] ui_rendered (auto)"), ignoreInit = TRUE)
       trigger_refresh(trigger_refresh() + 1L)
       shinyjs::hide("login_page")
-    }, contexte = "[AUTH] jeton souvenir"), ignoreInit = TRUE)
+    }, contexte = "[AUTH] jeton souvenir"))
 
     # ── i18n DOM : traduction en direct dès le changement de langue ─────────
     # Sur l'écran de connexion : sélectionner « English » traduit immédiatement
     # toute la page (et le reste de l'application après connexion).
     shiny::observeEvent(input$lang, sans_erreur(function() {
       shiny::req(input$lang %in% c("fr", "en"))
+      # Garder rv_global$lang synchronisé : les envois différés du
+      # dictionnaire (auto-login, post-login) et les modules qui lisent
+      # rv_global$lang doivent voir la langue réellement choisie.
+      rv_global$lang <- input$lang
       tryCatch(i18n_dom_envoyer(session, input$lang),
                error = function(e) NULL)
     }, contexte = "[AUTH] langue"), ignoreInit = TRUE)
@@ -146,40 +149,17 @@
       }
     }, session, titre = "Inscription impossible", contexte = "[AUTH] inscription"))
 
-    # Permissions universelles : tous les rôles ont accès à tous les modules
-    tous_les_modules <- c(
-      "dashboard", "tendances", "stats", "tests", "regression",
-      "cartes", "carte_interactive", "carte_statique", "hotspots",
-      "predictions", "ml_predictions", "risque", "anomalies",
-      "survie", "cox", "climat", "simulation",
-      "epidemio", "forecast", "ts_forecast", "indicateurs_oms",
-      "tes", "tes_kpis",
-      "alertes", "notifications",
-      "import", "qualite", "dhis2_export", "rapports",
-      "admin", "agent_ia", "manipulation_r",
-      "cas_temoin", "longitudinales", "transversales", "accessibilite", "multivariee"
-    )
-    droits_complets <- list(
-      modules = tous_les_modules,
-      can_export = TRUE, can_import = TRUE,
-      can_delete = TRUE, can_manage_users = TRUE
-    )
-    # Rôle « standard » : compte créé via la page d'inscription (lecture seule)
-    modules_lecture <- c("import", "dashboard", "tendances", "stats",
-                         "carte_interactive", "rapports", "notifications",
-                         "accessibilite")
-    droits_lecture <- list(
-      modules = modules_lecture,
-      can_export = FALSE, can_import = FALSE,
-      can_delete = FALSE, can_manage_users = FALSE
-    )
-    permissions <- list(
-      admin      = droits_complets,
-      analyste   = droits_complets,
-      viewer     = droits_complets,
-      supervisor = droits_complets,
-      standard   = droits_lecture
-    )
+    # Rôles et permissions : source unique de vérité dans R/utils.R
+    # (.permissions_par_role, role_effectif, droits_pour_role). Un rôle
+    # inconnu ou « viewer » / « standard » reçoit les droits lecture seule.
+
+    # Les identifiants d'onglets viennent du DOM : ils sont réinjectés dans
+    # du JavaScript. On n'accepte qu'un identifiant simple (pas de quote,
+    # pas d'espace, pas de point-virgule) pour fermer toute injection.
+    onglet_valide <- function(tab_id) {
+      is.character(tab_id) && length(tab_id) == 1L && !is.na(tab_id) &&
+        grepl("^[A-Za-z0-9_]+$", tab_id)
+    }
 
     # ── Connexion ────────────────────────────────────────────────────────────
     # Le compteur d'échecs est conservé en base, par compte : un rechargement
@@ -216,10 +196,10 @@
 
         rv_global$user <- list(
           username     = user_match$username,
-          role         = user_match$role,
+          role         = role_effectif(user_match$role),
           nom_complet  = user_match$nom_complet,
           region       = user_match$region,
-          permissions  = permissions[[user_match$role]],
+          permissions  = droits_pour_role(user_match$role),
           connexion_time = Sys.time()
         )
         logger::log_info(
@@ -270,29 +250,19 @@
         journaliser_securite(con, user_match$username,
                              "connexion_reussie", "connexion par formulaire")
 
-        # Quand le client signale que l'UI est liée (input$ui_rendered,
-        # envoyé par le JS après le rendu du main_app_ui), invalider les
-        # données pour que tous les pickers reçoivent leurs choix.
-        # Chaque ui_rendered (le client envoie 2 signaux : 1.5 s et 8 s
-        # après chaque rendu du squelette) déclenche une re-délivrance :
-        # sans cela, les outputs dont les dépendances n'ont pas changé
-        # restent VIDES dans le DOM reconstruit (constat navigateur).
-        # Le client est borné à 2 envois — pas de tempête.
-        shiny::observeEvent(input$ui_rendered, sans_erreur(function() {
-          trigger_refresh(trigger_refresh() + 1L)
-        }, contexte = "[AUTH] ui_rendered"), ignoreInit = TRUE)
+        # Enregistrement paresseux : seuls les données réactives partagées et
+        # le module « import » (onglet initial) sont créés ici ; chaque autre
+        # module est enregistré à la première visite de son onglet.
+        .initialiser_modules()
 
-        # Les serveurs de modules démarrent avec l'application, mais leur UI
-        # n'est rendue qu'ici, après connexion. Les update*Input envoyés au
-        # démarrage (choix des pickers alimentés par la base) sont perdus si
-        # les inputs n'existent pas encore. On invalide les données pour que
-        # tous les modules renvoient leurs mises à jour ; un second bump
-        # retardé sert de filet si le rendu HTML n'était pas terminé.
-        trigger_refresh(trigger_refresh() + 1L)
+        # Invalider les données pour que le module import reçoive les choix
+        # alimentés par la base. Les serveurs des autres onglets sont créés
+        # plus tard, avec leur UI, et lisent df() dans son état courant.
         # NOTE : les re-invalidations échelonnées (15s/35s/60s) ont été
-        # retirées — elles re-invalidaient df() en boucle, annulant les
+        # retirées — elles ré-invalidaient df() en boucle, annulant les
         # entraînements ML et tuant le websocket. Le calcul à la demande
-        # (visited_tabs) remplace ce mécanisme.
+        # (onglets paresseux + visited_tabs) remplace ce mécanisme.
+        trigger_refresh(trigger_refresh() + 1L)
       } else {
         echec    <- enregistrer_echec_connexion(con, input$username)
         attempts <- echec$n_echecs
@@ -357,19 +327,30 @@
     # ne délivre pas input$sidebar_menu de façon fiable.
     shiny::observeEvent(input$active_tab_js, sans_erreur(function() {
       tab_id <- input$active_tab_js
-      if (!is.character(tab_id) || !nzchar(tab_id)) return()
-      if (identical(tab_id, rv_global$active_tab)) return()
-      rv_global$active_tab <- tab_id
+      if (!onglet_valide(tab_id)) return()
+      if (!identical(tab_id, rv_global$active_tab)) {
+        rv_global$active_tab <- tab_id
+      }
+      deja_visite <- tab_id %in% rv_global$visited_tabs
       rv_global$visited_tabs <- unique(c(rv_global$visited_tabs, tab_id))
+      # Première visite : construit l'UI et enregistre le serveur du module.
+      # Les envois répétés (keepalive, clics sur l'onglet déjà actif) sont
+      # idempotents et ne doivent pas rappeler .activer_onglet.
+      if (!deja_visite && exists(".activer_onglet", inherits = TRUE))
+        .activer_onglet(tab_id)
     }, contexte = "[AUTH] onglet actif (JS)"), ignoreInit = TRUE)
 
     shiny::observeEvent(input$sidebar_menu, sans_erreur(function() {
       shiny::req(input$sidebar_menu)
       # Force bs4Dash à activer le bon tabItem via JavaScript
       tab_id <- input$sidebar_menu
+      if (!onglet_valide(tab_id)) return()
       # Tracker l'onglet actif et les onglets visités (calcul à la demande)
       rv_global$active_tab <- tab_id
+      deja_visite <- tab_id %in% rv_global$visited_tabs
       rv_global$visited_tabs <- unique(c(rv_global$visited_tabs, tab_id))
+      if (!deja_visite && exists(".activer_onglet", inherits = TRUE))
+        .activer_onglet(tab_id)
       shinyjs::runjs(sprintf("
         // Désactiver les panneaux de modules uniquement : les onglets
         // internes d'un module gardent leur panneau actif
@@ -387,14 +368,17 @@
     # =====================================================================
 
     output$main_app_ui <- shiny::renderUI({
-      shiny::req(rv_global$user)
-
       user  <- rv_global$user
+      # Retour NULL explicite (et non req()) : après déconnexion, l'ancienne
+      # interface est ainsi vidée du DOM au lieu de rester masquée derrière
+      # l'écran de connexion avec ses outputs encore liés.
+      if (is.null(user)) return(NULL)
+
       perms <- user$permissions
       mods  <- perms$modules
 
       pile <- character(0)
-      tryCatch(
+      .ui_val <- tryCatch(
         withCallingHandlers(
           .render_main_app(user, perms, mods, ns),
           # Pile relevée pendant le signal : elle n'est plus disponible dans
@@ -417,5 +401,6 @@
             paste("Erreur du dashboard :", conditionMessage(e)))
         }
       )
+      .ui_val
     })
     outputOptions(output, "main_app_ui", suspendWhenHidden = FALSE)

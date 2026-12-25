@@ -1,9 +1,15 @@
 # =============================================================================
 # R/app_modules.R
-# Enregistrement des 38 modules serveur
+# Enregistrement paresseux des 38 modules serveur
 # SOURCÉ avec local=TRUE DANS mod_authentification_server (hérite du scope)
 # Nécessite : input, output, session, ns, rv_global, con, trigger_refresh,
 #             df, df_individuel, alertes, date_debut_r, date_fin_r (app_data.Rfrag)
+#
+# Performance : chaque serveur de module est enregistré (outputs, observers,
+# reactives Shiny) uniquement à la première visite de son onglet. Enregistrer
+# les 38 modules dès la connexion coûtait ~7 s par session avant même
+# d'afficher l'écran d'accueil ; ici seul « import » (onglet initial) est
+# enregistré à la connexion, les autres le sont à la demande.
 # =============================================================================
 
 
@@ -33,98 +39,13 @@
       prof
     })
 
-    # ── Appels des modules serveur ───────────────────────────────────────────
-
-    # Import
-    mod_import_server("import", con = con, rv_global = rv_global, on_import = function() {
-      rv_global$data_imported <- TRUE
-      trigger_refresh(trigger_refresh() + 1L)
-    })
-
-    # Dashboard
-    mod_dashboard_server(
-      "dashboard",
-      df = shiny::reactive({
-        if (nrow(df_individuel()) > 0) df_individuel() else df()
-      }),
-      alertes = alertes, rv_global = rv_global, con = con
-    )
-
-    # Console R (nouveau)
-    mod_manipulation_r_server(
-      "manipulation_r",
-      df = shiny::reactive({
-        if (nrow(df_individuel()) > 0) df_individuel() else df()
-      }),
-      rv_global = rv_global
-    )
-
-    # Analyses
-    mod_tendances_server(
-      "tendances", df = df,
-      granularite = shiny::reactive(rv_global$granularite)
-    )
-    mod_stats_descriptives_server(
-      "stats", df = df, df_individuel = df_individuel
-    )
-    mod_tests_statistiques_server("tests", df = df)
-    mod_regression_expert_server("regression", df = df_individuel)
-
-    # Cartographie
-    # Les modules de cartographie utilisent les POINTS individuels (la
-    # jointure spatiale point-dans-polygone a besoin de coordonnées par
-    # observation ; l'agrégat mensuel n'a pas de coordonnées fiables)
+    # Données cartographiques : points individuels (la jointure spatiale
+    # point-dans-polygone a besoin de coordonnées par observation ; l'agrégat
+    # mensuel n'a pas de coordonnées fiables).
     df_carto <- shiny::reactive({
       if (nrow(df_individuel()) > 0) df_individuel() else df()
     })
-    mod_carte_interactive_server("carte_interactive", df = df_carto, con = con,
-                                 rv_global = rv_global)
-    mod_carte_statique_server("carte_statique", df = df_carto, con = con,
-                              rv_global = rv_global)
-    mod_hotspots_server("hotspots", df = df_carto, con = con)
-    mod_carto_inla_server("carto_inla", df = df, con = con, rv_global = rv_global)
-    mod_multivariee_server("multivariee", df = df_carto)
-    mod_map_decisionnel_server("map_decisionnel", df = df, rv_global = rv_global)
 
-    # IA & Prédictions
-    mod_agent_ia_server("agent_ia", r_data = df, rv_global = rv_global)
-    mod_predictions_server("predictions", df = df)
-    mod_ml_predictions_server(
-      "ml_predictions",
-      data_r = shiny::reactive({
-        if (nrow(df_individuel()) > 0) df_individuel() else df()
-      }),
-      metadata_r = metadata_r
-    )
-    mod_risque_server("risque", df = df)
-    mod_anomalies_server("anomalies", df = df)
-
-    # Avancé
-    mod_survie_server("survie", df = df, df_individuel = df_individuel)
-    mod_cox_server("cox", df = df, df_individuel = df_individuel)
-    mod_climat_server(
-      "climat", df = df, con = con,
-      date_debut = date_debut_r, date_fin = date_fin_r
-    )
-    mod_simulation_server("simulation", df = df)
-
-    # Épidémiologie
-    mod_epidemio_server("epidemio", df = df, rv_global = rv_global)
-    mod_forecast_server("forecast", df = df, rv_global = rv_global)
-    mod_ts_forecast_server(
-    "ts_forecast",
-    data_r = shiny::reactive({
-    if (nrow(df_individuel()) > 0) df_individuel() else df()
-    }),
-    metadata_r = metadata_r,
-    rv_global = rv_global
-    )
-    mod_indicateurs_oms_server(
-    "indicateurs_oms", df = df, rv_global = rv_global
-    )
-
-    # Études
-    mod_tes_server("tes", df = df, con = con)
     # Cohorte TES dédiée pour les KPI avancés (même source que le module TES,
     # gatée par l'import de session comme le reste)
     tes_patients <- shiny::reactive({
@@ -134,34 +55,267 @@
         requeter_patients_tes(con, Sys.Date() - 3650, Sys.Date(), NULL),
         error = function(e) tibble::tibble())
     })
-    mod_tes_kpis_avances_server(
-      "tes_kpis",
-      reactive_data = tes_patients
+
+    # ── Fabriques d'enregistrement, une par onglet ───────────────────────────
+    # Chaque fonction est exécutée une seule fois par session, à la première
+    # visite de l'onglet correspondant.
+    .fabriques_modules <- list(
+
+      # Import
+      import = function() {
+        mod_import_server("import", con = con, rv_global = rv_global,
+                          on_import = function() {
+          rv_global$data_imported <- TRUE
+          trigger_refresh(trigger_refresh() + 1L)
+        })
+      },
+
+      # Dashboard
+      dashboard = function() {
+        mod_dashboard_server(
+          "dashboard",
+          df = shiny::reactive({
+            if (nrow(df_individuel()) > 0) df_individuel() else df()
+          }),
+          alertes = alertes, rv_global = rv_global, con = con
+        )
+      },
+
+      # Console R (nouveau)
+      manipulation_r = function() {
+        mod_manipulation_r_server(
+          "manipulation_r",
+          df = shiny::reactive({
+            if (nrow(df_individuel()) > 0) df_individuel() else df()
+          }),
+          rv_global = rv_global
+        )
+      },
+
+      # Analyses
+      tendances = function() {
+        mod_tendances_server(
+          "tendances", df = df,
+          granularite = shiny::reactive(rv_global$granularite)
+        )
+      },
+      stats = function() {
+        mod_stats_descriptives_server(
+          "stats", df = df, df_individuel = df_individuel
+        )
+      },
+      tests = function() {
+        mod_tests_statistiques_server("tests", df = df)
+      },
+      regression = function() {
+        mod_regression_expert_server("regression", df = df_individuel)
+      },
+
+      # Cartographie
+      carte_interactive = function() {
+        mod_carte_interactive_server("carte_interactive", df = df_carto,
+                                     con = con, rv_global = rv_global)
+      },
+      carte_statique = function() {
+        mod_carte_statique_server("carte_statique", df = df_carto,
+                                  con = con, rv_global = rv_global)
+      },
+      hotspots = function() {
+        mod_hotspots_server("hotspots", df = df_carto, con = con)
+      },
+      carto_inla = function() {
+        mod_carto_inla_server("carto_inla", df = df, con = con,
+                              rv_global = rv_global)
+      },
+      multivariee = function() {
+        mod_multivariee_server("multivariee", df = df_carto)
+      },
+      map_decisionnel = function() {
+        mod_map_decisionnel_server("map_decisionnel", df = df,
+                                   rv_global = rv_global)
+      },
+
+      # IA & Prédictions
+      agent_ia = function() {
+        mod_agent_ia_server("agent_ia", r_data = df, rv_global = rv_global)
+      },
+      predictions = function() {
+        mod_predictions_server("predictions", df = df)
+      },
+      ml_predictions = function() {
+        mod_ml_predictions_server(
+          "ml_predictions",
+          data_r = shiny::reactive({
+            if (nrow(df_individuel()) > 0) df_individuel() else df()
+          }),
+          metadata_r = metadata_r
+        )
+      },
+      risque = function() {
+        mod_risque_server("risque", df = df)
+      },
+      anomalies = function() {
+        mod_anomalies_server("anomalies", df = df)
+      },
+
+      # Avancé
+      survie = function() {
+        mod_survie_server("survie", df = df, df_individuel = df_individuel)
+      },
+      cox = function() {
+        mod_cox_server("cox", df = df, df_individuel = df_individuel)
+      },
+      climat = function() {
+        mod_climat_server(
+          "climat", df = df, con = con,
+          date_debut = date_debut_r, date_fin = date_fin_r
+        )
+      },
+      simulation = function() {
+        mod_simulation_server("simulation", df = df)
+      },
+
+      # Épidémiologie
+      epidemio = function() {
+        mod_epidemio_server("epidemio", df = df, rv_global = rv_global)
+      },
+      forecast = function() {
+        mod_forecast_server("forecast", df = df, rv_global = rv_global)
+      },
+      ts_forecast = function() {
+        mod_ts_forecast_server(
+          "ts_forecast",
+          data_r = shiny::reactive({
+            if (nrow(df_individuel()) > 0) df_individuel() else df()
+          }),
+          metadata_r = metadata_r,
+          rv_global = rv_global
+        )
+      },
+      indicateurs_oms = function() {
+        mod_indicateurs_oms_server(
+          "indicateurs_oms", df = df, rv_global = rv_global
+        )
+      },
+
+      # Études
+      tes = function() {
+        mod_tes_server("tes", df = df, con = con)
+      },
+      tes_kpis = function() {
+        mod_tes_kpis_avances_server(
+          "tes_kpis",
+          reactive_data = tes_patients
+        )
+      },
+      cas_temoin = function() {
+        mod_cas_temoin_server("cas_temoin", df = df, con = con)
+      },
+      longitudinales = function() {
+        mod_longitudinales_server("longitudinales", df = df)
+      },
+      transversales = function() {
+        mod_transversales_server("transversales", df = df)
+      },
+
+      # Alertes & Notifications
+      alertes = function() {
+        mod_alertes_server(
+          "alertes", alertes = alertes, df = df
+        )
+      },
+      notifications = function() {
+        mod_notifications_server(
+          "notifications", df = df, alertes = alertes, con = con
+        )
+      },
+
+      # Données
+      qualite = function() {
+        mod_qualite_server("qualite", df = df)
+      },
+      dhis2_export = function() {
+        mod_dhis2_export_server("dhis2_export", df = df, rv_global = rv_global)
+      },
+
+      # Rapports
+      rapports = function() {
+        mod_rapports_server(
+          "rapports", df = df, alertes = alertes,
+          date_debut = date_debut_r, date_fin = date_fin_r,
+          rv_global = rv_global
+        )
+      },
+
+      # Accessibilité
+      accessibilite = function() {
+        mod_accessibilite_server("accessibilite", rv_global = rv_global)
+      },
+
+      # Admin
+      admin = function() {
+        mod_admin_server("admin", rv_global = rv_global, con = con)
+      }
     )
-    mod_cas_temoin_server("cas_temoin", df = df, con = con)
-    mod_longitudinales_server("longitudinales", df = df)
-    mod_transversales_server("transversales", df = df)
 
-    # Alertes & Notifications
-    mod_alertes_server(
-      "alertes", alertes = alertes, df = df
-    )
-    mod_notifications_server(
-      "notifications", df = df, alertes = alertes, con = con
-    )
+    # ── Registre et activation des onglets ───────────────────────────────────
+    .modules_enregistres <- character(0)
 
-    # Données
-    mod_qualite_server("qualite", df = df)
-    mod_dhis2_export_server("dhis2_export", df = df, rv_global = rv_global)
+    .enregistrer_module <- function(tab) {
+      if (!is.character(tab) || length(tab) != 1L || is.na(tab)) {
+        return(invisible(FALSE))
+      }
+      if (tab %in% .modules_enregistres) return(invisible(FALSE))
+      fabrique <- .fabriques_modules[[tab]]
+      if (!is.function(fabrique)) return(invisible(FALSE))
+      .modules_enregistres <<- c(.modules_enregistres, tab)
+      fabrique()
+      invisible(TRUE)
+    }
 
-    # Rapports
-    mod_rapports_server(
-      "rapports", df = df, alertes = alertes,
-      date_debut = date_debut_r, date_fin = date_fin_r
-    , rv_global = rv_global)
+    # Drapeaux par onglet : passent à TRUE à la première visite. Les sorties
+    # renderUI des onglets paresseux ne dépendent que de leur propre drapeau
+    # (jamais de active_tab) pour ne pas se ré-exécuter à chaque navigation.
+    etats_onglets <- shiny::reactiveValues()
 
-    # Accessibilité
-    mod_accessibilite_server("accessibilite", rv_global = rv_global)
+    .activer_onglet <- function(tab) {
+      if (!is.character(tab) || length(tab) != 1L || is.na(tab)) {
+        return(invisible(FALSE))
+      }
+      if (!tab %in% names(.fabriques_modules)) return(invisible(FALSE))
+      # Autorisation : mêmes modules que ceux visibles dans la sidebar pour
+      # le rôle en cours (carto_inla et map_decisionnel suivent
+      # carte_interactive comme dans le menu).
+      user <- shiny::isolate(rv_global$user)
+      mods_autorises <- user$permissions$modules %||% character(0)
+      if ("carte_interactive" %in% mods_autorises) {
+        mods_autorises <- unique(c(mods_autorises, "carto_inla",
+                                   "map_decisionnel"))
+      }
+      if (!tab %in% mods_autorises) {
+        logger::log_warn(
+          "[AUTH] onglet non autorisé pour ce rôle : {tab}")
+        return(invisible(FALSE))
+      }
+      etats_onglets[[tab]] <- TRUE
+      .enregistrer_module(tab)
+    }
 
-    # Admin
-    mod_admin_server("admin", rv_global = rv_global, con = con)
+    # ── Sorties renderUI des onglets paresseux ───────────────────────────────
+    # L'onglet « import » est rendu statiquement dans .render_main_app ; les
+    # 37 autres n'insèrent leur module UI qu'à la première visite.
+    for (.onglet in names(.fabriques_modules)) {
+      if (identical(.onglet, "import")) next
+      local({
+        t <- .onglet
+        output[[paste0("onglet_", t)]] <- shiny::renderUI({
+          shiny::req(isTRUE(etats_onglets[[t]]))
+          .u <- .ui_onglet(t, ns)
+          .safe_mod_ui(t, .u)
+        })
+      })
+    }
+
+    # Onglet initial : UI statique, serveur enregistré dès la connexion.
+    etats_onglets[["import"]] <- TRUE
+    .enregistrer_module("import")

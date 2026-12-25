@@ -273,7 +273,7 @@ mod_tests_statistiques_server <- function(id, df) {
       ts_running(TRUE)
       test_result(NULL)
 
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           res <- switch(type,
             "t_test" = run_t_test(d, v_quant, v_bin),

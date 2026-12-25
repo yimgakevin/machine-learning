@@ -15,11 +15,16 @@ charger_polygones_gadm <- function(niveau = 1L) {
   cle <- paste0("L", as.integer(niveau))
   if (!is.null(.gadm_env[[cle]])) return(.gadm_env[[cle]])
 
+  # Moteur planaire (GEOS) : les anneaux GADM sont parfois invalides pour S2
+  # (« Loop ... is not valid »). Désactivé AVANT toute opération spatiale.
+  tryCatch(suppressMessages(sf::sf_use_s2(FALSE)), error = function(e) NULL)
+
   chemin <- getOption("malaria.gadm_dir", "gadm_cache")
 
-  # ── Cache fusionné pré-construit (gadm_cache/_all_L2.rds) : lecture en
-  # ~1 s au lieu de ~60 s (le rbind des 152 fichiers pays bloquait le
-  # thread principal au premier flush et tuait le websocket) ──
+  # ── Cache fusionné pré-construit (gadm_cache/_all_L2.rds / _all_L1.rds) :
+  # lecture en ~0,2–0,6 s au lieu de ~60 s (le rbind des 152 fichiers pays
+  # bloquait le thread principal au premier flush et tuait le websocket).
+  # Les objets fusionnés sont déjà réparés (st_make_valid) à la construction.
   fusion <- file.path(chemin, paste0("_all_", cle, ".rds"))
   if (file.exists(fusion)) {
     out <- tryCatch(readRDS(fusion), error = function(e) NULL)
@@ -32,6 +37,8 @@ charger_polygones_gadm <- function(niveau = 1L) {
 
   motifs  <- list.files(chemin, pattern = paste0("_", cle, "[.]rds$"),
                         full.names = TRUE)
+  # exclure les caches fusionnés/auxiliaires (_all_L*.rds, _pays_index.rds)
+  motifs <- motifs[!startsWith(basename(motifs), "_")]
   if (length(motifs) == 0) return(NULL)
 
   poly <- lapply(motifs, function(f) {
@@ -64,8 +71,8 @@ charger_polygones_gadm <- function(niveau = 1L) {
   # Réparer les géométries invalides + désactiver S2 (le moteur sphérique
   # rejette certains anneaux GADM : « Loop ... is not valid »). En planaire
   # (GEOS) les prédicats passent — précision largement suffisante ici.
+  # S2 a déjà été désactivé en tête de fonction.
   out <- tryCatch(sf::st_make_valid(out), error = function(e) out)
-  tryCatch(sf::sf_use_s2(FALSE), error = function(e) NULL)
   .gadm_env[[cle]] <- out
   out
 }
@@ -88,6 +95,48 @@ extraire_iso3 <- function(ids) {
   iso <- sub("^([A-Z]{3})-.*$", "\\1", as.character(ids))
   iso[!grepl("^[A-Z]{3}$", iso)] <- NA
   iso
+}
+
+#' Dérive les indicateurs positifs / testés / décès selon le niveau de données
+#'
+#' Gère les jeux agrégés (cas_confirmes, cas_testes, deces numériques) et
+#' individuels (cas_positif, test_TDR/goutte_epaisse, deces_bin,
+#' evolution_clinique). Utilisé par les agrégations pays et districts.
+#' @noRd
+.indicateurs_points <- function(d) {
+  n <- nrow(d)
+  col_tdr <- dash_col(d, c("test_TDR", "tdr"))
+  col_gg  <- dash_col(d, c("goutte_epaisse"))
+  col_dec <- dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))
+
+  pos <- if ("cas_positif" %in% names(d)) {
+    as.numeric(d$cas_positif %in% 1)
+  } else if ("cas_confirmes" %in% names(d) && is.numeric(d$cas_confirmes)) {
+    as.numeric(d$cas_confirmes)
+  } else if (!is.null(col_tdr) || !is.null(col_gg)) {
+    p1 <- if (!is.null(col_tdr)) dash_positif(d[[col_tdr]]) else logical(0)
+    p2 <- if (!is.null(col_gg)) dash_positif(d[[col_gg]]) else logical(0)
+    as.numeric(if (length(p1) == n) p1 | p2 else
+      if (length(p2) == n) p2 else rep(FALSE, n))
+  } else rep(1, n)
+
+  dec <- if ("deces_bin" %in% names(d)) {
+    as.numeric(d$deces_bin %in% 1)
+  } else if ("deces" %in% names(d) && is.numeric(d$deces)) {
+    as.numeric(d$deces)
+  } else if (!is.null(col_dec)) {
+    as.numeric(dash_deces(d[[col_dec]]))
+  } else rep(0, n)
+
+  testes <- if (!is.null(col_tdr) && !is.numeric(d[[col_tdr]])) {
+    as.numeric(!is.na(d[[col_tdr]]) & as.character(d[[col_tdr]]) != "")
+  } else if ("cas_testes" %in% names(d) && is.numeric(d$cas_testes)) {
+    as.numeric(d$cas_testes)
+  } else if (!is.null(col_tdr)) {
+    as.numeric(!is.na(d[[col_tdr]]) & as.character(d[[col_tdr]]) != "")
+  } else rep(1, n)
+
+  list(pos = pos, testes = testes, dec = dec)
 }
 
 #' Agrège les cas par pays pour les choroplèthes mondiaux
@@ -126,25 +175,18 @@ agreger_par_pays <- function(df) {
     }, error = function(e) NULL)
 
     if (!is.null(cents) && nrow(cents) > 0) {
-      cle_vers_pays <- stats::setNames(rep(NA_character_, nrow(cents)),
-                                       cents$cle_pos)
-      fichiers <- list.files("gadm_cache", pattern = "_L1[.]rds$",
-                             full.names = TRUE)
-      for (f in fichiers) {
-        encore <- is.na(cle_vers_pays)
-        if (!any(encore)) break
-        un_pays <- tryCatch(readRDS(f), error = function(e) NULL)
-        if (is.null(un_pays) || nrow(un_pays) == 0) next
-        gid_pays <- un_pays$GID_0[1]
-        j <- tryCatch(sf::st_intersects(cents, un_pays),
+      # Jointure sur le cache fusionné L1 (lu en ~0,2 s et mémorisé) au lieu
+      # de relire séquentiellement les 61 fichiers pays (~10 s).
+      poly1 <- tryCatch(charger_polygones_gadm(1), error = function(e) NULL)
+      if (!is.null(poly1) && nrow(poly1) > 0 && "GID_0" %in% names(poly1)) {
+        j <- tryCatch(suppressWarnings(sf::st_intersects(cents, poly1)),
                       error = function(e) NULL)
-        if (is.null(j)) next
-        pour <- vapply(j, function(x)
-          if (length(x)) un_pays$GID_0[x[1]] else NA_character_,
-          character(1))
-        names(pour) <- cents$cle_pos
-        a_remplir <- encore & !is.na(pour)
-        cle_vers_pays[names(pour)[a_remplir]] <- pour[a_remplir]
+        if (!is.null(j)) {
+          pour <- vapply(j, function(x)
+            if (length(x)) poly1$GID_0[x[1]] else NA_character_,
+            character(1))
+          cle_vers_pays <- stats::setNames(pour, cents$cle_pos)
+        }
       }
       manquants <- is.na(d$iso3)
       d$iso3[manquants] <- unname(
@@ -155,15 +197,21 @@ agreger_par_pays <- function(df) {
   d <- d[!is.na(d$iso3), ]
   if (nrow(d) == 0) return(NULL)
 
+  ind <- .indicateurs_points(d)
+  d$.carto_pos <- ind$pos
+  d$.carto_test <- ind$testes
+  d$.carto_dec <- ind$dec
+
   agg <- d |>
     dplyr::group_by(iso3) |>
     dplyr::summarise(
-      cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
-      cas_testes    = sum(cas_testes,    na.rm = TRUE),
-      deces         = sum(deces,         na.rm = TRUE),
-      tpr_moyen     = ifelse(sum(cas_testes, na.rm = TRUE) > 0,
-                             sum(cas_confirmes, na.rm = TRUE) /
-                               sum(cas_testes, na.rm = TRUE),
+      cas_confirmes = sum(.carto_pos, na.rm = TRUE),
+      cas_testes    = sum(.carto_test, na.rm = TRUE),
+      deces         = sum(.carto_dec, na.rm = TRUE),
+      consultations = dplyr::n(),
+      tpr_moyen     = ifelse(sum(.carto_test, na.rm = TRUE) > 0,
+                             sum(.carto_pos, na.rm = TRUE) /
+                               sum(.carto_test, na.rm = TRUE),
                              NA_real_),
       .groups = "drop"
     )
@@ -178,30 +226,19 @@ agreger_par_pays <- function(df) {
 #' @export
 joindre_pays_polygones <- function(agg, poly = NULL,
                                    dossier = "gadm_cache") {
-  if (is.null(agg) || is.null(poly)) return(NULL)
+  if (is.null(agg) || is.null(poly) || nrow(poly) == 0) return(NULL)
+  if (!"GID_0" %in% names(poly)) return(NULL)
 
-  # L'objet sf fusionné (rbind de 61 fichiers) est cassé pour la
-  # sous-indexation (row names dupliqués + géométries composites) :
-  # on reconstruit le résultat fichier par fichier.
-  fichiers <- list.files(dossier, pattern = "_L1[.]rds$", full.names = TRUE)
-  morceaux <- list()
-  for (f in fichiers) {
-    un_pays <- tryCatch(readRDS(f), error = function(e) NULL)
-    if (is.null(un_pays) || nrow(un_pays) == 0) next
-    gid <- un_pays$GID_0[1]
-    if (!gid %in% agg$iso3) next
-    vals <- agg[agg$iso3 == gid, , drop = FALSE]
-    for (col in names(vals)) {
-      if (col == "iso3") next
-      un_pays[[col]] <- vals[[col]][1]
-    }
-    rownames(un_pays) <- NULL
-    morceaux[[length(morceaux) + 1]] <- un_pays
+  # Le cache fusionné L1 est déjà réparé (rownames réinitialisés, géométries
+  # valides) : plus besoin de relire les 61 fichiers pays un par un.
+  sub <- poly[poly$GID_0 %in% agg$iso3, , drop = FALSE]
+  if (nrow(sub) == 0) return(NULL)
+  rownames(sub) <- NULL
+  m <- match(sub$GID_0, agg$iso3)
+  for (col in setdiff(names(agg), "iso3")) {
+    sub[[col]] <- agg[[col]][m]
   }
-  if (!length(morceaux)) return(NULL)
-  out <- do.call(rbind, morceaux)
-  rownames(out) <- NULL
-  out
+  sub
 }
 
 
@@ -230,84 +267,75 @@ agreger_districts_polygones <- function(df, poly) {
   pts <- df[!is.na(df$latitude) & !is.na(df$longitude), , drop = FALSE]
   if (nrow(pts) == 0) return(NULL)
 
+  # Moteur planaire : indispensable sur les géométries GADM (S2 rejette
+  # certains anneaux : « Loop ... is not valid »).
+  tryCatch(suppressMessages(sf::sf_use_s2(FALSE)), error = function(e) NULL)
+
   pts_sf <- sf::st_as_sf(pts, coords = c("longitude", "latitude"),
                          crs = sf::st_crs(4326), remove = FALSE)
-  # polygones valides + planaire
-  poly_v <- tryCatch(sf::st_make_valid(poly), error = function(e) poly)
 
-  # ── Restriction géographique : ne garder que les polygones intersectant
-  # la bbox des points (le cache GADM L2 contient tous les pays — plus de
-  # 9 000 polygones — la jointure complète serait lourde et fragile).
+  # ── Restriction géographique AVANT st_make_valid : le cache GADM L2
+  # contient tous les pays (9 300+ polygones). On ne répare (st_make_valid)
+  # que la petite sélection intersectant la bbox des points (+0,25°) :
+  # ~0,1 s au lieu de ~17 s sur le monde entier.
   poly_v <- tryCatch({
     bb_pts <- sf::st_bbox(pts_sf)
     bb_zone <- sf::st_bbox(
-      c(xmin = bb_pts[["xmin"]] - 2, ymin = bb_pts[["ymin"]] - 2,
-        xmax = bb_pts[["xmax"]] + 2, ymax = bb_pts[["ymax"]] + 2),
+      c(xmin = bb_pts[["xmin"]] - 0.25, ymin = bb_pts[["ymin"]] - 0.25,
+        xmax = bb_pts[["xmax"]] + 0.25, ymax = bb_pts[["ymax"]] + 0.25),
       crs = sf::st_crs(4326))
     bbox_sf <- sf::st_as_sfc(bb_zone)
-    sel <- lengths(sf::st_intersects(poly_v, bbox_sf)) > 0
-    poly_v[sel, , drop = FALSE]
-  }, error = function(e) poly_v)
-  if (nrow(poly_v) == 0) return(NULL)
+    sel <- tryCatch(
+      lengths(suppressWarnings(sf::st_intersects(poly, bbox_sf))) > 0,
+      error = function(e) {
+        # Repli si une géométrie invalide bloque le prédicat : réparer
+        # l'ensemble (rare, coûteux) puis filtrer.
+        pv <- sf::st_make_valid(poly)
+        lengths(suppressWarnings(sf::st_intersects(pv, bbox_sf))) > 0
+      })
+    sub <- poly[sel, , drop = FALSE]
+    if (nrow(sub) == 0) return(NULL)
+    sf::st_make_valid(sub)
+  }, error = function(e) NULL)
+  if (is.null(poly_v) || nrow(poly_v) == 0) return(NULL)
 
-  # indicateurs par point — robuste aux colonnes absentes selon le niveau
+  # indicateurs par point - robuste aux colonnes absentes selon le niveau
   # de données (individuel : test_TDR/goutte_epaisse ; agrégé : cas_confirmes)
-  col_tdr <- dash_col(pts, c("test_TDR", "tdr"))
-  col_gg <- dash_col(pts, c("goutte_epaisse"))
-  col_dec <- dash_col(pts, c("deces", "evolution_clinique", "statut_suivi"))
-
-  pos <- if ("cas_positif" %in% names(pts)) {
-    as.numeric(pts$cas_positif %in% 1)
-  } else if ("cas_confirmes" %in% names(pts) && is.numeric(pts$cas_confirmes)) {
-    as.numeric(pts$cas_confirmes)
-  } else if (!is.null(col_tdr) || !is.null(col_gg)) {
-    p1 <- if (!is.null(col_tdr)) dash_positif(pts[[col_tdr]]) else logical(0)
-    p2 <- if (!is.null(col_gg)) dash_positif(pts[[col_gg]]) else logical(0)
-    as.numeric(if (length(p1) == nrow(pts)) p1 | p2 else
-      if (length(p2) == nrow(pts)) p2 else rep(FALSE, nrow(pts)))
-  } else rep(1, nrow(pts))
-
-  dec <- if ("deces_bin" %in% names(pts)) as.numeric(pts$deces_bin %in% 1) else
-    if (!is.null(col_dec)) as.numeric(dash_deces(pts[[col_dec]])) else
-      if ("deces" %in% names(pts) && is.numeric(pts$deces)) as.numeric(pts$deces) else
-        rep(0, nrow(pts))
-
-  testes <- if (!is.null(col_tdr)) {
-    as.numeric(!is.na(pts[[col_tdr]]) & pts[[col_tdr]] != "")
-  } else if ("cas_testes" %in% names(pts) && is.numeric(pts$cas_testes)) {
-    as.numeric(pts$cas_testes)
-  } else rep(1, nrow(pts))
+  ind <- .indicateurs_points(pts)
+  pos <- ind$pos
+  testes <- ind$testes
+  dec <- ind$dec
 
   pts_sf$consult <- 1
   pts_sf$pos <- pos
   pts_sf$test <- testes
   pts_sf$dec <- dec
 
-  # jointure spatiale point → polygone
+  # jointure spatiale point → polygone (planaire)
   joins <- tryCatch(
-    sf::st_intersects(pts_sf, poly_v, sparse = TRUE),
+    suppressWarnings(sf::st_intersects(pts_sf, poly_v, sparse = TRUE)),
     error = function(e) NULL
   )
   if (is.null(joins)) return(NULL)
   idx <- vapply(joins, function(j) if (length(j) > 0) j[1] else NA_integer_,
                 integer(1))
-  pts_sf$poly_idx <- idx
 
-  aggs <- lapply(seq_len(nrow(poly_v)), function(i) {
-    sub <- pts_sf[!is.na(pts_sf$poly_idx) & pts_sf$poly_idx == i, , drop = FALSE]
-    data.frame(
-      Consultations = nrow(sub),
-      Positifs = sum(sub$pos, na.rm = TRUE),
-      Testes = sum(sub$test, na.rm = TRUE),
-      Deces = sum(sub$dec, na.rm = TRUE)
-    )
-  })
-  agg <- do.call(rbind, aggs)
+  # agrégation vectorisée par polygone (évite n sous-data.frames)
+  n_poly <- nrow(poly_v)
+  ok <- !is.na(idx)
+  grp <- factor(idx[ok], levels = seq_len(n_poly))
+  sum_by_poly <- function(v) {
+    if (!any(ok)) return(numeric(n_poly))
+    rs <- rowsum(as.numeric(v[ok]), group = grp, reorder = TRUE)
+    out_v <- numeric(n_poly)
+    out_v[as.integer(rownames(rs))] <- rs[, 1]
+    out_v
+  }
   out <- poly_v
-  out$Consultations <- agg$Consultations
-  out$Positifs <- agg$Positifs
-  out$Testes <- agg$Testes
-  out$Deces <- agg$Deces
+  out$Consultations <- tabulate(idx[ok], nbins = n_poly)
+  out$Positifs <- sum_by_poly(pos)
+  out$Testes <- sum_by_poly(testes)
+  out$Deces <- sum_by_poly(dec)
   out$Tpr <- ifelse(out$Testes > 0, round(100 * out$Positifs / out$Testes, 1), NA_real_)
   # conserver les polygones avec au moins une observation en premier
   out <- out[order(-out$Consultations), ]

@@ -457,42 +457,55 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL), rv_global = 
         # parent = baseenv() empêche l'accès aux internes de l'application
         # (con, rv_global, credentials). On expose explicitement un
         # whitelist de fonctions d'analyse et les données `d_app`.
-        exec_env <- new.env(parent = baseenv())
-        assign("d_app", data_ctx, envir = exec_env)
-        for (pkg in c("dplyr", "ggplot2", "tidyr", "lubridate",
-                      "scales", "stats", "utils", "grDevices",
-                      "zoo", "survival", "forecast", "classInt",
-                      "RColorBrewer", "data.table", "stringr", "purrr")) {
-          tryCatch({
-            ns <- asNamespace(pkg)
-            for (fn in getNamespaceExports(ns)) {
-              if (!exists(fn, envir = exec_env, inherits = FALSE)) {
-                assign(fn, get(fn, envir = ns), envir = exec_env)
-              }
-            }
-          }, error = function(e) NULL)
-        }
-        
-        tmp_plot <- tempfile(fileext = ".png")
-        grDevices::png(tmp_plot, width = 800, height = 600, res = 120)
-        
-        console_out <- tryCatch({
-          utils::capture.output({
-            eval(parse(text = code_raw), envir = exec_env)
+        # Contrôle statique : aucun accès système/fichiers/réseau/eval
+        interdit <- .verifier_code_r(code_raw)
+        if (!is.null(interdit)) {
+          logger::log_warn("[AGENT] code R refusé : {interdit}")
+          execution_result <- list(
+            code = code_raw,
+            output = paste0(
+              "Code R non exécuté : fonction non autorisée (", interdit, ")."
+            ),
+            plot = NULL
+          )
+        } else {
+          # Sandbox : environnement restreint pour le code LLM.
+          # parent = baseenv() + leurres (.preparer_env_sandbox) empêchent
+          # l'accès aux internes de l'application (con, rv_global, secrets)
+          # et aux fonctions système/fichiers. On expose explicitement une
+          # liste blanche de packages d'analyse et les données `d_app`.
+          exec_env <- new.env(parent = baseenv())
+          assign("d_app", data_ctx, envir = exec_env)
+          for (pkg in c("dplyr", "ggplot2", "tidyr", "lubridate",
+                        "scales", "stats", "utils", "grDevices",
+                        "zoo", "survival", "forecast", "classInt",
+                        "RColorBrewer", "data.table", "stringr", "purrr")) {
+            tryCatch(.exposer_exports_sandbox(exec_env, pkg),
+                     error = function(e) NULL)
+          }
+          .preparer_env_sandbox(exec_env)
+
+          tmp_plot <- tempfile(fileext = ".png")
+          grDevices::png(tmp_plot, width = 800, height = 600, res = 120)
+
+          console_out <- tryCatch({
+            utils::capture.output({
+              eval(parse(text = code_raw), envir = exec_env)
+            })
+          }, error = function(e) {
+            paste("Erreur d'exécution R :", conditionMessage(e))
           })
-        }, error = function(e) {
-          paste("Erreur d'exécution R :", conditionMessage(e))
-        })
-        
-        grDevices::dev.off()
-        
-        has_plot <- file.exists(tmp_plot) && file.info(tmp_plot)$size > 150
-        
-        execution_result <- list(
-          code = code_raw,
-          output = paste(console_out, collapse = "\n"),
-          plot = if(has_plot) tmp_plot else NULL
-        )
+
+          grDevices::dev.off()
+
+          has_plot <- file.exists(tmp_plot) && file.info(tmp_plot)$size > 150
+
+          execution_result <- list(
+            code = code_raw,
+            output = paste(console_out, collapse = "\n"),
+            plot = if (has_plot) tmp_plot else NULL
+          )
+        }
       }
       
       result$execution <- execution_result

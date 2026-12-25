@@ -1398,7 +1398,7 @@ mod_transversales_server <- function(id, df = NULL) {
 
     output$mv_result <- shiny::renderUI({
       if (isTRUE(mv_running())) return(shiny::div(class = "alert alert-info",
-        shiny::icon("spinner fa-spin"), " Ajustement en cours…"))
+        shiny::icon("spinner", class = "fa-spin"), " Ajustement en cours…"))
       res <- shiny::req(mv_res())
       ex_rows <- res$ex_rows; ex <- res$ex; aj <- res$aj
       if (nrow(ex_rows) == 0) {
@@ -1452,7 +1452,7 @@ mod_transversales_server <- function(id, df = NULL) {
       compteur_incrementer("workers_actifs")
       compteur_incrementer("workers_total")
       mv_res(NULL)
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           d$.cas <- as.integer(d[[vc]] == 1)
           vars_mod <- c(ex, aj)

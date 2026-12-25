@@ -23,18 +23,29 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     # Aucun compte codé en dur : la base d'utilisateurs (table `utilisateurs`,
     # hachage salé) est la seule source — voir verifier_utilisateur_db().
 
-    remember_token <- shiny::reactiveVal(NULL)
-    auto_logue <- shiny::reactiveVal(FALSE)
     login_attempts <- shiny::reactiveVal(0)
     locked_until <- shiny::reactiveVal(NULL)
-    trigger_refresh <- shiny::reactiveVal(0L)
-
-    date_debut_r <- shiny::reactive(rv_global$date_debut) |>
-      shiny::debounce(400L)
-    date_fin_r <- shiny::reactive(rv_global$date_fin) |>
-      shiny::debounce(400L)
+    # remember_token / auto_logue : definis dans auth_server.Rfrag
+    # trigger_refresh / date_debut_r / date_fin_r : definis dans app_data.Rfrag
 
     rv <- shiny::reactiveValues(data = NULL)
+
+    # ── Initialisation différée des modules ───────────────────────────────
+    # Les 38 modules serveur (app_modules.Rfrag) et les données réactives
+    # partagées (app_data.Rfrag) ne sont enregistrés qu'après authentification
+    # réussie : l'écran de connexion répond immédiatement (au lieu de subir
+    # l'enregistrement Shiny de tous les outputs/observers avant même de
+    # traiter le clic) et aucune session non authentifiée n'instancie les
+    # modules.
+    .env_module <- environment()
+    .modules_initialises <- FALSE
+    .initialiser_modules <- function() {
+      if (isTRUE(.modules_initialises)) return(invisible(FALSE))
+      .modules_initialises <<- TRUE
+      source(file.path("R", "app_data.Rfrag"), local = .env_module)
+      source(file.path("R", "app_modules.Rfrag"), local = .env_module)
+      invisible(TRUE)
+    }
 
     # ── Sourcer les sous-fichiers DANS le scope du moduleServer ───────────
     # auth_server.Rfrag : observers login/inscription/tokens/déconnexion
@@ -45,8 +56,6 @@ mod_authentification_server <- function(id, rv_global, con = NULL) {
     #  parsés au lazy-loading du package — voir R CMD INSTALL)
     source(file.path("R", "auth_server.Rfrag"), local = TRUE)
     source(file.path("R", "app_main_ui.Rfrag"), local = TRUE)
-    source(file.path("R", "app_data.Rfrag"), local = TRUE)
-    source(file.path("R", "app_modules.Rfrag"), local = TRUE)
 
     invisible(NULL)
   })

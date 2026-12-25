@@ -185,16 +185,10 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
     # === Bouton d'entraînement (conditionnel) ===
 
     # ── Contre la suspension des sorties imbriquées ──
-    # Les uiOutputs de ce composant vivent dans des panes/cartes qui
-    # s'affichent plus tard : bs4Dash ne réveille pas fiablement les
-    # sorties suspendues, laissant les sélecteurs vides. On désactive la
-    # suspension pour ce composant (coût négligeable).
-    suspend_off <- function(.output) {
-      for (o in names(.output)) {
-        tryCatch(shiny::outputOptions(.output, o, suspendWhenHidden = FALSE),
-                 error = function(e) NULL)
-      }
-    }
+    # Les sorties restent suspendues tant que leur onglet/carte est masqué :
+    # la commutation d'onglet déclenche « shown.bs.tab » (voir app_ui.R) et
+    # les cartes repliées « shown.bs.collapse », ce qui réveille les sorties
+    # Shiny au premier affichage sans calculer tout le module avant connexion.
 
     output$ui_btn_entrainer <- shiny::renderUI({
       # Vérifier que tout est valide
@@ -310,7 +304,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
         setProgress(0.1, message = "Entraînement en cours...")
         
         # Lancer l'entraînement dans un worker
-        promises::future_promise({
+        future_promise_isole({
           
           # === Préparation des features ===
           y <- df_model[[cible]]
@@ -392,7 +386,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
       if (rv$en_cours) {
         return(shiny::div(
           class = "alert alert-info text-center",
-          shiny::h4(shiny::icon("spinner fa-spin"), " Entraînement en cours..."),
+          shiny::h4(shiny::icon("spinner", class = "fa-spin"), " Entraînement en cours..."),
           shiny::p("Cela peut prendre quelques instants selon la taille des données")
         ))
       }
@@ -485,7 +479,7 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
         shiny::fluidRow(
           shiny::column(6,
             bs4Dash::bs4Card(
-              title = shiny::tagList(shiny::icon("scatter-chart"), " Prédictions vs Réel"),
+              title = shiny::tagList(shiny::icon("braille"), " Prédictions vs Réel"),
               status = "success", width = 12,
               shiny::plotOutput(ns("plot_pred_vs_real"), height = "350px")
             )
@@ -591,8 +585,6 @@ mod_ml_predictions_server <- function(id, data_r, metadata_r) {
         par(mfrow = c(1, 1))
       }
     })
-    
-    suspend_off(output)
   })
 }
 

@@ -287,7 +287,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
       rv$erreur <- NULL
       rv$resultats <- NULL
       
-      promises::future_promise({
+      future_promise_isole({
         
         results <- list()
         
@@ -391,7 +391,7 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
       if (rv$en_cours) {
         return(shiny::div(
           class = "alert alert-info text-center",
-          shiny::h4(shiny::icon("spinner fa-spin"), " Calcul en cours..."),
+          shiny::h4(shiny::icon("spinner", class = "fa-spin"), " Calcul en cours..."),
           shiny::p("Préparation des modèles de prévision")
         ))
       }
@@ -648,22 +648,5 @@ mod_ts_forecast_server <- function(id, data_r, metadata_r, rv_global = NULL) {
     
 
 
-    # ── suspendWhenHidden = FALSE pour tous les outputs ──
-    lapply(c(
-      "ui_btn_prevoir",
-      "ui_resultats",
-      "plot_forecast",
-      "info_model",
-      "info_horizon",
-      "table_comparaison",
-      "plot_acf",
-      "plot_decomp",
-      "dl_previsions"
-    ), function(id) {
-      tryCatch(
-        outputOptions(output, id, suspendWhenHidden = FALSE),
-        error = function(e) NULL
-      )
-    })
   })
 }

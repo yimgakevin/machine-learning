@@ -1125,7 +1125,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       kpi_box(
         value = para_txt,
         subtitle = "Parasitémie moyenne J0",
-        icon = shiny::icon("microbe"),
+        icon = shiny::icon("mosquito"),
         color = "danger",
         href = NULL
       )

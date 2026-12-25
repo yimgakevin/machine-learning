@@ -810,6 +810,9 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
       var  <- input$variable %||% "cas_confirmes"
       gran <- input$granularite %||% "week"
+      if (!is.character(gran) || length(gran) != 1L || is.na(gran)) {
+        gran <- "week"
+      }
       # input$dates peut ne jamais arriver côté serveur (le binding
       # dateRange s'enregistre sous un nom suffixé :shiny.date selon les
       # versions) : repli ROBUSTE sur la plage des données elles-mêmes.
@@ -830,7 +833,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       dists_sel <- dists_sel[nzchar(dists_sel)]
 
       epi_computing(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         d <- d |>
           dplyr::filter(
             date >= dates[1],
@@ -839,20 +842,19 @@ mod_epidemio_server <- function(id, df, rv_global) {
         if (length(dists_sel) > 0) {
           d <- d |> dplyr::filter(district_nom %in% dists_sel)
         }
+        d <- dplyr::mutate(d, .date_epi = date)
+        # Calcul vectorise hors mutate (evite le case_when a condition
+        # scalaire, deprecie dans dplyr 1.2)
+        d$periode <- switch(
+          gran,
+          day    = d$.date_epi,
+          week   = lubridate::floor_date(d$.date_epi, "week", week_start = 1),
+          biweek = lubridate::floor_date(d$.date_epi, "week", week_start = 1) -
+            ((lubridate::isoweek(d$.date_epi) - 1L) %% 2L) * 7,
+          month  = lubridate::floor_date(d$.date_epi, "month"),
+          lubridate::floor_date(d$.date_epi, "week", week_start = 1)
+        )
         d |>
-          dplyr::mutate(
-            periode = dplyr::case_when(
-              gran == "day"    ~ date,
-              gran == "week"   ~ lubridate::floor_date(date, "week",
-                                  week_start = 1),
-              gran == "biweek" ~ lubridate::floor_date(date, "week",
-                                  week_start = 1) -
-                ((lubridate::isoweek(date) - 1L) %% 2L) * 7,
-              gran == "month"  ~ lubridate::floor_date(date, "month"),
-              TRUE             ~ lubridate::floor_date(date, "week",
-                                  week_start = 1)
-            )
-          ) |>
           dplyr::group_by(periode) |>
           dplyr::summarise(
             valeur            = if (var == "tpr") mean(tpr, na.rm = TRUE)

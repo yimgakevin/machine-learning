@@ -145,7 +145,7 @@ mod_hotspots_server <- function(id, df, con) {
       hs_running(TRUE)
       clusters_result(NULL)
 
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           switch(methode,
             "dbscan" = run_dbscan(df_districts, dist_seuil, min_pts, var_an),
@@ -203,7 +203,7 @@ mod_hotspots_server <- function(id, df, con) {
           color = ~pal(cluster),
           fillColor = ~pal(cluster),
           fillOpacity = 0.8,
-          popup = ~glue::glue("<b>{district_nom}</b><br>Cluster: {cluster}")
+          popup = ~glue::glue("<b>{echapper_html(district_nom)}</b><br>Cluster: {echapper_html(cluster)}")
         ) |>
         leaflet::addLegend(
           position = "bottomright",

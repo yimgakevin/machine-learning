@@ -51,8 +51,8 @@ mod_admin_ui <- function(id) {
           ),
           shiny::hr(),
           shiny::p(class = "small",
-            "Rôles : admin, analyste, viewer, supervisor (accès complet) ; ",
-            "standard (inscription libre, lecture seule)."),
+            "Rôles : admin, analyste, supervisor (accès complet) ; ",
+            "viewer et standard (lecture seule)."),
           shiny::p(class = "small text-muted",
             "La création de compte exige le droit ",
             shiny::code("can_manage_users"), " et est journalisée.")
@@ -148,8 +148,10 @@ mod_admin_server <- function(id, rv_global, con) {
           "Mot de passe (8+ caractères, lettres et chiffres)"),
         shiny::selectInput(ns("nu_role"), "Rôle",
           choices = c("standard (lecture seule)" = "standard",
-                      "viewer" = "viewer", "analyste" = "analyste",
-                      "supervisor" = "supervisor", "admin" = "admin"),
+                      "viewer (lecture seule)" = "viewer",
+                      "analyste (accès complet)" = "analyste",
+                      "supervisor (accès complet)" = "supervisor",
+                      "admin (accès complet)" = "admin"),
           selected = "standard"),
         footer = shiny::tagList(
           shiny::modalButton("Annuler"),

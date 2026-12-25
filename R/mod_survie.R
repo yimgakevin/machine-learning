@@ -178,7 +178,7 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
       var_strata <- input$var_strata %||% "none"
       survie_running(TRUE)
       survie_res(NULL)
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           surv_obj <- survival::Surv(df_surv$duree, df_surv$statut)
           if (var_strata != "none" && var_strata %in% names(df_surv)) {

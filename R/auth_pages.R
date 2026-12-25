@@ -71,7 +71,7 @@ mod_authentification_ui <- function(id) {
                 class = "login-demo-content",
                 shiny::tags$code("admin / admin123"),
                 shiny::tags$code("analyste / analyste123"),
-                shiny::tags$code("viewer / viewer123")
+                shiny::tags$code("viewer / viewer123 (Lecture seule)")
               )
             ),
             shiny::p(class = "login-security-note", shiny::icon("lock"), " Connexion chiffrée et accès journalisé")

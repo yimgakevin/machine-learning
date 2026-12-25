@@ -126,6 +126,29 @@ mod_rapports_ui <- function(id) {
 }
 
 
+# Borne la période affichée/générée aux dates réellement couvertes par les
+# données : les filtres globaux par défaut (1900-2100) ne doivent pas
+# apparaître dans les rapports ni servir de base à la comparaison de périodes.
+.bornes_periode_donnees <- function(d, dd, dff) {
+  dd <- tryCatch(as.Date(dd), error = function(e) NA)
+  dff <- tryCatch(as.Date(dff), error = function(e) NA)
+  if (is.data.frame(d) && "date" %in% names(d) && nrow(d) > 0) {
+    dts <- tryCatch(as.Date(d$date), error = function(e) NULL)
+    dmin <- suppressWarnings(min(dts, na.rm = TRUE))
+    dmax <- suppressWarnings(max(dts, na.rm = TRUE))
+    if (!is.na(dmin) && !is.na(dmax)) {
+      dd <- if (length(dd) != 1 || is.na(dd)) dmin else max(dd, dmin)
+      dff <- if (length(dff) != 1 || is.na(dff)) dmax else min(dff, dmax)
+      if (dff < dd) {
+        dd <- dmin
+        dff <- dmax
+      }
+      return(list(debut = dd, fin = dff))
+    }
+  }
+  list(debut = dd, fin = dff)
+}
+
 #' Serveur du module Rapports
 #' @param id Namespace
 #' @param df Reactive — tibble de cas
@@ -136,6 +159,11 @@ mod_rapports_ui <- function(id) {
 mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global = NULL) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # Placeholder initial : le handler réel est réassigné au clic sur
+    # « Préparer le rapport ». Sans lui, Shiny 1.13 laisse la sortie
+    # « statut » dans un état .recalculating permanent.
+    output$statut <- shiny::renderUI({ NULL })
 
     # ── Modèles de rapports : pré-configuration ───────────────────────────
     shiny::observeEvent(input$modele, sans_erreur(function() {
@@ -176,11 +204,15 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     comparaison_data <- shiny::reactive({
       d <- df()
       if (is.null(d) || nrow(d) == 0 || !"date" %in% names(d)) return(NULL)
-      dd0 <- tryCatch(date_debut(), error = function(e) NULL)
-      if (is.null(dd0) || length(dd0) != 1 || is.na(dd0))
-        dd0 <- min(d$date, na.rm = TRUE)
-      if (is.na(dd0)) return(NULL)
-      date_fin_r <- max(d$date, na.rm = TRUE)
+      bornes <- .bornes_periode_donnees(
+        d,
+        tryCatch(date_debut(), error = function(e) NULL),
+        tryCatch(date_fin(), error = function(e) NULL))
+      dd0 <- bornes$debut
+      date_fin_r <- bornes$fin
+      if (is.null(dd0) || length(dd0) != 1 || is.na(dd0)) return(NULL)
+      if (is.null(date_fin_r) || length(date_fin_r) != 1 || is.na(date_fin_r))
+        return(NULL)
       duree <- as.numeric(date_fin_r - dd0)
       date_debut_prec <- dd0 - duree - 1
       date_fin_prec <- dd0 - 1
@@ -190,14 +222,15 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         dplyr::filter(date >= date_debut_prec, date <= date_fin_prec)
 
       calc <- function(dd) {
-        if (nrow(dd) == 0) return(list(cas = 0, deces = 0, hop = 0, tpr = NA))
+        if (nrow(dd) == 0)
+          return(list(cas = 0, deces = 0, hop = 0, tpr = NA_real_))
         list(
           cas = sum(dd$cas_confirmes, na.rm = TRUE),
           deces = sum(dd$deces, na.rm = TRUE),
           hop = sum(dd$cas_hospitalises, na.rm = TRUE),
           tpr = if (sum(dd$cas_testes, na.rm = TRUE) > 0)
             round(sum(dd$cas_confirmes, na.rm = TRUE) /
-                    sum(dd$cas_testes, na.rm = TRUE) * 100, 1) else NA
+                    sum(dd$cas_testes, na.rm = TRUE) * 100, 1) else NA_real_
         )
       }
       cur_s <- calc(cur)
@@ -276,18 +309,26 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         else shiny::icon("equals", class = "text-muted")
       }
 
+      # scales::comma() échoue sur un NA logique (« round_any » sans méthode) :
+      # formater défensivement les valeurs manquantes.
+      fmt_comma <- function(x) {
+        if (is.null(x) || length(x) != 1 || is.na(x) || is.logical(x))
+          return("—")
+        scales::comma(x)
+      }
+
       kpi_comp <- function(label, cur_v, prec_v, change) {
         shiny::column(3,
           shiny::div(class = "text-center",
             shiny::h5(shiny::strong(label)),
-            shiny::h3(shiny::strong(scales::comma(cur_v))),
+            shiny::h3(shiny::strong(fmt_comma(cur_v))),
             arrow_fn(change), " ",
             shiny::span(class = if (is.na(change) || change == 0) "text-muted"
                         else if (change > 0) "text-danger" else "text-success",
               paste0(if (!is.na(change) && change > 0) "+" else "",
                      if (!is.na(change)) change else "—", "%")),
             shiny::tags$small(class = "text-muted",
-              paste0("vs ", scales::comma(prec_v)))))
+              paste0("vs ", fmt_comma(prec_v)))))
       }
 
       shiny::fluidRow(
@@ -311,25 +352,37 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       cas_ch <- cd$cas_change
       deces_ch <- cd$deces_change
 
-      dir_cas <- if (!is.na(cas_ch) && cas_ch > 10) "en HAUSSE SIGNIFICATIVE"
-                 else if (!is.na(cas_ch) && cas_ch > 0) "en légère hausse"
-                 else if (!is.na(cas_ch) && cas_ch < -10) "en BAISSE SIGNIFICATIVE"
-                 else if (!is.na(cas_ch) && cas_ch < 0) "en légère baisse"
-                 else "STABLE"
-      icone_cas <- if (!is.na(cas_ch) && cas_ch > 0) shiny::icon("arrow-trend-up", class = "text-danger")
-                  else if (!is.na(cas_ch) && cas_ch < 0) shiny::icon("arrow-trend-down", class = "text-success")
-                  else shiny::icon("equals", class = "text-muted")
+      dir_cas <- if (is.na(cas_ch)) {
+        if (isTRUE(cd$cur$cas > 0)) "en HAUSSE (aucun cas sur la période précédente)"
+        else "STABLE"
+      } else if (cas_ch > 10) "en HAUSSE SIGNIFICATIVE"
+        else if (cas_ch > 0) "en légère hausse"
+        else if (cas_ch < -10) "en BAISSE SIGNIFICATIVE"
+        else if (cas_ch < 0) "en légère baisse"
+        else "STABLE"
+      icone_cas <- if ((is.na(cas_ch) && isTRUE(cd$cur$cas > 0)) ||
+                       (!is.na(cas_ch) && cas_ch > 0))
+        shiny::icon("arrow-trend-up", class = "text-danger")
+        else if (!is.na(cas_ch) && cas_ch < 0)
+          shiny::icon("arrow-trend-down", class = "text-success")
+        else shiny::icon("equals", class = "text-muted")
 
-      shiny::div(class = if (!is.na(cas_ch) && cas_ch > 10) "alert alert-danger"
-                 else if (!is.na(cas_ch) && cas_ch < -10) "alert alert-success"
-                 else "alert alert-warning",
+      variation_txt <- if (!is.na(cas_ch)) {
+        paste0(if (cas_ch > 0) "+" else "", cas_ch, "%")
+      } else "variation non calculable"
+      classe_alerte <- if ((!is.na(cas_ch) && cas_ch > 10) ||
+                           (is.na(cas_ch) && isTRUE(cd$cur$cas > 0)))
+        "alert alert-danger"
+        else if (!is.na(cas_ch) && cas_ch < -10) "alert alert-success"
+        else "alert alert-warning"
+
+      shiny::div(class = classe_alerte,
         shiny::h4(shiny::icon("file-alt"), " Résumé exécutif directionnel"),
         shiny::p(
           icone_cas, " Les cas confirmés sont ", shiny::strong(dir_cas),
-          shiny::strong(" (", scales::comma(cd$cur$cas), " cas"),
-          " vs ", scales::comma(cd$prec$cas), " période précédente, ",
-          if (!is.na(cas_ch) && cas_ch > 0) paste0("+", cas_ch)
-          else if (!is.na(cas_ch)) paste0(cas_ch), "%)."),
+          shiny::strong(" (", scales::comma(cd$cur$cas), " cas)"),
+          " vs ", scales::comma(cd$prec$cas), " cas sur la période précédente",
+          " (", variation_txt, ")."),
         shiny::p(paste0("Comparé à : ", cd$periode_prec)),
         shiny::tags$small(class = "text-muted",
           " Standard WER — Weekly Epidemiological Record OMS"))
@@ -376,8 +429,12 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       d  <- df()
       kp <- kpis()
       al <- alertes()
-      dd <- tryCatch(date_debut(), error = function(e) Sys.Date() - 365)
-      df_  <- tryCatch(date_fin(),   error = function(e) Sys.Date())
+      bornes <- .bornes_periode_donnees(
+        d,
+        tryCatch(date_debut(), error = function(e) Sys.Date() - 365),
+        tryCatch(date_fin(), error = function(e) Sys.Date()))
+      dd <- bornes$debut
+      df_ <- bornes$fin
 
       shiny::tagList(
         # En-tête
@@ -543,8 +600,12 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         col_tpr     = input$col_tpr, col_district = input$col_district
       )
       kp0 <- tryCatch(kpis(), error = function(e) NULL)
-      dd0 <- tryCatch(date_debut(), error = function(e) NULL)
-      dff0 <- tryCatch(date_fin(), error = function(e) NULL)
+      bornes0 <- .bornes_periode_donnees(
+        d0,
+        tryCatch(date_debut(), error = function(e) NULL),
+        tryCatch(date_fin(), error = function(e) NULL))
+      dd0 <- bornes0$debut
+      dff0 <- bornes0$fin
       inla0 <- if (!is.null(rv_global))
         tryCatch(rv_global$inla_results, error = function(e) NULL) else NULL
       fichier_tempo <- tempfile(fileext = ext)
@@ -557,9 +618,9 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       js_btn("btn_telecharger", FALSE)
       output$statut <- shiny::renderUI(
         shiny::div(class = "text-info",
-          shiny::icon("spinner fa-spin"), " Génération en cours…"))
+          shiny::icon("spinner", class = "fa-spin"), " Génération en cours…"))
 
-      promises::future_promise({
+      future_promise_isole({
         tryCatch({
           dd_fn <- function() dd0
           df_fn <- function() dff0

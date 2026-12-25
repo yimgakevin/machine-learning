@@ -231,7 +231,7 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
       d_full <- df()
 
       inla_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         res <- tryCatch({
           if (type == "sir") {
             list(sir_only = TRUE)
@@ -362,7 +362,7 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
       shiny::req(agg)
 
       spde_running(TRUE)
-      promises::future_promise({
+      future_promise_isole({
         res <- tryCatch({
           spde <- INLA::inla.spde2.pcmatern(
             mesh = m, prior.range = c(2, 0.5), prior.sigma = c(1, 0.5))

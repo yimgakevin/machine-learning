@@ -216,6 +216,9 @@ PersistentMemoryV4 <- R6::R6Class("PersistentMemoryV4",
     },
 
     get_history = function(limit = 20) {
+      limit <- suppressWarnings(as.integer(limit)[1])
+      if (is.na(limit) || limit < 1L) limit <- 20L
+      limit <- min(limit, 500L)
       DBI::dbGetQuery(self$conn, sprintf("
         SELECT id, timestamp, query, task_type, depth,
                validation_score, tokens_used, duration_minutes

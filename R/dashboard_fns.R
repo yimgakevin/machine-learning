@@ -130,7 +130,7 @@ dash_kpi_card <- function(valeur, intitule, icone, couleur,
     shiny::div(class = "dsk-kpi-icon", shiny::icon(icone)),
     shiny::div(class = "dsk-kpi-body",
       shiny::div(class = "dsk-kpi-value",
-        shiny::HTML(as.character(valeur)),
+        shiny::HTML(echapper_html(valeur)),
         if (!is.null(definition)) tooltip
       ),
       shiny::div(class = "dsk-kpi-label", intitule),

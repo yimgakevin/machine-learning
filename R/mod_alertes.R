@@ -248,7 +248,7 @@ mod_alertes_server <- function(id, alertes, df) {
           fillColor = ~pal_al(niveau_norm),
           fillOpacity = 0.8,
           popup = ~glue::glue(
-            "<b>{district_nom}</b><br>Niveau: {niveau_label}"))
+            "<b>{echapper_html(district_nom)}</b><br>Niveau: {echapper_html(niveau_label)}"))
     })
   })
 }

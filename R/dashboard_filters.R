@@ -170,14 +170,12 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
       d
     })
 
-    # Sync avec rv_global (période partagée entre modules)
-    shiny::observeEvent(input$dates, sans_erreur(function() {
-      if (!is.null(rv_global) && length(input$dates) == 2 &&
-          all(!is.na(input$dates))) {
-        rv_global$date_debut <- as.Date(input$dates[1])
-        rv_global$date_fin <- as.Date(input$dates[2])
-      }
-    }, contexte = "[FILTRES] sync dates"), ignoreInit = TRUE)
+    # La période du dashboard est un filtre local (data_f ci-dessus). Elle
+    # n'est volontairement pas recopiée dans rv_global$date_debut/date_fin :
+    # rv_global pilote les requêtes SQL partagées (df, df_individuel, alertes)
+    # et cette synchro provoquait un double calcul de tout le dashboard à
+    # chaque changement de date (400 ms de debounce SQL + filtrage local) et
+    # un rétrécissement définitif des bornes du sélecteur de dates.
 
     # ── Réinitialisation ─────────────────────────────────────────────────────
     shiny::observeEvent(input$reset, sans_erreur(function() {

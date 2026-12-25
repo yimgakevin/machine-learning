@@ -335,7 +335,7 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
                      url = input$webhook_url %||% "")
 
       shinyjs::disable("btn_envoyer_maintenant")
-      promises::future_promise({
+      future_promise_isole({
         lignes <- list()
         ajout_ligne <- function(canal, dest, sujet, statut) {
           lignes[[length(lignes) + 1]] <<- tibble::tibble(

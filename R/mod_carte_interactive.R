@@ -161,7 +161,7 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
       .carto_env$cle <- cle
       carto_geo_running(TRUE)
       geo_snapshot <- geo
-      promises::future_promise({
+      future_promise_isole({
         poly <- tryCatch(charger_polygones_gadm(2), error = function(e) NULL)
         if (is.null(poly)) return(NULL)
         tryCatch(agreger_districts_polygones(geo_snapshot, poly),
@@ -210,28 +210,19 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
     }, session, titre = "Changement de fond impossible", contexte = "[CARTE] fond"))
 
     # ── Mise à jour réactive selon le mode ───────────────────────────────────
-    # Pendant la phase d'initialisation de session (jointures spatiales des
-    # autres modules), les réactifs lourds sont souvent CANCELLED avant
-    # d'aboutir : mécanisme de retry borné via invalidateLater.
-    carto_retries <- shiny::reactiveVal(0L)
-    # dessin nécessaire : TRUE après chaque re-render de df() (login, import),
-    # FALSE après un dessin réussi — empêche le redraw perpétuel qui, avec
-    # future::sequential, annulait les calculs lourds des autres modules
-    redraw_needed <- shiny::reactiveVal(TRUE)
-    shiny::observe(sans_erreur(function() {
-      df()
-      redraw_needed(TRUE)
-    }, contexte = "[CARTE] redraw"))
-
+    # Toute modification d'un contrôle (mode, indicateur, période, clusters,
+    # heatmap) ou des données redessine la carte. Si le cache districts n'est
+    # pas prêt (worker en cours), on réessaie toutes les 2 s (12 max) sans
+    # effacer la carte ; la résolution du cache déclenche aussi un redraw.
     shiny::observe(sans_erreur(function() {
       # dépendance à df() : après login, main_app_ui et les bindings leaflet
       # sont reconstruits — sans cette dépendance l'observer ne re-jouerait
       # pas et les polygones ne seraient jamais dessinés sur le nouveau widget
       dd_rebind <- tryCatch(nrow(df()), error = function(e) 0L)
-      # redraw périodique léger (le cache sf est déjà calculé) : garantit le
-      # dessin après la tempête d'invalidations du login qui annule les runs
       mode <- input$mode_rendu %||% "choroplethe_districts"
       var <- input$var_map %||% "pos"
+      show_clusters <- isTRUE(input$show_clusters)
+      show_heatmap <- isTRUE(input$show_heatmap)
       var_label <- switch(var, pos = "Cas confirmés", consult = "Consultations",
                           tpr = "TPR (%)", deces = "Décès")
 
@@ -247,27 +238,20 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
         if (is.null(sf) || nrow(sf) == 0) {
           if (carto_retries() < 12) {
             carto_retries(carto_retries() + 1L)
-            shiny::invalidateLater(5000, session)
+            shiny::invalidateLater(2000, session)
           }
           return()
         }
         carto_retries(0L)
-        if (!redraw_needed()) {
-          shiny::invalidateLater(30000, session)
-          return()
-        }
-        redraw_needed(FALSE)
-      } else {
-        if (!redraw_needed()) {
-          shiny::invalidateLater(30000, session)
-          return()
-        }
-        redraw_needed(FALSE)
       }
 
-      # Nettoyage seulement juste avant un (re)dessin effectif
+      # Nettoyage seulement juste avant un (re)dessin effectif.
+      # clearMarkerClusters() est indispensable : les points regroupés sont
+      # stockés par Leaflet dans la catégorie « cluster » et clearMarkers()
+      # ne les retire pas (icônes de clusters fantômes après changement de mode).
       leaflet::leafletProxy("map") |>
         leaflet::clearMarkers() |>
+        leaflet::clearMarkerClusters() |>
         leaflet::clearShapes() |>
         leaflet::clearControls() |>
         leaflet::clearGroup(group = "heatmap")
@@ -279,22 +263,31 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
                             tpr = sf$Tpr, deces = sf$Deces)
           nom_zone <- "NAME_2"
           popup <- paste0(
-            "<b>", sf[[nom_zone]], "</b><br>",
-            "Consultations : ", scales::comma(sf$Consultations), "<br>",
-            "Cas confirmés : ", scales::comma(sf$Positifs), "<br>",
-            "TPR : ", ifelse(is.na(sf$Tpr), "—", paste0(sf$Tpr, "%")), "<br>",
-            "Décès : ", scales::comma(sf$Deces)
+            "<b>", echapper_html(sf[[nom_zone]]), "</b><br>",
+            "Consultations : ", echapper_html(scales::comma(sf$Consultations)), "<br>",
+            "Cas confirmés : ", echapper_html(scales::comma(sf$Positifs)), "<br>",
+            "TPR : ",
+            ifelse(is.na(sf$Tpr), "—", paste0(echapper_html(sf$Tpr), "%")), "<br>",
+            "Décès : ", echapper_html(scales::comma(sf$Deces))
           )
         } else {
           domaine <- switch(var, pos = sf$cas_confirmes, consult = sf$consultations,
                             tpr = 100 * sf$tpr_moyen, deces = sf$deces)
           nom_zone <- "COUNTRY"
           popup <- glue::glue(
-            "<b>{sf$COUNTRY}</b><br>Cas confirmés : ",
+            "<b>{echapper_html(sf$COUNTRY)}</b><br>Cas confirmés : ",
             "{scales::comma(sf$cas_confirmes)}<br>Décès : ",
             "{scales::comma(sf$deces)}<br>TPR : {round(100*sf$tpr_moyen, 1)}%"
           )
         }
+        # Zones sans aucune observation (0 consultation) : grisées (NA) pour
+        # ne pas les confondre avec une vraie valeur nulle.
+        zeros <- if (mode == "choroplethe_districts") {
+          is.na(sf$Consultations) | sf$Consultations == 0
+        } else {
+          is.na(sf$consultations) | sf$consultations == 0
+        }
+        domaine[zeros] <- NA_real_
         domaine <- as.numeric(domaine)
         if (all(is.na(domaine))) return()
 
@@ -309,18 +302,27 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
                                                   fillOpacity = 0.95),
             popup = popup
           ) |>
-          leaflet::addLegend("bottomright", pal = pal, values = domaine,
+          leaflet::addLegend("bottomright", pal = pal,
+                             values = domaine[!is.na(domaine)],
                              title = var_label)
 
-        # info latérale
+        # info latérale (noms de colonnes différents selon le niveau)
+        nb_zones <- if (mode == "choroplethe_districts")
+          sum(sf$Consultations > 0, na.rm = TRUE) else
+          sum(!is.na(sf$consultations) & sf$consultations > 0)
+        nb_consult <- if (mode == "choroplethe_districts")
+          sum(sf$Consultations, na.rm = TRUE) else
+          sum(sf$consultations, na.rm = TRUE)
+        nb_pos <- if (mode == "choroplethe_districts")
+          sum(sf$Positifs, na.rm = TRUE) else sum(sf$cas_confirmes, na.rm = TRUE)
         output$map_info <- shiny::renderUI({
           shiny::tagList(
             shiny::p(shiny::strong("Mode : "),
               if (mode == "choroplethe_districts") "Choroplèthe districts" else "Choroplèthe pays"),
-            shiny::p(shiny::strong("Zones couvertes : "), sum(sf$Consultations > 0)),
+            shiny::p(shiny::strong("Zones couvertes : "), scales::comma(nb_zones)),
             shiny::p(shiny::strong("Observations cartographiées : "),
-                     scales::comma(sum(sf$Consultations))),
-            shiny::p(shiny::strong("Cas confirmés : "), scales::comma(sum(sf$Positifs, na.rm = TRUE))),
+                     scales::comma(nb_consult)),
+            shiny::p(shiny::strong("Cas confirmés : "), scales::comma(nb_pos)),
             shiny::p(class = "text-muted small",
               "Jointure spatiale point-dans-polygone (GADM). Les zones sans observation sont grisées.")
           )
@@ -332,26 +334,66 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
         vals <- switch(var, pos = sf$Positifs, consult = sf$Consultations,
                        tpr = sf$Tpr, deces = sf$Deces)
         vals <- as.numeric(vals)
-        if (all(is.na(vals))) return()
-        rmax <- max(vals, na.rm = TRUE)
-        r <- if (rmax > 0) sqrt(scales::rescale(vals, to = c(8, 42))) else rep(8, nrow(sf))
-        cent <- suppressWarnings(
+        # Seules les zones réellement observées portent un symbole.
+        ok <- is.finite(vals) & !is.na(sf$Consultations) & sf$Consultations > 0
+        if (!any(ok)) return()
+        vals_ok <- vals[ok]
+        rmax <- max(vals_ok, na.rm = TRUE)
+        # Rayon 8..42 px, aire ∝ valeur (√) ; 8 px pour les valeurs nulles.
+        r <- if (is.finite(rmax) && rmax > 0) {
+          8 + 34 * sqrt(pmax(vals_ok, 0, na.rm = TRUE) / rmax)
+        } else rep(8, length(vals_ok))
+        cent_all <- suppressWarnings(
           sf::st_coordinates(sf::st_centroid(sf::st_make_valid(sf["geometry"]))))
-        cent <- data.frame(X = cent[, "X"], Y = cent[, "Y"])
+        cent <- data.frame(X = cent_all[, "X"], Y = cent_all[, "Y"])[ok, , drop = FALSE]
+        ok2 <- is.finite(cent$X) & is.finite(cent$Y)
+        if (!any(ok2)) return()
+        noms_ok <- sf$NAME_2[ok][ok2]
+        vals_ok <- vals_ok[ok2]
+        r <- r[ok2]
+        cent <- cent[ok2, , drop = FALSE]
+        popup_prop <- paste0(
+          "<b>", echapper_html(noms_ok), "</b><br>",
+          echapper_html(var_label), " : ",
+          ifelse(is.na(vals_ok), "-", echapper_html(scales::comma(vals_ok)))
+        )
+        # Légende de taille (SVG) : le remplissage est constant, une échelle
+        # de couleurs serait trompeuse.
+        fmt_ref <- function(v) {
+          if (identical(var, "tpr"))
+            paste0(format(round(v, 1), nsmall = 1, decimal.mark = ","), " %")
+          else scales::comma(round(v))
+        }
+        refs <- if (is.finite(rmax) && rmax > 0) unique(c(rmax, rmax / 2)) else numeric(0)
+        lignes_ref <- vapply(refs, function(v) {
+          rad <- max(3, round((8 + 34 * sqrt(v / rmax)) * 0.45, 1))
+          d <- ceiling(2 * rad) + 2
+          paste0(
+            '<div style="display:flex;align-items:center;gap:8px;margin:3px 0;">',
+            '<span style="width:38px;display:inline-flex;justify-content:center;">',
+            '<svg width="', d, '" height="', d, '" viewBox="0 0 ', d, ' ', d, '">',
+            '<circle cx="', d / 2, '" cy="', d / 2, '" r="', rad,
+            '" fill="#0b9d8e" fill-opacity="0.55" stroke="#087f74" stroke-width="1"/>',
+            '</svg></span><span>', echapper_html(fmt_ref(v)), '</span></div>'
+          )
+        }, character(1))
+        leg_html <- paste0(
+          '<div style="background:#fff;padding:8px 10px;border-radius:6px;',
+          'box-shadow:0 1px 5px rgba(0,0,0,.25);font:12px/1.3 sans-serif;color:#222;">',
+          '<div style="font-weight:600;margin-bottom:4px;">', echapper_html(var_label), '</div>',
+          paste(lignes_ref, collapse = ""),
+          '</div>'
+        )
         leaflet::leafletProxy("map") |>
           leaflet::addCircleMarkers(
             lng = cent$X, lat = cent$Y,
             radius = r, color = "#087f74", fillColor = "#0b9d8e",
             fillOpacity = 0.55, weight = 1.5,
-            popup = paste0(
-              "<b>", sf$NAME_2, "</b><br>",
-              var_label, " : ", ifelse(is.na(vals), "—", scales::comma(vals))
-            )
+            popup = popup_prop
           ) |>
-          leaflet::addLegend("bottomright", pal = leaflet::colorNumeric("Greens",
-            domain = vals), values = vals, title = var_label)
+          leaflet::addControl(html = htmltools::HTML(leg_html),
+                              position = "bottomright")
 
-        redraw_needed(FALSE)
         output$map_info <- shiny::renderUI({
           shiny::tagList(
             shiny::p(shiny::strong("Mode : "), "Symboles proportionnels (districts)"),
@@ -378,17 +420,17 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
             radius = 6, color = ~pal(pos_num),
             fillColor = ~pal(pos_num), fillOpacity = 0.75,
             popup = paste0(
-              "<b>", geo$district_nom %||% "", "</b><br>",
-              "Date : ", as.character(geo$date), "<br>",
-              "TDR : ", geo$test_TDR %||% "—", "<br>",
-              "Âge : ", geo$age %||% "—"
+              "<b>", echapper_html(geo$district_nom %||% ""), "</b><br>",
+              "Date : ", echapper_html(as.character(geo$date)), "<br>",
+              "TDR : ", echapper_html(geo$test_TDR %||% "-"), "<br>",
+              "Âge : ", echapper_html(geo$age %||% "-")
             ),
-            clusterOptions = if (input$show_clusters) {
+            clusterOptions = if (show_clusters) {
               leaflet::markerClusterOptions()
             } else NULL
           )
 
-        if (input$show_heatmap) {
+        if (show_heatmap) {
           proxy <- proxy |>
             leaflet.extras::addHeatmap(
               lng = geo$longitude, lat = geo$latitude,
@@ -402,7 +444,6 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
                              values = c(0, 1),
                              title = "Test (0 = négatif, 1 = positif)",
                              labFormat = leaflet::labelFormat())
-        redraw_needed(FALSE)
 
         output$map_info <- shiny::renderUI({
           shiny::tagList(
@@ -410,8 +451,8 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
             shiny::p(shiny::strong("Points affichés : "), scales::comma(nrow(geo))),
             shiny::p(shiny::strong("Positifs : "), scales::comma(sum(pos, na.rm = TRUE))),
             shiny::p(class = "text-muted small",
-              if (input$show_heatmap) "Carte de chaleur activée (intensité = cas positifs).",
-              if (input$show_clusters) "Points clusterisés pour la lisibilité.")
+              if (show_heatmap) "Carte de chaleur activée (intensité = cas positifs).",
+              if (show_clusters) "Points clusterisés pour la lisibilité.")
           )
         })
       }
