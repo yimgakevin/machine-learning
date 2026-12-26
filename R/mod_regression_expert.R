@@ -195,7 +195,8 @@ mod_regression_expert_server <- function(id, df) {
 
     # ── Rendu Table gtsummary ─────────────────────────────────────────────────
     output$tab_results <- gt::render_gt({
-      shiny::req(rv$model_final)
+      shiny::validate(shiny::need(rv$model_final,
+        "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher le tableau de régression."))
       m <- rv$model_final
       
       exp_flag <- input$type_modele %in% c("binomial", "poisson", "negbin")
@@ -222,7 +223,8 @@ mod_regression_expert_server <- function(id, df) {
 
     # ── Graphique des Coefficients (Senior) ──────────────────────────────────
     output$plot_coefs <- shiny::renderPlot({
-      shiny::req(rv$model_final)
+      shiny::validate(shiny::need(rv$model_final,
+        "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher les coefficients du modèle."))
       if (input$type_modele == "glmnet") {
         plot(rv$model_final) # Plot de convergence pour glmnet
       } else {
@@ -238,14 +240,22 @@ mod_regression_expert_server <- function(id, df) {
 
     # ── ROC & Calibration (Si Logistique) ────────────────────────────────────
     output$plot_reg_roc <- shiny::renderPlot({
-      shiny::req(rv$model_final, input$type_modele == "binomial")
+      shiny::validate(
+        shiny::need(rv$model_final,
+          "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher la courbe ROC."),
+        shiny::need(input$type_modele == "binomial",
+          "La courbe ROC est disponible uniquement pour une régression logistique (Binaire)."))
       d <- df()[, c(input$var_y, input$var_x)] |> tidyr::drop_na()
       probs <- predict(rv$model_final, type = "response")
       plot_roc_senior(d[[input$var_y]], probs)
     })
 
     output$plot_reg_calib <- shiny::renderPlot({
-      shiny::req(rv$model_final, input$type_modele == "binomial")
+      shiny::validate(
+        shiny::need(rv$model_final,
+          "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher la calibration."),
+        shiny::need(input$type_modele == "binomial",
+          "La calibration est disponible uniquement pour une régression logistique (Binaire)."))
       d <- df()[, c(input$var_y, input$var_x)] |> tidyr::drop_na()
       probs <- predict(rv$model_final, type = "response")
       plot_calibration_senior(d[[input$var_y]], probs)
@@ -253,14 +263,18 @@ mod_regression_expert_server <- function(id, df) {
 
     # ── Rendu Diagnostics (Indispensable pour Expert) ─────────────────────────
     output$plot_performance <- shiny::renderPlot({
-      shiny::req(rv$model_final)
-      if (input$type_modele == "glmnet") return(NULL)
+      shiny::validate(
+        shiny::need(rv$model_final,
+          "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher les diagnostics du modèle."),
+        shiny::need(input$type_modele != "glmnet",
+          "Les diagnostics postulats ne s'appliquent pas au modèle Elastic Net."))
       plot_diagnostic_expert(rv$model_final)
     })
 
     # ── Table Métriques ───────────────────────────────────────────────────────
     output$table_metrics <- shiny::renderTable({
-      shiny::req(rv$model_final)
+      shiny::validate(shiny::need(rv$model_final,
+        "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher les métriques globales."))
       res <- performance::model_performance(rv$model_final)
       data.frame(
         Metrique = names(res),

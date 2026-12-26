@@ -1055,7 +1055,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
         })
       shiny::req(!is.null(canal), nrow(canal) > 0)
 
-      p_canal <- tryCatch({
+      p_canal <- tryCatch(
         plotly::plot_ly(canal, x = ~semaine) |>
         # Zone normale (< Q1)
         plotly::add_ribbons(
@@ -1097,11 +1097,12 @@ mod_epidemio_server <- function(id, df, rv_global) {
           yaxis     = list(title = gsub("_", " ", var)),
           hovermode = "x unified",
           legend    = list(orientation = "h", y = -0.2)
-        )
-      }, error = function(e) {
-        logger::log_error("[EPI] plot_canal : {conditionMessage(e)}")
-        plotly::plot_ly()
-      })
+        ),
+        error = function(e) {
+          logger::log_error("[EPI] plot_canal : {conditionMessage(e)}")
+          plotly::plot_ly()
+        }
+      )
       p_canal
     })
 
@@ -1159,10 +1160,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       rt <- rt_data()
       shiny::req(nrow(rt) > 0)
 
-      p_rt <- tryCatch({
-        # Couleur selon Rt > 1
-        rt$color <- ifelse(rt$Rt_mean > 1, "#e74c3c", "#1C9950")
-
+      p_rt <- tryCatch(
         plotly::plot_ly(rt, x = ~date) |>
         # IC 95%
         plotly::add_ribbons(
@@ -1194,11 +1192,12 @@ mod_epidemio_server <- function(id, df, rv_global) {
           yaxis     = list(title = "Rt", rangemode = "tozero"),
           hovermode = "x unified",
           legend    = list(orientation = "h", y = -0.2)
-        )
-      }, error = function(e) {
-        logger::log_error("[EPI] plot_rt : {conditionMessage(e)}")
-        plotly::plot_ly()
-      })
+        ),
+        error = function(e) {
+          logger::log_error("[EPI] plot_rt : {conditionMessage(e)}")
+          plotly::plot_ly()
+        }
+      )
       p_rt
     })
 

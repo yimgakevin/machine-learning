@@ -62,15 +62,32 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       names(d)[sapply(d, function(x) is.character(x) || is.factor(x))]
     })
 
+    # Dimensions catégorielles exploitables (≤ 50 modalités) : exclut les
+    # identifiants quasi uniques (id, subject_id…) qui gonflent les listes
+    # déroulantes à plusieurs milliers d'options et bloquent le navigateur.
+    cols_cat_dim <- shiny::reactive({
+      d <- df()
+      shiny::req(is.data.frame(d), nrow(d) > 0)
+      cc <- cols_categorical()
+      cc[vapply(cc, function(col) {
+        lu <- length(unique(stats::na.omit(d[[col]])))
+        lu > 1 && lu <= 50
+      }, logical(1))]
+    })
+
     cols_date <- shiny::reactive({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
-      nms <- names(d)[sapply(d, function(x) inherits(x, "Date") || inherits(x, "POSIXt"))]
+      # Ne proposer que des colonnes date réellement renseignées (évite les
+      # colonnes vides comme date_inclusion qui bloqueraient le graphique).
+      nms <- names(d)[sapply(d, function(x) {
+        (inherits(x, "Date") || inherits(x, "POSIXt")) && any(!is.na(x))
+      })]
       if (length(nms) == 0) {
         candidates <- names(d)[grepl("date|jour|day|time", names(d), ignore.case = TRUE)]
         for (cc in candidates) {
           parsed <- tryCatch(as.Date(d[[cc]]), error = function(e) NULL)
-          if (!is.null(parsed) && !all(is.na(parsed))) nms <- c(nms, cc)
+          if (!is.null(parsed) && any(!is.na(parsed))) nms <- c(nms, cc)
         }
       }
       nms
@@ -206,7 +223,8 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
                       shiny::column(3, shinyWidgets::pickerInput(
                         ns("ts_agg"), "Agrégation",
                         choices = c("Jour" = "day", "Semaine" = "week",
-                                    "Mois" = "month", "Trimestre" = "quarter")
+                                    "Mois" = "month", "Trimestre" = "quarter"),
+                        selected = "month"
                       ))
                     ),
                     plotly::plotlyOutput(ns("time_plot"), height = "400px")
@@ -275,11 +293,11 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     output$dynamic_filters_ui <- shiny::renderUI({
       d <- data_f()
       shiny::req(is.data.frame(d), nrow(d) > 0)
-      cc <- cols_categorical()
-      cc_valid <- cc[sapply(cc, function(col) {
+      cc <- cols_cat_dim()
+      cc_valid <- cc[vapply(cc, function(col) {
         lu <- length(unique(stats::na.omit(d[[col]])))
         lu > 1 && lu < 100
-      })]
+      }, logical(1))]
       if (length(cc_valid) == 0) return(shiny::p("Pas de variables catégorielles à filtrer."))
 
       ui_elems <- lapply(cc_valid, function(col) {
@@ -299,7 +317,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
 
     shiny::observeEvent(input$btn_reset, sans_erreur(function() {
       d <- data_f()
-      for (col in cols_categorical()) {
+      for (col in cols_cat_dim()) {
         vals <- sort(unique(stats::na.omit(d[[col]])))
         shinyWidgets::updatePickerInput(session, paste0("filter_", col), selected = vals)
       }
@@ -309,7 +327,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     df_filtered <- shiny::reactive({
       d <- data_f()
       shiny::req(is.data.frame(d), nrow(d) > 0)
-      for (col in cols_categorical()) {
+      for (col in cols_cat_dim()) {
         fil_val <- input[[paste0("filter_", col)]]
         if (!is.null(fil_val)) {
           d <- d[d[[col]] %in% fil_val, ]
@@ -386,7 +404,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
                         style = "color:#607983;"))
       }
       cn <- tryCatch(cols_numeric(), error = function(e) character(0))
-      cc <- tryCatch(cols_categorical(), error = function(e) character(0))
+      cc <- tryCatch(cols_cat_dim(), error = function(e) character(0))
 
       tuiles <- lapply(l, function(k) {
         shiny::column(3,
@@ -445,7 +463,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     output$chart1_x_ui <- shiny::renderUI({
       shinyWidgets::pickerInput(
         ns("chart1_x"), "Axe X (Regroupement)",
-        choices = cols_categorical(),
+        choices = cols_cat_dim(),
         options = list(`live-search` = TRUE)
       )
     })
@@ -492,7 +510,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     output$pie_cat_ui <- shiny::renderUI({
       shinyWidgets::pickerInput(
         ns("pie_cat"), "Dimension",
-        choices = cols_categorical(),
+        choices = cols_cat_dim(),
         options = list(`live-search` = TRUE)
       )
     })
@@ -534,7 +552,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     output$ts_group_ui <- shiny::renderUI({
       shinyWidgets::pickerInput(
         ns("ts_group"), "Séparation",
-        choices = c("Aucune", cols_categorical()),
+        choices = c("Aucune", cols_cat_dim()),
         options = list(`live-search` = TRUE)
       )
     })
@@ -619,7 +637,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
       DT::datatable(
-        d, server = TRUE,
+        d,
         options = list(
           pageLength = 15,
           scrollX = TRUE,
@@ -640,7 +658,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
         rownames = FALSE,
         class = "table-striped table-hover table-sm"
       )
-    })
+    }, server = TRUE)
 
     # ── Bouton Imprimer / PDF (impression navigateur de la vue courante) ───
     shiny::observeEvent(input$btn_print, shiny::runjs("window.print();"))

@@ -551,6 +551,12 @@ mod_longitudinales_server <- function(id, df = NULL) {
     # Palette de couleurs
     COLORS <- c("#e74c3c","#3498db","#27ae60","#f39c12","#9b59b6","#1abc9c")
 
+    # Placeholders initiaux des sorties remplies uniquement au clic sur un
+    # bouton « Calculer » (évite l'état .recalculating permanent au 1er affichage)
+    output$ca_result <- shiny::renderUI({ NULL })
+    output$plot_nb   <- plotly::renderPlotly({ NULL })
+    output$table_nb  <- DT::renderDT({ NULL })
+
     # ── Dépôt d'un jeu de données longitudinal (même patron que cas-témoin) ──
     shiny::observeEvent(input$fichier_longi, {
       tryCatch({

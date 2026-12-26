@@ -19,22 +19,34 @@
 # `y = c(haut, rev(bas))` échoue (« argument 3 matches multiple formal
 # arguments » car `y` préfixe ymin ET ymax). On remplace add_ribbons dans le
 # namespace plotly par une version tolérante qui accepte les deux formes
-# (y= ou ymin=/ymax=) — les 14 sites d'appel de l'application restent inchangés.
-.add_ribbons_orig <- plotly::add_ribbons
-add_ribbons_shim <- function(p, x = NULL, y = NULL, ymin = NULL, ymax = NULL, ...) {
-  if (!is.null(y) && (is.null(ymin) || is.null(ymax))) {
-    n2 <- length(y) %/% 2
-    if (n2 < 1L) return(p)
-    ymax_v <- y[seq_len(n2)]
-    ymin_v <- rev(y[(n2 + 1L):length(y)])
-    return(.add_ribbons_orig(p, x = x, ymin = ymin_v, ymax = ymax_v, ...))
-  }
-  .add_ribbons_orig(p, x = x, ymin = ymin, ymax = ymax, ...)
+# (y= ou ymin=/ymax=) — les appels de l'application restent inchangés.
+#
+# Le shim doit être idempotent : Shiny charge R/ automatiquement (loadSupport)
+# puis app.R source à nouveau R/utils.R. Sans garde, la seconde exécution
+# capture le shim précédent comme « original » et add_ribbons s'appelle
+# récursivement jusqu'à « évaluations trop profondément imbriquées ».
+# `orig` est capturé une seule fois dans l'environnement local du shim.
+if (!isTRUE(getOption("malaria.add_ribbons_shim_installed"))) {
+  local({
+    orig <- plotly::add_ribbons
+    shim <- function(p, x = NULL, y = NULL, ymin = NULL, ymax = NULL, ...) {
+      if (!is.null(y) && (is.null(ymin) || is.null(ymax))) {
+        n2 <- length(y) %/% 2
+        if (n2 < 1L) return(p)
+        ymax_v <- y[seq_len(n2)]
+        ymin_v <- rev(y[(n2 + 1L):length(y)])
+        return(orig(p, x = x, ymin = ymin_v, ymax = ymax_v, ...))
+      }
+      orig(p, x = x, ymin = ymin, ymax = ymax, ...)
+    }
+    tryCatch({
+      assignInNamespace("add_ribbons", shim, ns = "plotly")
+      options(malaria.add_ribbons_shim_installed = TRUE)
+    }, error = function(e) {
+      logger::log_warn("Shim add_ribbons non appliqué : {e$message}")
+    })
+  })
 }
-tryCatch(
-  assignInNamespace("add_ribbons", add_ribbons_shim, ns = "plotly"),
-  error = function(e) logger::log_warn("Shim add_ribbons non appliqué : {e$message}")
-)
 
 
 #' Calcule la tendance récente des cas

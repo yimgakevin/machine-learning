@@ -47,13 +47,24 @@
     })
 
     # Cohorte TES dédiée pour les KPI avancés (même source que le module TES,
-    # gatée par l'import de session comme le reste)
+    # gatée par l'import de session comme le reste). Les colonnes dérivées
+    # (visites, doses, statut final, événement) viennent des visites réelles.
     tes_patients <- shiny::reactive({
       if (!isTRUE(rv_global$data_imported)) return(tibble::tibble())
       if (is.null(con) || !DBI::dbIsValid(con)) return(tibble::tibble())
-      tryCatch(
-        requeter_patients_tes(con, Sys.Date() - 3650, Sys.Date(), NULL),
-        error = function(e) tibble::tibble())
+      tryCatch({
+        p <- requeter_patients_tes(con, Sys.Date() - 3650, Sys.Date(), NULL)
+        if (nrow(p) == 0) return(p)
+        v <- tryCatch(requeter_visites_tes(con, p$id),
+                      error = function(e) {
+                        logger::log_warn("[TES-KPI] visites indisponibles : {e$message}")
+                        NULL
+                      })
+        enrichir_cohorte_tes(p, v)
+      }, error = function(e) {
+        logger::log_warn("[TES-KPI] préparation cohorte : {e$message}")
+        tibble::tibble()
+      })
     })
 
     # ── Fabriques d'enregistrement, une par onglet ───────────────────────────
