@@ -1,0 +1,17 @@
+[08:19:25|      0s] donnees : /home/z/my-project/work/real | train (1146, 295) | test (6, 293)
+[08:19:27|      2s] matrice : 1146 patientes x 433 features | FE actif | dedup 15 + ST1-abs(regle noms) 16 | version 03531cd507
+[08:19:27|      2s] panel compact : 65 features cliniques | version 6673d1ca4b | strate ST1 = soumission B + vue proxy-essai
+[08:19:27|      2s] proxy-essai : 959 patientes ECOG<=1 sur 1146 (vue de selection secondaire, non gate)
+[08:19:27|      2s] STAGE FINAL : candidat BASE_cox_eda+aft_eda | membres utiles 2/15 | fit 2 seeds | confirmation 2x5
+[08:19:28|      4s]   [final] cox_eda (xgb_cox) x2 seeds -> scores test prets
+[08:19:30|      5s]   [final] aft_eda (xgb_aft) x2 seeds -> scores test prets
+[08:19:30|      5s]   [final] cox_eda (xgb_cox) x3 seeds -> scores test prets
+[08:19:31|      6s]   [final] aft_eda (xgb_aft) x3 seeds -> scores test prets
+[08:19:32|      8s]   [final] cox_eda (xgb_cox) x3 seeds -> scores test prets
+[08:19:34|     10s]   [final] aft_eda (xgb_aft) x3 seeds -> scores test prets
+[08:19:34|     10s]   [final] cout : 2 membres x (2+3+3) seeds (full+2 hedges) = 16 fits
+[08:19:34|     10s] [audit] C OOF candidat = 0.6319 | Spearman(score, temps | evenements) = -0.248 (doit etre < 0)
+[08:19:34|     10s]   soumission ecrite : ./out/submission.csv (6, 2) (ST1 : 3 patientes)
+[08:19:34|     10s]   soumission ecrite : ./out/submission_st1safe.csv (6, 2) (ST1 : 3 patientes)
+[08:19:34|     10s] manifeste complet : ./out/mx_cache/state.json
+[08:19:34|     10s] TERMINE. Etapes done : search_xgb_cox, search_xgb_aft, search_lgb_rank, search_catboost_cox, search_ipcw, search_dhazard, search_ridge_v2, search_cox_l1, search_po, search_two_stage, search_two_stage_v2, search_cat_aft, search_ridge_prior, fusion, ensemble_proxy_view, ensemble_grouped_probe, final, ensemble

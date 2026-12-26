@@ -1,0 +1,121 @@
+[
+ {
+  "code":"SKD001",
+  "title":"Potential overfitting",
+  "section":"passed",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd001-overfitting"
+ },
+ {
+  "code":"SKD002",
+  "title":"Potential underfitting",
+  "section":"issue",
+  "explanation":"Train\/test scores are on par and not significantly better than the dummy baseline for 4\/4 comparable metrics.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd002-underfitting"
+ },
+ {
+  "code":"SKD003",
+  "title":"Inconsistent performance across splits",
+  "section":"passed",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd003-inconsistent-performance"
+ },
+ {
+  "code":"SKD004",
+  "title":"High class imbalance",
+  "section":"not_applicable",
+  "explanation":"ML task is not binary classification. Got multiclass-classification.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd004-high-class-imbalance"
+ },
+ {
+  "code":"SKD005",
+  "title":"Underrepresented classes",
+  "section":"passed",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd005-underrepresented-classes"
+ },
+ {
+  "code":"SKD006",
+  "title":"Coefficient interpretation",
+  "section":"not_applicable",
+  "explanation":"Estimator is not a linear model: it does not have a `coef_` attribute.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd006-unscaled-coefficients"
+ },
+ {
+  "code":"SKD007",
+  "title":"MDI biased for high-cardinality features",
+  "section":"ignored",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd007-mdi-cardinality-bias"
+ },
+ {
+  "code":"SKD008",
+  "title":"Highly correlated input features",
+  "section":"issue",
+  "explanation":"177 pair(s) of features have a Spearman correlation above 0.9. Highly correlated features can destabilize linear model coefficients and feature-importance estimates, and may cause collinearity-induced numerical issues. Dropping redundant features may also improve model performance.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd008-correlated-features"
+ },
+ {
+  "code":"SKD009",
+  "title":"Model performance vs. HistGradientBoosting baseline",
+  "section":"ignored",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd009-worse-than-baseline"
+ },
+ {
+  "code":"SKD010",
+  "title":"Model slower than baseline",
+  "section":"ignored",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd010-slower-than-baseline"
+ },
+ {
+  "code":"SKD011",
+  "title":"Golden feature",
+  "section":"skipped",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd011-golden-feature"
+ },
+ {
+  "code":"SKD012",
+  "title":"Useless features",
+  "section":"skipped",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd012-useless-features"
+ },
+ {
+  "code":"SKD013",
+  "title":"Train-test overlap in time series",
+  "section":"not_applicable",
+  "explanation":"Input data is not a narwhals compatible DataFrame. Got ndarray.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd013-train-test-time-overlap"
+ },
+ {
+  "code":"SKD014",
+  "title":"Hyperparameters at search edge",
+  "section":"not_applicable",
+  "explanation":"Estimator is not a BaseSearchCV instance. Got RandomSurvivalForest.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd014-hyperparams-at-search-edge"
+ },
+ {
+  "code":"SKD015",
+  "title":"Hyperparameters worth tuning",
+  "section":"not_applicable",
+  "explanation":"Estimator is not a BaseSearchCV instance. Got RandomSurvivalForest.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd015-hyperparameters-worth-tuning"
+ },
+ {
+  "code":"SKD016",
+  "title":"Estimator not tuned",
+  "section":"not_applicable",
+  "explanation":"No parameter to recommend.",
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd016-estimator-not-tuned"
+ },
+ {
+  "code":"SKD017",
+  "title":"Duplicate rows across train and test",
+  "section":"skipped",
+  "explanation":null,
+  "documentation_url":"https:\/\/docs.skore.probabl.ai\/0.30\/user_guide\/automated_checks.html#skd017-train-test-duplicates"
+ }
+]

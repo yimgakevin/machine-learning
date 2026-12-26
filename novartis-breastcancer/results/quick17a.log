@@ -1,0 +1,58 @@
+[08:17:38|      0s] donnees : /home/z/my-project/work/real | train (1146, 295) | test (6, 293)
+[08:17:40|      2s] matrice : 1146 patientes x 433 features | FE actif | dedup 15 + ST1-abs(regle noms) 16 | version 03531cd507
+[08:17:40|      2s] panel compact : 65 features cliniques | version 6673d1ca4b | strate ST1 = soumission B + vue proxy-essai
+[08:17:40|      2s] proxy-essai : 959 patientes ECOG<=1 sur 1146 (vue de selection secondaire, non gate)
+[08:17:40|      2s]   [vue proxy-essai] 959 patientes eligibles ECOG<=1 (un gain CV-only y est un signal d alarme pour le transfert ST1)
+[08:17:41|      2s] 
+            candidat  C_proxy  d_vs_base_proxy
+            MEAN_ALL   0.6395           0.0016
+BASE_cox_eda+aft_eda   0.6379           0.0000
+         cox_l1_best   0.6355          -0.0024
+             aft_eda   0.6349          -0.0030
+             cox_eda   0.6346          -0.0033
+               FUSED   0.6332          -0.0047
+   catboost_cox_best   0.6306          -0.0073
+        xgb_aft_best   0.6299          -0.0080
+        xgb_cox_best   0.6262          -0.0117
+           ipcw_best   0.6242          -0.0137
+             po_best   0.6235          -0.0144
+        cat_aft_best   0.6206          -0.0173
+        dhazard_best   0.6175          -0.0204
+       lgb_rank_best   0.6161          -0.0218
+   two_stage_v2_best   0.6068          -0.0311
+       ridge_v2_best   0.6030          -0.0349
+      two_stage_best   0.5948          -0.0431
+    ridge_prior_best   0.5591          -0.0788
+[08:17:45|      7s]   hill-climb (20 bags bootstrap, avec remplacement) poids : {'lgb_rank_best': 3, 'catboost_cox_best': 4, 'cox_l1_best': 23, 'po_best': 6, 'two_stage_best': 1, 'two_stage_v2_best': 2, 'cat_aft_best': 8, 'ridge_prior_best': 15, 'cox_eda': 5, 'aft_eda': 17}
+[08:17:45|      7s]   stacking Wey (surrogate lisse -> C exact) : C=0.6404 poids={'lgb_rank_best': np.float64(0.036), 'catboost_cox_best': np.float64(0.048), 'cox_l1_best': np.float64(0.274), 'po_best': np.float64(0.071), 'two_stage_best': np.float64(0.012), 'two_stage_v2_best': np.float64(0.024), 'cat_aft_best': np.float64(0.095), 'ridge_prior_best': np.float64(0.179), 'cox_eda': np.float64(0.06), 'aft_eda': np.float64(0.202)}
+[08:17:46|      7s]   le plus simple a 1-SE ne bat pas la baseline au-dela du bruit -> BASELINE retenue
+[08:17:46|      7s]             candidat      C  delta_vs_base  se_nb_base  retenu
+          HILL_CLIMB 0.6401         0.0080      0.0081   False
+             STACK_W 0.6401         0.0080      0.0081   False
+            MEAN_ALL 0.6334         0.0012      0.0048   False
+BASE_cox_eda+aft_eda 0.6322         0.0000      0.0000    True
+         cox_l1_best 0.6293        -0.0028      0.0116   False
+             aft_eda 0.6291        -0.0030      0.0031   False
+             cox_eda 0.6287        -0.0034      0.0027   False
+               FUSED 0.6284        -0.0038      0.0043   False
+        xgb_aft_best 0.6215        -0.0106      0.0046   False
+   catboost_cox_best 0.6197        -0.0124      0.0116   False
+        cat_aft_best 0.6196        -0.0125      0.0080   False
+        xgb_cox_best 0.6188        -0.0133      0.0060   False
+           ipcw_best 0.6181        -0.0141      0.0047   False
+             po_best 0.6170        -0.0151      0.0103   False
+        dhazard_best 0.6125        -0.0197      0.0062   False
+       lgb_rank_best 0.6103        -0.0219      0.0049   False
+   two_stage_v2_best 0.6083        -0.0238      0.0083   False
+       ridge_v2_best 0.5995        -0.0326      0.0092   False
+      two_stage_best 0.5970        -0.0352      0.0092   False
+    ridge_prior_best 0.5504        -0.0817      0.0227   False
+Got unsafe target value = inf at object #0 of dataset learn
+[08:17:52|     14s]   [sonde groupée] train 187 non-éligibles -> score 959 éligibles :
+[08:17:52|     14s]             candidat  C_groupe  d_vs_base
+          HILL_CLIMB    0.5895     0.0196
+             STACK_W    0.5895     0.0196
+               FUSED    0.5834     0.0134
+            MEAN_ALL    0.5809     0.0109
+BASE_cox_eda+aft_eda    0.5699     0.0000
+[08:17:52|     14s] TERMINE. Etapes done : search_xgb_cox, search_xgb_aft, search_lgb_rank, search_catboost_cox, search_ipcw, search_dhazard, search_ridge_v2, search_cox_l1, search_po, search_two_stage, search_two_stage_v2, search_cat_aft, search_ridge_prior, fusion, ensemble_proxy_view, ensemble_grouped_probe, final, ensemble

@@ -1,0 +1,77 @@
+{
+ "skd002": {
+  "c_dummy": 0.5,
+  "c_rsf": 0.6031,
+  "verdict": "faux positif — baseline skore non survival-aware"
+ },
+ "skd008": {
+  "paires": 177,
+  "features_retirees": 111,
+  "top_paires": [
+   {
+    "a": "STAGEINITDAY",
+    "b": "DX_TO_BASELINE_D",
+    "rho": -1.0
+   },
+   {
+    "a": "STAGEINITDAY",
+    "b": "DISEASE_DUR",
+    "rho": -1.0
+   },
+   {
+    "a": "AEACNRIB",
+    "b": "AE_ACT2",
+    "rho": 1.0
+   },
+   {
+    "a": "SAECOUNT",
+    "b": "LOG_SAECOUNT",
+    "rho": 1.0
+   },
+   {
+    "a": "SAESOC_9",
+    "b": "SAEHLG_3",
+    "rho": 1.0
+   },
+   {
+    "a": "CTCCOUNT",
+    "b": "LOG_CTCCOUNT",
+    "rho": 1.0
+   },
+   {
+    "a": "CTCSOC_9",
+    "b": "CTCHLG_2",
+    "rho": 1.0
+   },
+   {
+    "a": "MHCOUNT",
+    "b": "LOG_MHCOUNT",
+    "rho": 1.0
+   },
+   {
+    "a": "MHSOC_14",
+    "b": "MHHLG_23",
+    "rho": 1.0
+   },
+   {
+    "a": "CMCOUNT",
+    "b": "LOG_CMCOUNT",
+    "rho": 1.0
+   }
+  ],
+  "familles": {
+   "VS/VS": 15,
+   "VS/W": 13,
+   "QS1/QS1": 12,
+   "ECOG/ECOG": 7,
+   "QS1/SCORE2": 7,
+   "QS1/SCORE3": 6
+  }
+ },
+ "benchmark_1x5": {
+  "cox_full": 0.6123,
+  "cox_pruned": 0.6119,
+  "coxnet_full": 0.6025,
+  "coxnet_pruned": 0.6028
+ }
+}

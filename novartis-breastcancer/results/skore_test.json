@@ -1,0 +1,20 @@
+{
+ "s1_structured_y": "OK",
+ "s2_custom_metric": "TypeError: _MetricsAccessor.add() takes 2 positional arguments but 3 were given",
+ "s3_checks": "<class 'skore._checks.accessor._ChecksAccessor'>",
+ "s3_check_names": [
+  "add",
+  "available",
+  "help",
+  "remove",
+  "summarize"
+ ],
+ "check_available": "['SKD001 - Potential overfitting', 'SKD002 - Potential underfitting', 'SKD003 - Inconsistent performance across splits', 'SKD004 - High class imbalance', 'SKD005 - Underrepresented classes', 'SKD006 - Coefficient interpretation', 'SKD007 - MDI biased for high-cardinality features', 'SKD008 - Highly correlated input features', 'SKD009 - Model performance vs. HistGradientBoosting baseline', 'SKD010 ",
+ "s4_inspection_names": [
+  "calibration_curve",
+  "coefficients",
+  "help",
+  "impurity_decrease",
+  "permutation_importance"
+ ]
+}
