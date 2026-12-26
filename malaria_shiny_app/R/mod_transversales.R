@@ -558,6 +558,16 @@ mod_transversales_server <- function(id, df = NULL) {
       TRUE
     }
 
+    # Placeholders initiaux des sorties remplies uniquement au clic sur un
+    # bouton « Calculer » ou après chargement (évite l'état .recalculating
+    # permanent au 1er affichage d'un sous-onglet)
+    output$ui_groupes_rp <- shiny::renderUI({ NULL })
+    output$plot_std      <- plotly::renderPlotly({ NULL })
+    output$table_std     <- DT::renderDT({ NULL })
+    output$mh_result_global <- shiny::renderUI({ NULL })
+    output$plot_mh       <- plotly::renderPlotly({ NULL })
+    output$table_mh      <- DT::renderDT({ NULL })
+
     # ── Dépôt d'un jeu de données transversal (même patron que cas-témoin) ──
     # Le fichier est lu et diagnostiqué dès le dépôt ; il devient le jeu de
     # la source « Fichier déposé » au clic sur « Charger ».

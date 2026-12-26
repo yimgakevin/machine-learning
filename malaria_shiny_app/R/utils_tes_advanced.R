@@ -111,24 +111,23 @@ calculate_incidence_density <- function(data) {
   result <- data |>
     dplyr::group_by(bras_traitement) |>
     dplyr::summarise(
-      n_participants = n(),
+      n_participants = dplyr::n(),
       n_cases = sum(premier_episode == 1, na.rm = TRUE),
       person_months = sum(mois_suivi, na.rm = TRUE),
-      person_years = sum(mois_suivi, na.rm = TRUE) / 12,
-      # Incidence pour 1000 personne-mois
-      incidence_per_1000pm = round(
-        1000 * sum(premier_episode == 1, na.rm = TRUE) / sum(mois_suivi, na.rm = TRUE),
-        2
-      ),
-      incidence_per_100pm = round(
-        100 * sum(premier_episode == 1, na.rm = TRUE) / sum(mois_suivi, na.rm = TRUE),
-        4
-      ),
-      incidence_per_100py = round(
-        100 * sum(premier_episode == 1, na.rm = TRUE) / (sum(mois_suivi, na.rm = TRUE) / 12),
-        2
-      ),
       .groups = "drop"
+    ) |>
+    dplyr::mutate(
+      person_years = person_months / 12,
+      # Incidence pour 1000 / 100 personne-mois et 100 personne-années
+      incidence_per_1000pm = ifelse(
+        person_months > 0, round(1000 * n_cases / person_months, 2), NA_real_
+      ),
+      incidence_per_100pm = ifelse(
+        person_months > 0, round(100 * n_cases / person_months, 4), NA_real_
+      ),
+      incidence_per_100py = ifelse(
+        person_years > 0, round(100 * n_cases / person_years, 2), NA_real_
+      )
     )
 
   result
@@ -145,47 +144,59 @@ calculate_incidence_density <- function(data) {
 calculate_rrr <- function(data, placebo_arm = "Placebo") {
   stopifnot(c("bras_traitement", "premier_episode") %in% names(data))
 
-  # Calculer l'incidence pour chaque bras
   incidence_by_arm <- data |>
     dplyr::group_by(bras_traitement) |>
     dplyr::summarise(
       n_cases = sum(premier_episode == 1, na.rm = TRUE),
-      n_total = n(),
-      incidence = sum(premier_episode == 1, na.rm = TRUE) / n(),
+      n_total = dplyr::n(),
       .groups = "drop"
-    )
+    ) |>
+    dplyr::mutate(
+      incidence = ifelse(n_total > 0, n_cases / n_total, NA_real_)
+    ) |>
+    dplyr::arrange(bras_traitement)
 
+  bras <- as.character(incidence_by_arm$bras_traitement)
   # Bras de référence : celui demandé s'il existe, sinon le premier bras
   # présent dans les données (aucun traitement codé en dur).
-  placebo_idx <- which(incidence_by_arm$bras_traitement == placebo_arm)
-  if (length(placebo_idx) == 0) {
-    placebo_arm <- sort(unique(as.character(incidence_by_arm$bras_traitement)))[1]
-    placebo_idx <- which(incidence_by_arm$bras_traitement == placebo_arm)
+  ref <- if (placebo_arm %in% bras) placebo_arm else bras[1]
+  is_ref <- bras == ref
+  inc_ref <- incidence_by_arm$incidence[is_ref][1]
+  n_ref <- incidence_by_arm$n_total[is_ref][1]
+  inc_arm <- incidence_by_arm$incidence
+  n_arm <- incidence_by_arm$n_total
+
+  # RRR non estimable si l'incidence de référence est nulle ou absente
+  estimable_ref <- is.finite(inc_ref) && inc_ref > 0
+  calculable <- !is_ref & estimable_ref & is.finite(inc_arm)
+  rrr <- rep(NA_real_, length(bras))
+  ic_lower <- rep(NA_real_, length(bras))
+  ic_upper <- rep(NA_real_, length(bras))
+  if (any(calculable)) {
+    inc_a <- inc_arm[calculable]
+    n_a <- n_arm[calculable]
+    se <- sqrt(
+      (inc_a * (1 - inc_a) / n_a) +
+        (inc_ref * (1 - inc_ref) / n_ref)
+    )
+    rrr[calculable] <- round(100 * (inc_ref - inc_a) / inc_ref, 1)
+    ic_lower[calculable] <- round(rrr[calculable] - 1.96 * 100 * se, 1)
+    ic_upper[calculable] <- round(rrr[calculable] + 1.96 * 100 * se, 1)
   }
 
-  inc_placebo <- incidence_by_arm$incidence[placebo_idx]
-
-  # Calculer RRR pour chaque bras (vectorisé : ifelse, pas if)
-  result <- incidence_by_arm |>
-    dplyr::mutate(
-      rrr = ifelse(bras_traitement == placebo_arm, NA_real_,
-                   round(100 * (inc_placebo - incidence) / inc_placebo, 1)),
-      # IC 95% approximé (binomial)
-      se_rrr = ifelse(bras_traitement == placebo_arm, NA_real_,
-                      sqrt((incidence * (1 - incidence) / n_total) +
-                           (inc_placebo * (1 - inc_placebo) /
-                            incidence_by_arm$n_total[placebo_idx]))),
-      ic_lower = ifelse(bras_traitement == placebo_arm, NA_real_,
-                        round(100 * (inc_placebo - incidence) / inc_placebo -
-                              1.96 * se_rrr, 1)),
-      ic_upper = ifelse(bras_traitement == placebo_arm, NA_real_,
-                        round(100 * (inc_placebo - incidence) / inc_placebo +
-                              1.96 * se_rrr, 1))
-    ) |>
-    dplyr::select(
-      bras_traitement, incidence, rrr, ic_lower, ic_upper
-    )
-
+  result <- tibble::tibble(
+    bras_traitement = bras,
+    n_total = as.integer(n_arm),
+    n_cases = as.integer(incidence_by_arm$n_cases),
+    incidence = inc_arm,
+    incidence_pct = round(100 * inc_arm, 2),
+    reference = is_ref,
+    rrr = rrr,
+    ic_lower = ic_lower,
+    ic_upper = ic_upper
+  )
+  attr(result, "reference_arm") <- ref
+  attr(result, "estimable") <- estimable_ref
   result
 }
 
@@ -295,27 +306,37 @@ calculate_surveillance_density <- function(data) {
   )
 
   if (!("visites_prevues" %in% names(data))) {
-    data$visites_prevues <- 9  # J0, J1, J2, J3, J7, J14, J21, J28, J42
+    # Schéma actuel : J0, J1, J2, J3, J7, J14, J21, J28 (8 visites), ou le
+    # nombre de jours d'étude distincts portés par l'attribut des visites.
+    n_plan <- 8
+    v <- attr(data, "visites_tes")
+    if (is.data.frame(v) && "jour_etude" %in% names(v)) {
+      n_v <- dplyr::n_distinct(v$jour_etude, na.rm = TRUE)
+      if (is.finite(n_v) && n_v >= 1) n_plan <- as.numeric(n_v)
+    }
+    data$visites_prevues <- n_plan
   }
 
   result <- data |>
     dplyr::group_by(bras_traitement) |>
     dplyr::summarise(
-      n_patients = n(),
+      n_patients = dplyr::n(),
       visites_eff_total = sum(visites_effectuees, na.rm = TRUE),
       visites_prev_total = sum(visites_prevues, na.rm = TRUE),
-      indice_pct = round(
-        100 * sum(visites_effectuees, na.rm = TRUE) /
-        sum(visites_prevues, na.rm = TRUE),
-        1
+      indice_pct = ifelse(
+        sum(visites_prevues, na.rm = TRUE) > 0,
+        round(100 * sum(visites_effectuees, na.rm = TRUE) /
+                sum(visites_prevues, na.rm = TRUE), 1),
+        NA_real_
       ),
-      indice_mean = round(
-        100 * mean(visites_effectuees / visites_prevues, na.rm = TRUE),
-        1
+      indice_mean = ifelse(
+        all(is.na(visites_effectuees) | is.na(visites_prevues)), NA_real_,
+        round(100 * mean(visites_effectuees / visites_prevues, na.rm = TRUE), 1)
       ),
-      indice_sd = round(
-        sd(100 * visites_effectuees / visites_prevues, na.rm = TRUE),
-        1
+      indice_sd = ifelse(
+        sum(!is.na(visites_effectuees / visites_prevues)) > 1,
+        round(sd(100 * visites_effectuees / visites_prevues, na.rm = TRUE), 1),
+        NA_real_
       ),
       .groups = "drop"
     )
@@ -427,31 +448,51 @@ calculate_monthly_churn <- function(data) {
 analyze_differential_censoring <- function(data) {
   stopifnot(c("bras_traitement", "statut_final") %in% names(data))
 
-  dropout_by_arm <- data |>
-    dplyr::group_by(bras_traitement) |>
+  d <- data.frame(
+    bras = as.character(data$bras_traitement),
+    dropout = as.character(data$statut_final) %in% c("LTFU", "Retrait"),
+    stringsAsFactors = FALSE
+  )
+  d <- d[!is.na(d$bras), , drop = FALSE]
+  dropout_by_arm <- d |>
+    dplyr::group_by(bras_traitement = bras) |>
     dplyr::summarise(
-      n = n(),
-      n_dropout = sum(statut_final %in% c("LTFU", "Retrait"), na.rm = TRUE),
-      dropout_pct = round(100 * sum(statut_final %in% c("LTFU", "Retrait"), na.rm = TRUE) / n(), 1),
+      n = dplyr::n(),
+      n_dropout = sum(dropout, na.rm = TRUE),
+      dropout_pct = round(100 * mean(dropout, na.rm = TRUE), 1),
       .groups = "drop"
-    )
+    ) |>
+    as.data.frame()
 
-  # Test chi-carré d'homogénéité
-  dropout_table <- xtabs(
-    n_dropout ~ bras_traitement,
-    data = dropout_by_arm
-  )
-  retained_table <- xtabs(
-    (n - n_dropout) ~ bras_traitement,
-    data = dropout_by_arm
-  )
-  contingency_table <- rbind(dropout_table, retained_table)
+  if (nrow(dropout_by_arm) < 2) {
+    return(list(
+      dropout_by_arm = dropout_by_arm,
+      chi_square_stat = NA_real_,
+      p_value = NA_real_,
+      differential = FALSE,
+      interpretation = "Comparaison impossible (moins de deux bras)"
+    ))
+  }
 
-  chi_test <- chisq.test(contingency_table)
+  # Test chi-carré d'homogénéité des sorties entre bras
+  tab <- table(bras = d$bras, dropout = d$dropout)
+  chi_test <- tryCatch(
+    suppressWarnings(stats::chisq.test(tab)),
+    error = function(e) NULL
+  )
+  if (is.null(chi_test) || is.na(chi_test$statistic)) {
+    return(list(
+      dropout_by_arm = dropout_by_arm,
+      chi_square_stat = NA_real_,
+      p_value = NA_real_,
+      differential = FALSE,
+      interpretation = "Test du chi-deux non calculable"
+    ))
+  }
 
   list(
     dropout_by_arm = dropout_by_arm,
-    chi_square_stat = chi_test$statistic,
+    chi_square_stat = unname(chi_test$statistic),
     p_value = chi_test$p.value,
     differential = chi_test$p.value < 0.05,
     interpretation = if (chi_test$p.value < 0.05) {
@@ -530,6 +571,109 @@ calculate_hemoglobin_gain <- function(data) {
     )
 
   result
+}
+
+
+#' Enrichit la cohorte TES avec les colonnes dérivées des KPI avancés
+#'
+#' `patients_tes` ne stocke que le baseline et l'issue OMS ; les KPI avancés
+#' attendent des agrégats par patient (`visites_effectuees`, `mois_suivi`,
+#' `statut_final`, `premier_episode`, ...). Cette fonction les calcule à partir
+#' de `visites_tes` sans fabriquer de valeurs absentes du schéma.
+#'
+#' @param patients Data frame `patients_tes` (avec `classification` issue de
+#'   `outcomes_tes` si disponible)
+#' @param visites Data frame `visites_tes` (une ligne par patient et visite)
+#' @return Tibble patients enrichi. L'attribut `"visites_tes"` porte les
+#'   visites nettoyées pour les graphiques longitudinaux.
+#' @export
+enrichir_cohorte_tes <- function(patients, visites = NULL) {
+  if (is.null(patients) || !is.data.frame(patients)) return(tibble::tibble())
+  p <- tibble::as_tibble(patients)
+  if (nrow(p) == 0) {
+    attr(p, "visites_tes") <- tibble::tibble()
+    return(p)
+  }
+
+  # Statut final : l'issue OMS prime sur le statut d'inclusion ("actif").
+  if (!"statut_final" %in% names(p)) {
+    cls <- if ("classification" %in% names(p)) as.character(p$classification) else rep(NA_character_, nrow(p))
+    st  <- if ("statut" %in% names(p)) as.character(p$statut) else rep(NA_character_, nrow(p))
+    p$statut_final <- ifelse(!is.na(cls) & nzchar(cls), cls, st)
+  }
+
+  # Variables de stratification attendues par la courbe de survie / RRR.
+  if (!"age_groupe" %in% names(p) && "age_mois" %in% names(p)) {
+    a <- suppressWarnings(as.numeric(p$age_mois))
+    p$age_groupe <- cut(
+      a,
+      breaks = c(-Inf, 11, 23, 59, 179, Inf),
+      labels = c("0-11 mois", "12-23 mois", "24-59 mois", "5-14 ans", "15 ans et +")
+    )
+  }
+  if (!"district_nom" %in% names(p) && "district_id" %in% names(p)) {
+    p$district_nom <- as.character(p$district_id)
+  }
+
+  v <- visites
+  if (is.null(v) || !is.data.frame(v) || nrow(v) == 0 ||
+      !all(c("patient_id", "jour_etude") %in% names(v))) {
+    attr(p, "visites_tes") <- tibble::tibble()
+    return(p)
+  }
+  v <- tibble::as_tibble(v)
+  if (!"present" %in% names(v)) v$present <- TRUE
+  v$present <- !is.na(v$present) & as.logical(v$present)
+  v$jour_etude <- suppressWarnings(as.numeric(v$jour_etude))
+  v <- v[!is.na(v$jour_etude), , drop = FALSE]
+  if ("bras_traitement" %in% names(p) && !"bras_traitement" %in% names(v)) {
+    v$bras_traitement <- p$bras_traitement[match(v$patient_id, p$id)]
+  }
+
+  n_plan <- dplyr::n_distinct(v$jour_etude, na.rm = TRUE)
+  if (!is.finite(n_plan) || n_plan < 1) n_plan <- 8
+
+  ids <- as.character(p$id)
+  vv <- split(v, as.character(v$patient_id))
+
+  res <- lapply(ids, function(id) {
+    d <- vv[[id]]
+    if (is.null(d) || nrow(d) == 0) {
+      return(c(visites = 0, dernier_jour = 0, evenement = 0, delai = 0))
+    }
+    d <- d[order(d$jour_etude), , drop = FALSE]
+    pres <- d$present %in% TRUE
+    dernier <- if (any(pres)) max(d$jour_etude[pres], na.rm = TRUE) else 0
+    evenement <- 0
+    delai <- dernier
+    if ("parasitemie" %in% names(d)) {
+      pos <- suppressWarnings(as.numeric(d$parasitemie))
+      vu_negatif <- FALSE
+      for (i in seq_along(pos)) {
+        if (is.na(pos[i])) next
+        if (pos[i] <= 0) {
+          vu_negatif <- TRUE
+        } else if (vu_negatif) {
+          evenement <- 1
+          delai <- d$jour_etude[i]
+          break
+        }
+      }
+    }
+    c(visites = sum(pres, na.rm = TRUE), dernier_jour = dernier,
+      evenement = evenement, delai = delai)
+  })
+  m <- do.call(rbind, res)
+  p$visites_effectuees <- as.numeric(m[, "visites"])
+  # 28 jours de traitement standard : chaque visite observée couvre sa part
+  # du schéma planifié (8 visites J0-J28 dans le schéma actuel).
+  p$doses_administrees <- 28 * p$visites_effectuees / n_plan
+  p$mois_suivi <- as.numeric(m[, "dernier_jour"]) / 30.4375
+  p$premier_episode <- as.integer(m[, "evenement"])
+  p$delai_premier_episode <- as.numeric(m[, "delai"])
+
+  attr(p, "visites_tes") <- v
+  p
 }
 
 

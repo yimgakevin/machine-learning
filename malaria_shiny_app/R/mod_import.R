@@ -891,7 +891,15 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     # SORTIES : aperçu, reconnaissance, mapping, validation
     # ------------------------------------------------------------------
     output$preview_table <- DT::renderDT({
-      shiny::req(data_mapped())
+      if (is.null(data_mapped())) {
+        return(DT::datatable(
+          data.frame(Message = paste0(
+            "Aucun fichier analysé — sélectionnez un fichier puis cliquez ",
+            "sur « Analyser le fichier » pour afficher l'aperçu."),
+            check.names = FALSE),
+          rownames = FALSE, options = list(dom = "t", ordering = FALSE)
+        ))
+      }
       DT::datatable(
         head(mapping_applique(), 200),
         options = list(pageLength = 10, scrollX = TRUE, scrollY = "400px"),
@@ -921,7 +929,13 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     })
 
     output$compat_ui <- shiny::renderUI({
-      df <- shiny::req(data_raw())
+      df <- data_raw()
+      if (is.null(df)) {
+        return(shiny::div(class = "alert alert-light border",
+          shiny::icon("info-circle"),
+          " Sélectionnez un fichier puis cliquez sur « Analyser le fichier » ",
+          "pour afficher le rapport de compatibilité."))
+      }
       ev <- tryCatch(evaluer_compatibilite(df),
                      error = function(e) NULL)
       ui_rapport_compatibilite(ev)
@@ -929,7 +943,12 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
 
     output$recon_ui <- shiny::renderUI({
       info <- detection_info()
-      shiny::req(info)
+      if (is.null(info)) {
+        return(shiny::div(class = "alert alert-light border",
+          shiny::icon("info-circle"),
+          " Sélectionnez un fichier puis cliquez sur « Analyser le fichier » ",
+          "pour afficher la reconnaissance des variables."))
+      }
       couleur_taux <- if (info$taux_reconnaissance >= 80) "success" else
                       if (info$taux_reconnaissance >= 50) "warning" else "danger"
 
@@ -1001,7 +1020,12 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
     output$manual_mapping_ui <- shiny::renderUI({
       df   <- data_raw()
       info <- detection_info()
-      shiny::req(df, info)
+      if (is.null(df) || is.null(info)) {
+        return(shiny::div(class = "alert alert-light border",
+          shiny::icon("info-circle"),
+          " Sélectionnez un fichier puis cliquez sur « Analyser le fichier » ",
+          "pour afficher le mapping manuel des colonnes non reconnues."))
+      }
 
       if (length(info$colonnes_inconnues) == 0) {
         return(shiny::div(class = "alert alert-success",
@@ -1067,7 +1091,12 @@ mod_import_server <- function(id, con, on_import = NULL, rv_global = NULL) {
 
     output$validation_ui <- shiny::renderUI({
       df <- data_mapped()
-      shiny::req(df)
+      if (is.null(df)) {
+        return(shiny::div(class = "alert alert-light border",
+          shiny::icon("info-circle"),
+          " Sélectionnez un fichier puis cliquez sur « Analyser le fichier » ",
+          "pour afficher la validation avant import."))
+      }
 
       items <- list()
 

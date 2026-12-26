@@ -544,6 +544,23 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     # état .recalculating permanent.
     output$table_desc <- DT::renderDT({ NULL })
 
+    # Placeholders initiaux des sorties remplies uniquement au clic sur un
+    # bouton « Calculer » (évite l'état .recalculating permanent au 1er affichage)
+    output$or_brut_result    <- shiny::renderUI({ NULL })
+    output$table_2x2         <- DT::renderDT({ NULL })
+    output$plot_or_brut      <- plotly::renderPlotly({ NULL })
+    output$plot_forest       <- plotly::renderPlotly({ NULL })
+    output$logit_fit_info    <- shiny::renderUI({ NULL })
+    output$table_or_ajuste   <- DT::renderDT({ NULL })
+    output$plot_forest_ajuste <- plotly::renderPlotly({ NULL })
+    output$mcnemar_result    <- shiny::renderUI({ NULL })
+    output$roc_auc_badge     <- shiny::renderUI({ NULL })
+    output$plot_roc          <- plotly::renderPlotly({ NULL })
+    output$fisher_result     <- shiny::renderUI({ NULL })
+    output$evalue_result     <- shiny::renderUI({ NULL })
+    output$plot_evalue       <- plotly::renderPlotly({ NULL })
+    output$par_result        <- shiny::renderUI({ NULL })
+
     # ── Dépôt d'un jeu de données cas-témoins ───────────────────────────────
     # Le fichier est lu et contrôlé dès le dépôt ; il devient le jeu de la
     # source « Données importées » au clic sur « Charger ». Tout le traitement
