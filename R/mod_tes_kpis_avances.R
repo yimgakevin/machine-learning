@@ -353,7 +353,10 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     }
     nb_sites <- function(data) {
       cs <- colonne_site(data)
-      if (nrow(data) == 0 || is.na(cs)) 0L else dplyr::n_distinct(data[[cs]])
+      if (nrow(data) == 0 || is.na(cs)) return(NA_integer_)
+      x <- as.character(data[[cs]])
+      if (!any(!is.na(x) & nzchar(trimws(x)))) return(NA_integer_)
+      dplyr::n_distinct(x[!is.na(x) & nzchar(trimws(x))])
     }
 
     fmt_num <- function(x, digits = 1) {
@@ -439,11 +442,12 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     # KPI 1: Total inclus
     output$kpi_total_inclus <- shiny::renderUI({
       data <- reactive_data()
+      n <- nrow(data)
       kpi_box(
-        value = nrow(data),
+        value = if (n == 0) NA_integer_ else n,
         subtitle = "Patients inclus",
         icon = shiny::icon("users"),
-        color = "primary",
+        color = if (n == 0) "secondary" else "primary",
         href = NULL
       )
     })
@@ -455,8 +459,13 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         ratio_text <- "N/D"
         color <- "secondary"
       } else {
-        by_arm <- table(data$bras_traitement)
-        if (length(by_arm) > 1) {
+        br <- as.character(data$bras_traitement)
+        br <- br[!is.na(br) & nzchar(trimws(br))]
+        by_arm <- table(br)
+        if (length(by_arm) == 0) {
+          ratio_text <- "N/D"
+          color <- "secondary"
+        } else if (length(by_arm) > 1) {
           ratio_text <- paste(as.integer(by_arm), collapse = ":")
           cv <- stats::sd(as.numeric(by_arm)) / mean(as.numeric(by_arm))
           color <- if (!is.finite(cv)) "secondary"
@@ -546,19 +555,23 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         para = suppressWarnings(as.numeric(data$parasitemie_j0)),
         hb = if ("hemoglobine_j0" %in% names(data)) suppressWarnings(as.numeric(data$hemoglobine_j0)) else NA_real_,
         temp = if ("temperature_j0" %in% names(data)) suppressWarnings(as.numeric(data$temperature_j0)) else NA_real_,
-        danger = if ("signes_danger_j0" %in% names(data)) as.logical(data$signes_danger_j0) else NA,
+        danger = if ("signes_danger_j0" %in% names(data)) dash_oui(data$signes_danger_j0) else NA,
         stringsAsFactors = FALSE
       )
       d <- d[!is.na(d$bras), , drop = FALSE]
       if (nrow(d) == 0) return(NULL)
+      moy_ou_nd <- function(v, digits = 1) {
+        v <- suppressWarnings(as.numeric(v))
+        if (all(is.na(v))) "N/D" else fmt_num(mean(v, na.rm = TRUE), digits)
+      }
       res <- lapply(sort(unique(d$bras)), function(b) {
         x <- d[d$bras == b, , drop = FALSE]
         data.frame(
           Bras = b,
           N = nrow(x),
-          "Parasitémie moy. J0 (p/µL)" = fmt_int(mean(x$para, na.rm = TRUE)),
-          "Hb moy. J0 (g/dL)" = fmt_num(mean(x$hb, na.rm = TRUE), 1),
-          "Temp. moy. J0 (°C)" = fmt_num(mean(x$temp, na.rm = TRUE), 1),
+          "Parasitémie moy. J0 (p/µL)" = moy_ou_nd(x$para, 0),
+          "Hb moy. J0 (g/dL)" = moy_ou_nd(x$hb, 1),
+          "Temp. moy. J0 (°C)" = moy_ou_nd(x$temp, 1),
           "Signes danger J0 (%)" = if (all(is.na(x$danger))) "N/D" else paste0(fmt_num(100 * mean(x$danger, na.rm = TRUE), 1), "%"),
           check.names = FALSE, stringsAsFactors = FALSE
         )
@@ -627,7 +640,8 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     output$kpi_person_time <- shiny::renderUI({
       data <- reactive_data()
       person_months <- if (nrow(data) > 0 && "mois_suivi" %in% names(data)) {
-        sum(suppressWarnings(as.numeric(data$mois_suivi)), na.rm = TRUE)
+        pm <- suppressWarnings(as.numeric(data$mois_suivi))
+        if (all(is.na(pm))) NA_real_ else sum(pm, na.rm = TRUE)
       } else NA_real_
 
       kpi_box(
@@ -645,13 +659,16 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       incidence_txt <- "N/D"
       if (nrow(data) > 0 &&
           all(c("premier_episode", "mois_suivi") %in% names(data))) {
-        n_cases <- sum(suppressWarnings(as.numeric(data$premier_episode)) == 1,
-                       na.rm = TRUE)
-        person_months <- sum(suppressWarnings(as.numeric(data$mois_suivi)),
-                             na.rm = TRUE)
-        if (is.finite(person_months) && person_months > 0) {
-          incidence_txt <- paste0(fmt_num(100 * n_cases / person_months, 2),
-                                  " cas/100 PM")
+        pe <- suppressWarnings(as.numeric(data$premier_episode))
+        pm <- suppressWarnings(as.numeric(data$mois_suivi))
+        ok <- !is.na(pe) & !is.na(pm)
+        if (any(ok)) {
+          n_cases <- sum(pe[ok] == 1)
+          person_months <- sum(pm[ok])
+          if (is.finite(person_months) && person_months > 0) {
+            incidence_txt <- paste0(fmt_num(100 * n_cases / person_months, 2),
+                                    " cas/100 PM")
+          }
         }
       }
 
@@ -681,7 +698,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
             rrr_txt <- paste0(fmt_num(mean(vals), 1), "%")
             couleur <- if (mean(vals) > 0) "success" else "warning"
           } else {
-            ref_txt <- paste0(ref_txt, " : non estimable (0 cas réf.)")
+            ref_txt <- paste0(ref_txt, " : non estimable (données insuffisantes)")
           }
         }
       }
@@ -759,7 +776,7 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       rrr_lab <- ifelse(
         rrr_reel$reference, "Référence",
         ifelse(is.na(rrr_reel$rrr) | !is.finite(rrr_reel$rrr),
-               "Non estimable (0 cas réf.)",
+               "Non estimable (données insuffisantes)",
                paste0(fmt_num(rrr_reel$rrr, 1), " % [",
                       fmt_num(rrr_reel$ic_lower, 1), " ; ",
                       fmt_num(rrr_reel$ic_upper, 1), " ]"))
@@ -883,12 +900,13 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       data <- reactive_data()
       tct_txt <- "N/D"
       if (nrow(data) > 0 && "doses_administrees" %in% names(data)) {
-        doses_admin <- sum(
-          suppressWarnings(as.numeric(data$doses_administrees)), na.rm = TRUE
-        )
-        doses_prev <- nrow(data) * 28
-        tct <- if (doses_prev > 0) 100 * doses_admin / doses_prev else NA_real_
-        if (is.finite(tct)) tct_txt <- paste0(fmt_num(tct, 1), "%")
+        doses_v <- suppressWarnings(as.numeric(data$doses_administrees))
+        if (any(!is.na(doses_v))) {
+          doses_admin <- sum(doses_v, na.rm = TRUE)
+          doses_prev <- sum(!is.na(doses_v)) * 28
+          tct <- if (doses_prev > 0) 100 * doses_admin / doses_prev else NA_real_
+          if (is.finite(tct)) tct_txt <- paste0(fmt_num(tct, 1), "%")
+        }
       }
 
       kpi_box(
@@ -906,12 +924,13 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       n_plan <- n_visites_planifiees()
       indice_txt <- "N/D"
       if (nrow(data) > 0 && "visites_effectuees" %in% names(data)) {
-        visites_eff <- sum(
-          suppressWarnings(as.numeric(data$visites_effectuees)), na.rm = TRUE
-        )
-        visites_prev <- nrow(data) * n_plan
-        indice <- if (visites_prev > 0) 100 * visites_eff / visites_prev else NA_real_
-        if (is.finite(indice)) indice_txt <- paste0(fmt_num(indice, 1), "%")
+        vis_v <- suppressWarnings(as.numeric(data$visites_effectuees))
+        if (any(!is.na(vis_v))) {
+          visites_eff <- sum(vis_v, na.rm = TRUE)
+          visites_prev <- sum(!is.na(vis_v)) * n_plan
+          indice <- if (visites_prev > 0) 100 * visites_eff / visites_prev else NA_real_
+          if (is.finite(indice)) indice_txt <- paste0(fmt_num(indice, 1), "%")
+        }
       }
 
       kpi_box(
@@ -927,7 +946,8 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     output$kpi_ae_total <- shiny::renderUI({
       v <- visites_presentes()
       n <- if (!is.null(v) && "fievre" %in% names(v)) {
-        sum(v$fievre %in% TRUE, na.rm = TRUE)
+        f <- dash_oui(v$fievre)
+        if (all(is.na(f))) NA_integer_ else as.integer(sum(f %in% TRUE))
       } else NA_integer_
 
       kpi_box(
@@ -943,7 +963,8 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     output$kpi_sae_total <- shiny::renderUI({
       v <- visites_presentes()
       n <- if (!is.null(v) && "signes_danger" %in% names(v)) {
-        sum(v$signes_danger %in% TRUE, na.rm = TRUE)
+        dg <- dash_oui(v$signes_danger)
+        if (all(is.na(dg))) NA_integer_ else as.integer(sum(dg %in% TRUE))
       } else NA_integer_
 
       kpi_box(
@@ -974,12 +995,12 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       agg <- d |>
         dplyr::group_by(bras) |>
         dplyr::summarise(
-          n = dplyr::n(),
+          n = sum(!is.na(doses)),
           doses_obs = sum(doses, na.rm = TRUE),
           .groups = "drop"
         ) |>
         dplyr::mutate(
-          tct = ifelse(doses_obs > 0, 100 * doses_obs / (n * 28), NA_real_)
+          tct = ifelse(n > 0, 100 * doses_obs / (n * 28), NA_real_)
         ) |>
         dplyr::filter(is.finite(tct)) |>
         dplyr::arrange(bras) |>
@@ -1023,12 +1044,12 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       agg <- d |>
         dplyr::group_by(bras) |>
         dplyr::summarise(
-          n = dplyr::n(),
+          n = sum(!is.na(visites)),
           visites_obs = sum(visites, na.rm = TRUE),
           .groups = "drop"
         ) |>
         dplyr::mutate(
-          indice = ifelse(visites_obs > 0, 100 * visites_obs / (n * n_plan), NA_real_)
+          indice = ifelse(n > 0, 100 * visites_obs / (n * n_plan), NA_real_)
         ) |>
         dplyr::filter(is.finite(indice)) |>
         dplyr::arrange(bras) |>
@@ -1070,15 +1091,19 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
         n <- nrow(x)
         fievre_lab <- "N/D"
         if ("fievre" %in% names(x)) {
-          f <- as.logical(x$fievre) %in% TRUE
-          fievre_lab <- paste0(sum(f, na.rm = TRUE), " (",
-                               fmt_num(100 * mean(f, na.rm = TRUE), 1), "%)")
+          f <- dash_oui(x$fievre)
+          if (any(!is.na(f))) {
+            fievre_lab <- paste0(sum(f %in% TRUE), " (",
+                                 fmt_num(100 * mean(f, na.rm = TRUE), 1), "%)")
+          }
         }
         danger_lab <- "N/D"
         if ("signes_danger" %in% names(x)) {
-          dg <- as.logical(x$signes_danger) %in% TRUE
-          danger_lab <- paste0(sum(dg, na.rm = TRUE), " (",
-                               fmt_num(100 * mean(dg, na.rm = TRUE), 1), "%)")
+          dg <- dash_oui(x$signes_danger)
+          if (any(!is.na(dg))) {
+            danger_lab <- paste0(sum(dg %in% TRUE), " (",
+                                 fmt_num(100 * mean(dg, na.rm = TRUE), 1), "%)")
+          }
         }
         temp_lab <- "N/D"
         if ("temperature" %in% names(x)) {
@@ -1107,8 +1132,11 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       retention_txt <- "N/D"
       if (nrow(data) > 0 && "statut_final" %in% names(data)) {
         st <- as.character(data$statut_final)
-        n_ret <- sum(st %in% c("ACPR", "ETF", "LCF", "LPF"), na.rm = TRUE)
-        retention_txt <- paste0(fmt_num(100 * n_ret / nrow(data), 1), "%")
+        ok <- !is.na(st) & nzchar(trimws(st))
+        if (any(ok)) {
+          n_ret <- sum(st[ok] %in% c("ACPR", "ETF", "LCF", "LPF"))
+          retention_txt <- paste0(fmt_num(100 * n_ret / sum(ok), 1), "%")
+        }
       }
 
       kpi_box(
@@ -1125,11 +1153,12 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       data <- reactive_data()
       churn_txt <- "N/D"
       if (nrow(data) > 0 && "statut_final" %in% names(data)) {
-        n_drop <- sum(
-          as.character(data$statut_final) %in% c("LTFU", "Retrait"),
-          na.rm = TRUE
-        )
-        churn_txt <- paste0(fmt_num(100 * n_drop / nrow(data), 1), "%")
+        st <- as.character(data$statut_final)
+        ok <- !is.na(st) & nzchar(trimws(st))
+        if (any(ok)) {
+          n_drop <- sum(st[ok] %in% c("LTFU", "Retrait"))
+          churn_txt <- paste0(fmt_num(100 * n_drop / sum(ok), 1), "%")
+        }
       }
 
       kpi_box(
@@ -1147,12 +1176,14 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
       censure_txt <- "N/D"
       if (nrow(data) > 0 &&
           all(c("bras_traitement", "statut_final") %in% names(data))) {
+        st <- as.character(data$statut_final)
+        br <- as.character(data$bras_traitement)
+        ok <- !is.na(br) & !is.na(st) & nzchar(trimws(st))
         d <- data.frame(
-          bras = as.character(data$bras_traitement),
-          dropout = as.character(data$statut_final) %in% c("LTFU", "Retrait"),
+          bras = br[ok],
+          dropout = st[ok] %in% c("LTFU", "Retrait"),
           stringsAsFactors = FALSE
         )
-        d <- d[!is.na(d$bras), , drop = FALSE]
         if (nrow(d) > 0) {
           att <- d |>
             dplyr::group_by(bras) |>
@@ -1181,7 +1212,8 @@ mod_tes_kpis_avances_server <- function(id, reactive_data) {
     output$kpi_ltfu <- shiny::renderUI({
       data <- reactive_data()
       ltfu_n <- if (nrow(data) > 0 && "statut_final" %in% names(data)) {
-        sum(as.character(data$statut_final) == "LTFU", na.rm = TRUE)
+        st <- as.character(data$statut_final)
+        if (all(is.na(st))) NA_integer_ else sum(st == "LTFU", na.rm = TRUE)
       } else NA_integer_
 
       kpi_box(

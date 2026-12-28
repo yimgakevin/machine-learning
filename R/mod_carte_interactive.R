@@ -258,26 +258,28 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
       logger::log_info("[CARTO] dessin: mode={mode}")
 
       if (mode %in% c("choroplethe_districts", "choroplethe")) {
+        fmt_n <- function(x) ifelse(is.na(x), "—", scales::comma(x))
+        fmt_p <- function(x) ifelse(is.na(x), "—", paste0(round(x, 1), "%"))
         if (mode == "choroplethe_districts") {
           domaine <- switch(var, pos = sf$Positifs, consult = sf$Consultations,
                             tpr = sf$Tpr, deces = sf$Deces)
           nom_zone <- "NAME_2"
           popup <- paste0(
             "<b>", echapper_html(sf[[nom_zone]]), "</b><br>",
-            "Consultations : ", echapper_html(scales::comma(sf$Consultations)), "<br>",
-            "Cas confirmés : ", echapper_html(scales::comma(sf$Positifs)), "<br>",
-            "TPR : ",
-            ifelse(is.na(sf$Tpr), "—", paste0(echapper_html(sf$Tpr), "%")), "<br>",
-            "Décès : ", echapper_html(scales::comma(sf$Deces))
+            "Consultations : ", echapper_html(fmt_n(sf$Consultations)), "<br>",
+            "Cas confirmés : ", echapper_html(fmt_n(sf$Positifs)), "<br>",
+            "TPR : ", echapper_html(fmt_p(sf$Tpr)), "<br>",
+            "Décès : ", echapper_html(fmt_n(sf$Deces))
           )
         } else {
           domaine <- switch(var, pos = sf$cas_confirmes, consult = sf$consultations,
                             tpr = 100 * sf$tpr_moyen, deces = sf$deces)
           nom_zone <- "COUNTRY"
-          popup <- glue::glue(
-            "<b>{echapper_html(sf$COUNTRY)}</b><br>Cas confirmés : ",
-            "{scales::comma(sf$cas_confirmes)}<br>Décès : ",
-            "{scales::comma(sf$deces)}<br>TPR : {round(100*sf$tpr_moyen, 1)}%"
+          popup <- paste0(
+            "<b>", echapper_html(sf$COUNTRY), "</b><br>",
+            "Cas confirmés : ", echapper_html(fmt_n(sf$cas_confirmes)), "<br>",
+            "Décès : ", echapper_html(fmt_n(sf$deces)), "<br>",
+            "TPR : ", echapper_html(fmt_p(100 * sf$tpr_moyen))
           )
         }
         # Zones sans aucune observation (0 consultation) : grisées (NA) pour
@@ -307,22 +309,26 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
                              title = var_label)
 
         # info latérale (noms de colonnes différents selon le niveau)
+        somme_ou_nd <- function(x) {
+          if (is.null(x)) return("—")
+          x <- suppressWarnings(as.numeric(x))
+          if (length(x) == 0 || all(is.na(x))) "—" else
+            scales::comma(sum(x, na.rm = TRUE))
+        }
         nb_zones <- if (mode == "choroplethe_districts")
           sum(sf$Consultations > 0, na.rm = TRUE) else
           sum(!is.na(sf$consultations) & sf$consultations > 0)
         nb_consult <- if (mode == "choroplethe_districts")
-          sum(sf$Consultations, na.rm = TRUE) else
-          sum(sf$consultations, na.rm = TRUE)
+          somme_ou_nd(sf$Consultations) else somme_ou_nd(sf$consultations)
         nb_pos <- if (mode == "choroplethe_districts")
-          sum(sf$Positifs, na.rm = TRUE) else sum(sf$cas_confirmes, na.rm = TRUE)
+          somme_ou_nd(sf$Positifs) else somme_ou_nd(sf$cas_confirmes)
         output$map_info <- shiny::renderUI({
           shiny::tagList(
             shiny::p(shiny::strong("Mode : "),
               if (mode == "choroplethe_districts") "Choroplèthe districts" else "Choroplèthe pays"),
             shiny::p(shiny::strong("Zones couvertes : "), scales::comma(nb_zones)),
-            shiny::p(shiny::strong("Observations cartographiées : "),
-                     scales::comma(nb_consult)),
-            shiny::p(shiny::strong("Cas confirmés : "), scales::comma(nb_pos)),
+            shiny::p(shiny::strong("Observations cartographiées : "), nb_consult),
+            shiny::p(shiny::strong("Cas confirmés : "), nb_pos),
             shiny::p(class = "text-muted small",
               "Jointure spatiale point-dans-polygone (GADM). Les zones sans observation sont grisées.")
           )
@@ -407,9 +413,7 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
         # ── Points + clusters + heatmap ────────────────────────────────────────
         geo <- geo_filtre()
         shiny::req(geo)
-        pos <- if ("cas_positif" %in% names(geo)) as.numeric(geo$cas_positif %in% 1) else
-          as.numeric(dash_positif(geo[[dash_col(geo, c("test_TDR", "tdr"))]]) |
-                       dash_positif(geo[[dash_col(geo, c("goutte_epaisse"))]]))
+        pos <- as.numeric(dash_est_positif(geo))
         geo$pos_num <- pos
 
         pal <- leaflet::colorNumeric("YlOrRd", domain = c(0, 1), na.color = "#dddddd")
@@ -419,25 +423,34 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
             lng = ~longitude, lat = ~latitude,
             radius = 6, color = ~pal(pos_num),
             fillColor = ~pal(pos_num), fillOpacity = 0.75,
-            popup = paste0(
-              "<b>", echapper_html(geo$district_nom %||% ""), "</b><br>",
-              "Date : ", echapper_html(as.character(geo$date)), "<br>",
-              "TDR : ", echapper_html(geo$test_TDR %||% "-"), "<br>",
-              "Âge : ", echapper_html(geo$age %||% "-")
-            ),
+            popup = {
+              val_ou_tiret <- function(x) {
+                if (is.null(x)) return(rep("—", nrow(geo)))
+                ifelse(is.na(x), "—", as.character(x))
+              }
+              paste0(
+                "<b>", echapper_html(val_ou_tiret(geo$district_nom)), "</b><br>",
+                "Date : ", echapper_html(val_ou_tiret(geo$date)), "<br>",
+                "TDR : ", echapper_html(val_ou_tiret(geo$test_TDR)), "<br>",
+                "Âge : ", echapper_html(val_ou_tiret(geo$age))
+              )
+            },
             clusterOptions = if (show_clusters) {
               leaflet::markerClusterOptions()
             } else NULL
           )
 
         if (show_heatmap) {
-          proxy <- proxy |>
-            leaflet.extras::addHeatmap(
-              lng = geo$longitude, lat = geo$latitude,
-              intensity = geo$pos_num + 0.2,
-              blur = 20, max = 0.6, radius = 22,
-              group = "heatmap"
-            )
+          hm <- geo[!is.na(geo$pos_num), , drop = FALSE]
+          if (nrow(hm) > 0) {
+            proxy <- proxy |>
+              leaflet.extras::addHeatmap(
+                lng = hm$longitude, lat = hm$latitude,
+                intensity = hm$pos_num + 0.2,
+                blur = 20, max = 0.6, radius = 22,
+                group = "heatmap"
+              )
+          }
         }
         proxy |>
           leaflet::addLegend("bottomright", pal = pal,
@@ -449,7 +462,8 @@ mod_carte_interactive_server <- function(id, df, con, rv_global = NULL) {
           shiny::tagList(
             shiny::p(shiny::strong("Mode : "), "Points (observations)"),
             shiny::p(shiny::strong("Points affichés : "), scales::comma(nrow(geo))),
-            shiny::p(shiny::strong("Positifs : "), scales::comma(sum(pos, na.rm = TRUE))),
+            shiny::p(shiny::strong("Positifs : "),
+              if (all(is.na(pos))) "—" else scales::comma(sum(pos, na.rm = TRUE))),
             shiny::p(class = "text-muted small",
               if (show_heatmap) "Carte de chaleur activée (intensité = cas positifs).",
               if (show_clusters) "Points clusterisés pour la lisibilité.")

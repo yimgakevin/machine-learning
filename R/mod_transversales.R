@@ -674,8 +674,12 @@ mod_transversales_server <- function(id, df = NULL) {
     # ── KPIs globaux ──────────────────────────────────────────────────────
     prev_globale <- shiny::reactive({
       d <- rv$data; v <- input$var_cas
-      if (is.null(d) || is.null(v) || !v %in% names(d)) return(NULL)
-      n <- nrow(d); x <- sum(d[[v]] == 1, na.rm = TRUE)
+      if (is.null(d) || nrow(d) == 0 || is.null(v) || !v %in% names(d))
+        return(NULL)
+      pos <- .dash_pos_vect(d[[v]])
+      if (all(is.na(pos))) return(NULL)
+      ok <- !is.na(pos)
+      n <- sum(ok); x <- sum(pos[ok])
       ic <- ic_wilson(x, n)
       list(n = n, x = x, prev = ic["estimate"]*100,
            lo = ic["lower"]*100, hi = ic["upper"]*100)
@@ -683,7 +687,7 @@ mod_transversales_server <- function(id, df = NULL) {
 
     output$kpi_n <- shiny::renderUI({
       d <- rv$data
-      n <- if (!is.null(d)) nrow(d) else 0
+      n <- if (!is.null(d)) nrow(d) else "—"
       kpi_box(n, "Participants", icon = shiny::icon("users"),
                            color = "primary", width = 12)
     })
@@ -713,12 +717,13 @@ mod_transversales_server <- function(id, df = NULL) {
     # retour unique (n_pos, groupe nommé), insensible aux variantes.
     calc_prev_local <- function(d, groupe = NULL, methode = "wilson") {
       ligne <- function(dd) {
-        n <- nrow(dd); x <- sum(dd$.cas, na.rm = TRUE)
-        ic <- if (identical(methode, "clopper_pearson") && n > 0) {
+        n <- nrow(dd)
+        x <- if (all(is.na(dd$.cas))) NA_real_ else sum(dd$.cas, na.rm = TRUE)
+        ic <- if (n == 0 || is.na(x)) {
+          c(NA_real_, NA_real_, NA_real_)
+        } else if (identical(methode, "clopper_pearson")) {
           bt <- stats::binom.test(x, n)
           c(100 * x / n, 100 * bt$conf.int[1], 100 * bt$conf.int[2])
-        } else if (n == 0 || is.na(x)) {
-          c(NA_real_, NA_real_, NA_real_)
         } else {
           z <- stats::qnorm(0.975); p <- x / n; den <- 1 + z^2 / n
           cen <- (p + z^2 / (2 * n)) / den
@@ -746,11 +751,19 @@ mod_transversales_server <- function(id, df = NULL) {
         "Sélectionnez une variable de cas (onglet Prévalence)."))
       shiny::validate(shiny::need(vc %in% names(d),
         "Variable de cas absente des données chargées."))
-      est_cas <- if (is.numeric(d[[vc]])) d[[vc]] == 1
-                 else tolower(as.character(d[[vc]])) %in%
-                   c("1", "true", "cas", "oui", "positif", "positive")
-      est_cas[is.na(est_cas)] <- FALSE
-      n_cas <- sum(est_cas); n_non <- sum(!est_cas)
+      brut <- if (is.character(d[[vc]])) {
+        s <- tolower(trimws(as.character(d[[vc]])))
+        ifelse(!is.na(s) & nzchar(s),
+               s %in% c("1", "true", "cas", "oui", "positif", "positive"),
+               NA)
+      } else .dash_pos_vect(d[[vc]])
+      shiny::validate(shiny::need(
+        any(!is.na(brut)),
+        "Variable de cas entièrement vide : comparaison cas / non-cas impossible."
+      ))
+      est_cas <- brut %in% TRUE
+      est_non <- brut %in% FALSE
+      n_cas <- sum(est_cas); n_non <- sum(est_non)
       txt_prop <- function(xx) {
         xx <- as.character(xx); xx <- xx[!is.na(xx)]
         if (!length(xx)) return("—")
@@ -759,25 +772,30 @@ mod_transversales_server <- function(id, df = NULL) {
         paste0(names(pr), " : ", round(100 * as.numeric(pr), 1), "%",
                collapse = " ; ")
       }
+      fmt_num <- function(xx) {
+        xx <- suppressWarnings(as.numeric(xx))
+        if (length(xx) == 0 || all(is.na(xx))) return("—")
+        m <- round(mean(xx, na.rm = TRUE), 2)
+        s <- if (sum(!is.na(xx)) < 2) "—" else round(stats::sd(xx, na.rm = TRUE), 2)
+        paste0(m, " ± ", s)
+      }
       lignes <- lapply(setdiff(names(d), vc), function(col) {
         x <- d[[col]]
         if (is.numeric(x) && length(unique(na.omit(x))) > 10) {
           p <- tryCatch(
-            suppressWarnings(stats::wilcox.test(x[est_cas], x[!est_cas])$p.value),
+            suppressWarnings(stats::wilcox.test(x[est_cas], x[est_non])$p.value),
             error = function(e) NA_real_)
           data.frame(Variable = col, Type = "Continue",
-            Cas = paste0(round(mean(x[est_cas], na.rm = TRUE), 2), " ± ",
-                         round(stats::sd(x[est_cas], na.rm = TRUE), 2)),
-            Non_cas = paste0(round(mean(x[!est_cas], na.rm = TRUE), 2), " ± ",
-                             round(stats::sd(x[!est_cas], na.rm = TRUE), 2)),
+            Cas = fmt_num(x[est_cas]),
+            Non_cas = fmt_num(x[est_non]),
             p_value = p, stringsAsFactors = FALSE)
         } else {
           p <- tryCatch(
             suppressWarnings(stats::chisq.test(
-              table(as.character(x), est_cas))$p.value),
+              table(as.character(x), brut))$p.value),
             error = function(e) NA_real_)
           data.frame(Variable = col, Type = "Catégorielle",
-            Cas = txt_prop(x[est_cas]), Non_cas = txt_prop(x[!est_cas]),
+            Cas = txt_prop(x[est_cas]), Non_cas = txt_prop(x[est_non]),
             p_value = p, stringsAsFactors = FALSE)
         }
       })
@@ -812,13 +830,22 @@ mod_transversales_server <- function(id, df = NULL) {
       d   <- rv$data
       v   <- input$var_cas
       shiny::validate(shiny::need(v, "Sélectionnez une variable de cas."))
-      d$.cas <- as.integer(d[[v]] == 1)
+      shiny::validate(shiny::need(v %in% names(d),
+        "Variable de cas absente des données chargées."))
+      cas_v <- as.integer(.dash_pos_vect(d[[v]]))
+      shiny::validate(shiny::need(any(!is.na(cas_v)),
+        "Variable de cas entièrement vide : prévalence non calculable."))
+      d$.cas <- cas_v
 
       grp <- if (isTRUE(input$stratifier) && !is.null(input$var_strate) &&
                    input$var_strate %in% names(d))
         input$var_strate else NULL
 
       res <- calc_prev_local(d, grp, methode = input$methode_ic %||% "wilson")
+      shiny::validate(shiny::need(
+        nrow(res) > 0 && any(!is.na(res$prevalence)),
+        "Aucune prévalence calculable : cas ou strate non renseignés."
+      ))
       list(res = res, grp = grp)
     })
 
@@ -892,8 +919,17 @@ mod_transversales_server <- function(id, df = NULL) {
           " Sélectionnez une variable de grappe (ex. district)."))
       }
       vc <- input$var_cas
-      mesure <- if (!is.null(vc) && vc %in% names(d)) d[[vc]] else rep(1, nrow(d))
-      res <- deff_grappes(mesure, d[[vg]])
+      if (is.null(vc) || !vc %in% names(d)) {
+        return(shiny::div(class = "alert alert-info",
+          " Sélectionnez la variable de cas."))
+      }
+      mesure <- .dash_pos_vect(d[[vc]])
+      ok <- !is.na(mesure) & !is.na(d[[vg]])
+      if (!any(ok)) {
+        return(shiny::div(class = "alert alert-info",
+          " Variable de cas ou de grappe non renseignée : DEFF non calculable."))
+      }
+      res <- deff_grappes(as.integer(mesure[ok]), d[[vg]][ok])
       couleur <- if (!is.na(res$DEFF) && res$DEFF > 2) "danger"
                  else if (!is.na(res$DEFF) && res$DEFF > 1.5) "warning"
                  else "success"
@@ -924,8 +960,13 @@ mod_transversales_server <- function(id, df = NULL) {
         return(shiny::div(class = "alert alert-info",
           " Sélectionnez la variable de cas."))
       }
-      n_reel <- nrow(d)
-      p_obs <- mean(as.numeric(d[[vc]]), na.rm = TRUE)
+      cas_pwr <- .dash_pos_vect(d[[vc]])
+      if (all(is.na(cas_pwr))) {
+        return(shiny::div(class = "alert alert-info",
+          " Variable de cas entièrement vide : puissance non calculable."))
+      }
+      n_reel <- sum(!is.na(cas_pwr))
+      p_obs <- mean(as.integer(cas_pwr), na.rm = TRUE)
       precision_cible <- input$pwr_precision %||% 3
       if (!is.finite(precision_cible) || precision_cible <= 0) precision_cible <- 3
       deff_cible <- input$pwr_deff %||% 1
@@ -964,8 +1005,11 @@ mod_transversales_server <- function(id, df = NULL) {
         return(shiny::div(class = "alert alert-info",
           " Aucune variable catégorielle explicative disponible."))
       }
-      d$.cas <- suppressWarnings(as.integer(d[[vc]]))
-      if (all(is.na(d$.cas))) return(NULL)
+      d$.cas <- as.integer(.dash_pos_vect(d[[vc]]))
+      if (all(is.na(d$.cas))) {
+        return(shiny::div(class = "alert alert-info",
+          " Variable de cas entièrement vide : modèles non calculables."))
+      }
       lignes <- list()
       for (v in head(colonnes, 12)) {
         dd <- d |> dplyr::select(.cas, expo = dplyr::all_of(v)) |>
@@ -1005,9 +1049,14 @@ mod_transversales_server <- function(id, df = NULL) {
       v   <- input$var_cas_fr
       vs  <- input$vars_fr
       shiny::validate(shiny::need(v, "Sélectionnez une variable de cas."),
+                      shiny::need(v %in% names(d),
+                                  "Variable de cas absente des données chargées."),
                       shiny::need(length(vs) > 0,
                                   "Sélectionnez au moins une covariable."))
-      d$.cas <- as.integer(d[[v]] == 1)
+      cas_fr <- as.integer(.dash_pos_vect(d[[v]]))
+      shiny::validate(shiny::need(any(!is.na(cas_fr)),
+        "Variable de cas entièrement vide : facteurs de risque non calculables."))
+      d$.cas <- cas_fr
 
       res <- tryCatch(
         analyze_risk_factors(d, ".cas", vs, mesure = input$mesure_fr),
@@ -1124,9 +1173,14 @@ mod_transversales_server <- function(id, df = NULL) {
       d  <- rv$data
       v  <- input$var_cas_demo
       shiny::validate(shiny::need(v, "Sélectionnez une variable de cas."))
+      shiny::validate(shiny::need(v %in% names(d),
+        "Variable de cas absente des données chargées."))
       va <- input$var_age
       vs <- input$var_sexe
-      d$.cas <- as.integer(d[[v]] == 1)
+      cas_d <- as.integer(.dash_pos_vect(d[[v]]))
+      shiny::validate(shiny::need(any(!is.na(cas_d)),
+        "Variable de cas entièrement vide : démographie non calculable."))
+      d$.cas <- cas_d
       list(
         p_age  = if (!is.null(va) && va %in% names(d))
                    calc_prev_local(d, va) else NULL,
@@ -1199,16 +1253,25 @@ mod_transversales_server <- function(id, df = NULL) {
         shiny::need(g1, "Sélectionnez le groupe exposé."),
         shiny::need(g0, "Sélectionnez le groupe de référence."))
 
-      d$.cas <- as.integer(d[[v]] == 1)
-      d1 <- d[d[[vg]] == g1, ]; d0 <- d[d[[vg]] == g0, ]
-      p1 <- 100 * sum(d1$.cas, na.rm=TRUE) / max(nrow(d1),1)
-      p0 <- 100 * sum(d0$.cas, na.rm=TRUE) / max(nrow(d0),1)
+      cas_rp <- as.integer(.dash_pos_vect(d[[v]]))
+      shiny::validate(shiny::need(any(!is.na(cas_rp)),
+        "Variable de cas entièrement vide : rapport de prévalence non calculable."))
+      d$.cas <- cas_rp
+      d1 <- d[!is.na(d[[vg]]) & d[[vg]] == g1, ]
+      d0 <- d[!is.na(d[[vg]]) & d[[vg]] == g0, ]
+      shiny::validate(
+        shiny::need(any(!is.na(d1$.cas)), "Groupe exposé : cas non renseignés."),
+        shiny::need(any(!is.na(d0$.cas)), "Groupe de référence : cas non renseignés.")
+      )
+      p1 <- 100 * sum(d1$.cas, na.rm=TRUE) / sum(!is.na(d1$.cas))
+      p0 <- 100 * sum(d0$.cas, na.rm=TRUE) / sum(!is.na(d0$.cas))
+      n1 <- sum(!is.na(d1$.cas)); n0 <- sum(!is.na(d0$.cas))
 
       res <- tryCatch(
-        calculate_prevalence_ratio(p1, p0, nrow(d1), nrow(d0)),
+        calculate_prevalence_ratio(p1, p0, n1, n0),
         error = function(e) NULL
       )
-      list(res = res, p1 = p1, p0 = p0, d1 = d1, d0 = d0)
+      list(res = res, p1 = p1, p0 = p0, d1 = d1, d0 = d0, n1 = n1, n0 = n0)
     })
 
       output$rp_result <- shiny::renderUI({
@@ -1225,13 +1288,13 @@ mod_transversales_server <- function(id, df = NULL) {
               title = "Prévalence : exposés", status = "warning",
               solidHeader = TRUE, width = 12,
               shiny::h2(paste0(round(p1,1), "%"), class = "text-center text-warning"),
-              shiny::p(paste0("n = ", nrow(d1)), class = "text-muted text-center small")
+              shiny::p(paste0("n = ", pc_rp$n1), class = "text-muted text-center small")
             )),
             shiny::column(3, carte_module(
               title = "Prévalence : référence", status = "info",
               solidHeader = TRUE, width = 12,
               shiny::h2(paste0(round(p0,1), "%"), class = "text-center text-info"),
-              shiny::p(paste0("n = ", nrow(d0)), class = "text-muted text-center small")
+              shiny::p(paste0("n = ", pc_rp$n0), class = "text-muted text-center small")
             )),
             shiny::column(3, carte_module(
               title = "RP (IC 95%)", status = coul,
@@ -1278,7 +1341,20 @@ mod_transversales_server <- function(id, df = NULL) {
       vc  <- shiny::req(input$std_var_cas)
       vag <- shiny::req(input$std_var_age_grp)
       vg  <- input$std_var_groupe
-      d$.cas <- as.integer(d[[vc]] == 1)
+      if (!vc %in% names(d)) {
+        shinyWidgets::sendSweetAlert(session, title = "Variable de cas invalide",
+          text = "La variable de cas sélectionnée est absente des données.",
+          type = "warning")
+        return()
+      }
+      cas_std <- as.integer(.dash_pos_vect(d[[vc]]))
+      if (all(is.na(cas_std))) {
+        shinyWidgets::sendSweetAlert(session, title = "Variable de cas invalide",
+          text = "La variable de cas sélectionnée est entièrement vide.",
+          type = "warning")
+        return()
+      }
+      d$.cas <- cas_std
 
       grp <- if (!is.null(vg) && nchar(vg) > 0 && vg %in% names(d)) vg else NULL
       res <- tryCatch(
@@ -1342,10 +1418,16 @@ mod_transversales_server <- function(id, df = NULL) {
           return()
         }
         vals_mh <- d[[vc_mh]]
-        d$statut <- if (any(vals_mh == 1, na.rm = TRUE))
-          ifelse(vals_mh == 1, lc, "non_cas")
-        else
-          ifelse(as.character(vals_mh) == lc, lc, "non_cas")
+        pos_mh <- .dash_pos_vect(vals_mh)
+        if (all(is.na(pos_mh))) {
+          shinyWidgets::sendSweetAlert(session,
+            title = "Variable de cas non renseignée",
+            text = "La variable de cas sélectionnée est entièrement vide : analyse de Mantel-Haenszel impossible.",
+            type = "warning")
+          return()
+        }
+        d$statut <- ifelse(pos_mh %in% TRUE, lc,
+                           ifelse(pos_mh %in% FALSE, "non_cas", NA_character_))
       }
 
       res <- tryCatch(
@@ -1464,7 +1546,9 @@ mod_transversales_server <- function(id, df = NULL) {
       mv_res(NULL)
       future_promise_isole({
         tryCatch({
-          d$.cas <- as.integer(d[[vc]] == 1)
+          d$.cas <- as.integer(.dash_pos_vect(d[[vc]]))
+          if (all(is.na(d$.cas)))
+            return(list(erreur = "Variable de cas entièrement vide : modèle impossible."))
           vars_mod <- c(ex, aj)
           keep <- character(0)
           for (v in vars_mod) {

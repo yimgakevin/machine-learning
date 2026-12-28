@@ -126,11 +126,14 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
           "delai_suivi_jours" %in% names(d_indiv) &&
           "evolution_clinique" %in% names(d_indiv)) {
 
+        dec_ind <- dash_deces(d_indiv$evolution_clinique)
         df_surv <- d_indiv |>
-          dplyr::filter(!is.na(delai_suivi_jours), delai_suivi_jours > 0) |>
+          dplyr::mutate(.dec = dec_ind) |>
+          dplyr::filter(!is.na(delai_suivi_jours), delai_suivi_jours > 0,
+                        !is.na(.dec)) |>
           dplyr::mutate(
             duree  = as.numeric(delai_suivi_jours),
-            statut = as.integer(grepl("D[eé]c[eè]s", evolution_clinique, ignore.case = TRUE)),
+            statut = as.integer(.dec),
             sexe   = if ("sexe" %in% names(d_indiv)) sexe else NA_character_,
             age_groupe = if ("age_groupe" %in% names(d_indiv)) age_groupe else NA_character_,
             region_nom = if ("region_nom" %in% names(d_indiv)) region_nom else NA_character_,
@@ -140,12 +143,29 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
 
       } else {
         # ── Données agrégées : survie par district (logique originale) ──────
-        if (is.null(d) || nrow(d) == 0 || !"district_id" %in% names(d)) {
-          notify_warn("Données insuffisantes pour l'analyse de survie.")
+        if (is.null(d) || nrow(d) == 0 ||
+            !all(c("district_id", "date", "deces") %in% names(d))) {
+          notify_warn(paste(
+            "Données insuffisantes pour l'analyse de survie :",
+            "colonnes district_id, date et deces requises."))
           return()
         }
 
-        df_surv <- d |>
+        d2 <- d
+        d2$date <- suppressWarnings(as.Date(d2$date))
+        d2$deces <- suppressWarnings(as.numeric(d2$deces))
+        d2 <- d2[!is.na(d2$date), , drop = FALSE]
+        if (nrow(d2) == 0) {
+          notify_warn("Aucune date valide pour l'analyse de survie.")
+          return()
+        }
+        if (!"district_nom" %in% names(d2))
+          d2$district_nom <- as.character(d2$district_id)
+        if (!"region_nom" %in% names(d2)) d2$region_nom <- NA_character_
+        if (!"sexe" %in% names(d2)) d2$sexe <- NA_character_
+        if (!"age_groupe" %in% names(d2)) d2$age_groupe <- NA_character_
+
+        df_surv <- d2 |>
           dplyr::arrange(district_id, date) |>
           dplyr::group_by(district_id) |>
           dplyr::summarise(
@@ -153,21 +173,24 @@ mod_survie_server <- function(id, df, df_individuel = NULL) {
             region_nom   = dplyr::first(region_nom),
             sexe         = dplyr::first(sexe),
             age_groupe   = dplyr::first(age_groupe),
-            date_debut   = min(date, na.rm = TRUE),
+            date_debut   = min(date),
             date_deces   = {
-              idx <- which(deces > 0)
+              idx <- which(!is.na(deces) & deces > 0)
               if (length(idx) > 0) date[min(idx)] else as.Date(NA)
             },
-            date_fin     = max(date, na.rm = TRUE),
+            deces_connu  = any(!is.na(deces)),
+            date_fin     = max(date),
             .groups      = "drop"
           ) |>
           dplyr::mutate(
-            statut = as.integer(!is.na(date_deces)),
+            statut = dplyr::if_else(deces_connu,
+                                    as.integer(!is.na(date_deces)),
+                                    NA_integer_),
             duree  = as.numeric(
               dplyr::if_else(!is.na(date_deces), date_deces, date_fin) - date_debut
             ) + 1L
           ) |>
-          dplyr::filter(duree > 0, duree <= input$duree_max)
+          dplyr::filter(!is.na(statut), duree > 0, duree <= input$duree_max)
       }
 
       if (nrow(df_surv) < 3) {

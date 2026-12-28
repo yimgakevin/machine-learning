@@ -587,10 +587,12 @@ inserer_cas <- function(con, df, source = "import", freq = "month") {
   df$source <- source
   df$date_import <- Sys.time()
 
-  # S'assurer que toutes les colonnes requises existent (NA si absentes)
+  # S'assurer que toutes les colonnes requises existent (NA si absentes).
+  # Toutes les colonnes numériques du schéma ayant un DEFAULT 0 doivent être
+  # listées ici : sinon DuckDB applique le DEFAULT 0 et invente un zéro.
   cols_requises <- c(
     "id", "date", "district_id", "district_nom", "region_nom",
-    "cas_confirmes", "cas_testes", "deces", "guerisons"
+    "cas_confirmes", "cas_testes", "cas_hospitalises", "deces", "guerisons"
   )
   for (col in cols_requises) {
     if (!col %in% names(df)) {
@@ -1001,22 +1003,29 @@ classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
                 motif = "Aucune donnée de visite"))
   }
 
+  # État de présence vectorisé (isTRUE(vector) vaut toujours FALSE)
+  present <- if ("present" %in% names(visites_df)) {
+    vp <- suppressWarnings(as.logical(visites_df$present))
+    !is.na(vp) & vp
+  } else rep(FALSE, nrow(visites_df))
+
   # Extraire J0 (baseline)
-  j0 <- visites_df[visites_df$jour_etude == 0L & isTRUE(visites_df$present), ]
+  j0 <- visites_df[visites_df$jour_etude == 0L & present, , drop = FALSE]
   para_j0 <- if (nrow(j0) > 0 && !is.na(j0$parasitemie[1])) j0$parasitemie[1] else
              if ("parasitemie_j0" %in% names(visites_df)) visites_df$parasitemie_j0[1] else NA_real_
 
   # ── ETF : J1, J2, J3 ───────────────────────────────────────────────────────
   for (j in c(1L, 2L, 3L)) {
-    v <- visites_df[visites_df$jour_etude == j & isTRUE(visites_df$present), ]
+    v <- visites_df[visites_df$jour_etude == j & present, , drop = FALSE]
     if (nrow(v) == 0L) next
 
-    para_j <- if (!is.na(v$parasitemie[1])) v$parasitemie[1] else 0
+    # Parasitémie manquante : NA (jamais assimilée à 0 / négative)
+    para_j <- suppressWarnings(as.numeric(v$parasitemie[1]))
     fievre  <- isTRUE(v$fievre[1])
     danger  <- isTRUE(v$signes_danger[1])
 
     # Critère 1 : signes de danger + parasitémie à J1/J2/J3
-    if (danger && para_j > 0) {
+    if (danger && !is.na(para_j) && para_j > 0) {
       return(list(
         classification     = "ETF",
         jour_classification = j,
@@ -1025,7 +1034,8 @@ classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
     }
 
     # Critère 2 : J2 — parasitémie > J0 avec fièvre
-    if (j == 2L && !is.na(para_j0) && para_j0 > 0 && fievre && para_j > para_j0) {
+    if (j == 2L && !is.na(para_j0) && para_j0 > 0 && fievre &&
+        !is.na(para_j) && para_j > para_j0) {
       return(list(
         classification     = "ETF",
         jour_classification = 2L,
@@ -1036,7 +1046,8 @@ classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
     }
 
     # Critère 3 : J3 — parasitémie > 25% de J0 (avec ou sans fièvre)
-    if (j == 3L && !is.na(para_j0) && para_j0 > 0 && para_j > 0.25 * para_j0) {
+    if (j == 3L && !is.na(para_j0) && para_j0 > 0 && !is.na(para_j) &&
+        para_j > 0.25 * para_j0) {
       ratio <- round(para_j / para_j0 * 100)
       return(list(
         classification     = "ETF",
@@ -1062,15 +1073,15 @@ classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
   jours_suivi <- jours_suivi[jours_suivi <= jour_final]
 
   for (j in jours_suivi) {
-    v <- visites_df[visites_df$jour_etude == j & isTRUE(visites_df$present), ]
+    v <- visites_df[visites_df$jour_etude == j & present, , drop = FALSE]
     if (nrow(v) == 0L) next
 
-    para_j  <- if (!is.na(v$parasitemie[1])) v$parasitemie[1] else 0
+    para_j  <- suppressWarnings(as.numeric(v$parasitemie[1]))
     tdr_pos <- isTRUE(v$tdr_positif[1])
     fievre  <- isTRUE(v$fievre[1])
     danger  <- isTRUE(v$signes_danger[1])
 
-    para_positive <- para_j > 0 || tdr_pos
+    para_positive <- (!is.na(para_j) && para_j > 0) || tdr_pos
 
     if (para_positive) {
       # LCF : parasitémie + fièvre OU signes de danger (J4-J_final)
@@ -1095,10 +1106,20 @@ classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
   }
 
   # ── LTFU : visite J_final absente ──────────────────────────────────────────
-  vf <- visites_df[visites_df$jour_etude == jour_final, ]
-  if (nrow(vf) == 0L || !isTRUE(vf$present[1])) {
+  vf <- visites_df[visites_df$jour_etude == jour_final, , drop = FALSE]
+  vf_present <- nrow(vf) > 0L && isTRUE(suppressWarnings(as.logical(vf$present[1])))
+  if (nrow(vf) == 0L || !vf_present) {
     # Vérifier s'il y a une visite récente (retrait volontaire vs LTFU)
-    max_j <- max(visites_df$jour_etude[visites_df$present == TRUE], na.rm = TRUE)
+    jours_visites <- visites_df$jour_etude[present]
+    max_j <- if (length(jours_visites) > 0)
+      max(jours_visites, na.rm = TRUE) else NA_integer_
+    if (is.na(max_j)) {
+      return(list(
+        classification     = "Indéterminé",
+        jour_classification = NA_integer_,
+        motif = "Aucune visite réalisée enregistrée"
+      ))
+    }
     return(list(
       classification     = "LTFU",
       jour_classification = max_j,
@@ -1107,6 +1128,16 @@ classifier_outcome_oms <- function(visites_df, jour_final = 28L) {
   }
 
   # ── ACPR : J_final présent, aucun critère d'échec atteint ──────────────────
+  # La parasitémie à J_final doit être renseignée : sans elle, l'absence
+  # d'échec parasitologique n'est pas démontrée (classification indéterminée).
+  para_final <- suppressWarnings(as.numeric(vf$parasitemie[1]))
+  if (is.na(para_final)) {
+    return(list(
+      classification     = "Indéterminé",
+      jour_classification = jour_final,
+      motif = glue::glue("Parasitémie non renseignée à J{jour_final} — réponse non évaluable")
+    ))
+  }
   list(
     classification     = "ACPR",
     jour_classification = jour_final,

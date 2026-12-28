@@ -87,7 +87,7 @@ test_that("couleur_risque retourne gris pour niveau inconnu", {
 test_that("calculer_tendance_recente retourne N/A sur df vide", {
   res <- calculer_tendance_recente(NULL)
   expect_equal(res$label,    "N/A")
-  expect_equal(res$variation, 0)
+  expect_true(is.na(res$variation))
 
   res2 <- calculer_tendance_recente(data.frame())
   expect_equal(res2$label, "N/A")
@@ -268,14 +268,14 @@ test_that("generer_synthese_texte indique 'Aucun district en alerte' si 0 alerte
 
 # ── kpis_vides ────────────────────────────────────────────────────────────────
 
-test_that("kpis_vides retourne des zéros pour tous les indicateurs", {
+test_that("kpis_vides retourne NA pour tous les indicateurs (aucun zéro inventé)", {
   k <- kpis_vides()
-  expect_equal(k$total_cas,       0)
-  expect_equal(k$tpr_moyen,       0)
-  expect_equal(k$n_districts,     0)
-  expect_equal(k$total_deces,     0)
-  expect_equal(k$total_guerisons, 0)
-  expect_equal(k$incidence_moy,   0)
+  expect_true(is.na(k$total_cas))
+  expect_true(is.na(k$tpr_moyen))
+  expect_true(is.na(k$n_districts))
+  expect_true(is.na(k$total_deces))
+  expect_true(is.na(k$total_guerisons))
+  expect_true(is.na(k$incidence_moy))
 })
 
 # ── palette_carte ─────────────────────────────────────────────────────────────

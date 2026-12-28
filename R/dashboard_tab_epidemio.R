@@ -73,19 +73,36 @@ dash_epidemio_server <- function(id, data) {
 
     output$age_pos <- plotly::renderPlotly({
       d <- data()
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
+      shiny::validate(shiny::need(
+        "age" %in% names(d),
+        "Colonne âge absente des données : répartition par âge non calculable."
+      ))
       age_num <- suppressWarnings(as.numeric(d$age))
-      shiny::req(!all(is.na(age_num)))
+      shiny::validate(shiny::need(
+        any(!is.na(age_num)),
+        "Âge non renseigné dans les données : répartition par âge non calculable."
+      ))
+      pos <- pos_vec(d)
+      shiny::validate(shiny::need(
+        any(!is.na(pos)),
+        "Statut diagnostique (TDR / goutte épaisse) non renseigné : cas confirmés par âge non calculables."
+      ))
       g <- data.frame(
         classe = dash_classe_age(age_num),
-        pos = pos_vec(d)
+        pos = pos
       ) |>
-        tidyr::drop_na(classe) |>
+        dplyr::filter(!is.na(classe)) |>
         dplyr::group_by(classe) |>
         dplyr::summarise(
-          Confirmes = sum(pos, na.rm = TRUE),
+          Confirmes = if (all(is.na(pos))) NA_integer_ else sum(pos, na.rm = TRUE),
           Patients = dplyr::n(),
           .groups = "drop"
         )
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune classe d'âge exploitable."))
       plotly::plot_ly(g) |>
         plotly::add_bars(x = ~classe, y = ~Patients, name = "Consultations",
                          marker = list(color = "#d5dbdb")) |>
@@ -104,16 +121,29 @@ dash_epidemio_server <- function(id, data) {
 
     output$sexe_pos <- plotly::renderPlotly({
       d <- data()
-      shiny::req("sexe" %in% names(d))
-      g <- data.frame(sexe = toupper(as.character(d$sexe)), pos = pos_vec(d)) |>
-        tidyr::drop_na(sexe) |>
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
+      shiny::validate(shiny::need(
+        "sexe" %in% names(d),
+        "Colonne sexe absente des données : répartition par sexe non calculable."
+      ))
+      pos <- pos_vec(d)
+      g <- data.frame(sexe = toupper(trimws(as.character(d$sexe))), pos = pos) |>
+        dplyr::filter(!is.na(sexe), nzchar(sexe)) |>
         dplyr::group_by(sexe) |>
         dplyr::summarise(
-          Confirmes = sum(pos, na.rm = TRUE),
+          Confirmes = if (all(is.na(pos))) NA_integer_ else sum(pos, na.rm = TRUE),
           Patients = dplyr::n(),
           .groups = "drop"
         ) |>
         dplyr::mutate(sexe = dplyr::if_else(sexe == "F", "Féminin", "Masculin"))
+      shiny::validate(shiny::need(nrow(g) > 0, "Sexe non renseigné dans les données."))
+      shiny::validate(shiny::need(
+        any(!is.na(g$Confirmes)),
+        "Statut diagnostique (TDR / goutte épaisse) non renseigné : cas confirmés par sexe non calculables."
+      ))
       plotly::plot_ly(g) |>
         plotly::add_bars(x = ~sexe, y = ~Patients, name = "Consultations",
                          marker = list(color = "#d5dbdb")) |>
@@ -129,15 +159,36 @@ dash_epidemio_server <- function(id, data) {
 
     output$evol_mens <- plotly::renderPlotly({
       d <- data()
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
+      shiny::validate(shiny::need(
+        "date" %in% names(d),
+        "Colonne date absente des données : évolution mensuelle non calculable."
+      ))
       dt <- suppressWarnings(as.Date(d$date))
-      shiny::req(!all(is.na(dt)))
+      shiny::validate(shiny::need(
+        any(!is.na(dt)),
+        "Dates non renseignées dans les données : évolution mensuelle non calculable."
+      ))
+      pos <- pos_vec(d)
+      shiny::validate(shiny::need(
+        any(!is.na(pos)),
+        "Statut diagnostique (TDR / goutte épaisse) non renseigné : évolution des cas non calculable."
+      ))
       g <- data.frame(
         mois = lubridate::floor_date(dt, unit = "month"),
-        pos = as.numeric(pos_vec(d))
+        pos = as.numeric(pos)
       ) |>
+        dplyr::filter(!is.na(mois)) |>
         dplyr::group_by(mois) |>
-        dplyr::summarise(confirmes = sum(pos, na.rm = TRUE), .groups = "drop") |>
+        dplyr::summarise(
+          confirmes = if (all(is.na(pos))) NA_integer_ else sum(pos, na.rm = TRUE),
+          .groups = "drop"
+        ) |>
         dplyr::arrange(mois)
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune période exploitable."))
       plotly::plot_ly(g, x = ~mois, y = ~confirmes) |>
         plotly::add_bars(name = "Cas confirmés", marker = list(color = PAL_POS),
                          hovertemplate = "%{x|%b %Y}<br>%{y:,.0f} cas<extra></extra>") |>
@@ -149,20 +200,50 @@ dash_epidemio_server <- function(id, data) {
 
     output$saison <- plotly::renderPlotly({
       d <- data()
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
+      shiny::validate(shiny::need(
+        "date" %in% names(d),
+        "Colonne date absente des données : saisonnalité non calculable."
+      ))
       dt <- suppressWarnings(as.Date(d$date))
-      shiny::req(!all(is.na(dt)))
+      shiny::validate(shiny::need(
+        any(!is.na(dt)),
+        "Dates non renseignées dans les données : saisonnalité non calculable."
+      ))
+      pos <- pos_vec(d)
+      tests <- dash_est_teste(d)
+      shiny::validate(shiny::need(
+        any(!is.na(tests)),
+        "Colonnes de test (TDR / goutte épaisse) absentes : TPR non calculable."
+      ))
+      shiny::validate(shiny::need(
+        any(!is.na(pos)),
+        "Statut diagnostique non renseigné : TPR non calculable."
+      ))
       g <- data.frame(
-        pos = as.numeric(pos_vec(d)),
+        pos = as.numeric(pos),
+        teste = as.numeric(tests),
         trimestre = lubridate::quarter(dt, type = "quarter")
       ) |>
-        tidyr::drop_na(trimestre) |>
+        dplyr::filter(!is.na(trimestre)) |>
         dplyr::group_by(trimestre) |>
-        dplyr::summarise(confirmes = sum(pos, na.rm = TRUE),
-                         consultations = dplyr::n(), .groups = "drop") |>
+        dplyr::summarise(
+          confirmes = if (all(is.na(pos))) NA_integer_ else sum(pos, na.rm = TRUE),
+          testes = sum(teste, na.rm = TRUE),
+          .groups = "drop"
+        ) |>
         dplyr::mutate(
           trimestre = paste0("T", trimestre),
-          tpr = ifelse(consultations > 0, round(100 * confirmes / consultations, 1), NA)
+          tpr = ifelse(testes > 0 & !is.na(confirmes),
+                       round(100 * confirmes / testes, 1), NA_real_)
         )
+      shiny::validate(shiny::need(
+        any(!is.na(g$tpr)),
+        "Aucun test réalisé : TPR non calculable."
+      ))
       plotly::plot_ly(g, x = ~trimestre, y = ~tpr) |>
         plotly::add_bars(name = "TPR (%)", marker = list(color = PAL_WARN),
                          hovertemplate = "%{x}<br>TPR %{y}%<extra></extra>") |>
@@ -174,21 +255,40 @@ dash_epidemio_server <- function(id, data) {
 
     output$dist_comp <- plotly::renderPlotly({
       d <- data()
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
       col_d <- dash_col(d, c("district_nom", "district_sanitaire", "district"))
-      shiny::req(col_d)
+      shiny::validate(shiny::need(
+        !is.null(col_d),
+        "Aucune colonne de district : comparaison entre districts non calculable."
+      ))
+      pos <- pos_vec(d)
+      tests <- dash_est_teste(d)
       g <- data.frame(
-        district = as.character(d[[col_d]]),
-        pos = as.numeric(pos_vec(d))
+        district = trimws(as.character(d[[col_d]])),
+        pos = as.numeric(pos),
+        teste = as.numeric(tests)
       ) |>
+        dplyr::filter(!is.na(district), nzchar(district)) |>
         dplyr::group_by(district) |>
         dplyr::summarise(
-          Confirmes = sum(pos, na.rm = TRUE),
+          Confirmes = if (all(is.na(pos))) NA_integer_ else sum(pos, na.rm = TRUE),
           Consultations = dplyr::n(),
+          Tests = if (all(is.na(teste))) NA_integer_ else sum(teste, na.rm = TRUE),
           .groups = "drop"
         ) |>
-        dplyr::mutate(TPR = ifelse(Consultations > 0,
-                                   round(100 * Confirmes / Consultations, 1), NA)) |>
-        dplyr::arrange(desc(Confirmes))
+        dplyr::mutate(TPR = ifelse(
+          !is.na(Tests) & Tests > 0 & !is.na(Confirmes),
+          round(100 * Confirmes / Tests, 1), NA_real_
+        )) |>
+        dplyr::arrange(dplyr::desc(Confirmes))
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucun district renseigné."))
+      shiny::validate(shiny::need(
+        any(!is.na(g$Confirmes)),
+        "Statut diagnostique non renseigné : cas confirmés par district non calculables."
+      ))
       plotly::plot_ly(g, y = ~reorder(district, Confirmes)) |>
         plotly::add_bars(x = ~Confirmes, name = "Cas confirmés",
                          marker = list(color = PAL_POS), orientation = "h") |>
@@ -205,16 +305,37 @@ dash_epidemio_server <- function(id, data) {
 
     output$pop_plot <- plotly::renderPlotly({
       d <- data()
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
       col_pop <- dash_col(d, c("bras_etude", "population_category",
                                "categorie_population"))
-      shiny::req(col_pop)
+      shiny::validate(shiny::need(
+        !is.null(col_pop),
+        "Variable de catégorie de population absente des données."
+      ))
+      pop <- trimws(as.character(d[[col_pop]]))
+      shiny::validate(shiny::need(
+        any(!is.na(pop) & nzchar(pop)),
+        "Catégorie de population non renseignée dans les données."
+      ))
+      pos <- pos_vec(d)
+      shiny::validate(shiny::need(
+        any(!is.na(pos)),
+        "Statut diagnostique non renseigné : cas confirmés par catégorie non calculables."
+      ))
       g <- data.frame(
-        pop = as.character(d[[col_pop]]),
-        pos = as.numeric(pos_vec(d))
+        pop = pop,
+        pos = as.numeric(pos)
       ) |>
-        tidyr::drop_na(pop) |>
+        dplyr::filter(!is.na(pop), nzchar(pop)) |>
         dplyr::group_by(pop) |>
-        dplyr::summarise(Confirmes = sum(pos, na.rm = TRUE), .groups = "drop")
+        dplyr::summarise(
+          Confirmes = if (all(is.na(pos))) NA_integer_ else sum(pos, na.rm = TRUE),
+          .groups = "drop"
+        )
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune catégorie de population exploitable."))
       plotly::plot_ly(g, labels = ~pop, values = ~Confirmes, type = "pie",
                       hole = 0.45, textinfo = "label+percent") |>
         plotly::layout(showlegend = FALSE,

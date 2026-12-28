@@ -91,20 +91,32 @@ calculer_kpis <- function(df) {
   cache_key <- paste0("kpis_", digest::digest(df, algo = "md5"))
 
   with_cache(cache_key, {
-    pop_par_district <- df |>
-      dplyr::distinct(district_id, .keep_all = TRUE) |>
-      dplyr::pull(population_totale)
+    somme <- function(x) {
+      if (is.null(x)) return(NA_real_)
+      x <- suppressWarnings(as.numeric(x))
+      if (length(x) == 0 || all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+    }
+    moy <- function(x) {
+      if (is.null(x)) return(NA_real_)
+      x <- suppressWarnings(as.numeric(x))
+      if (length(x) == 0 || all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
+    }
+    pop_par_district <- if (all(c("district_id", "population_totale") %in% names(df)))
+      df |>
+        dplyr::distinct(district_id, .keep_all = TRUE) |>
+        dplyr::pull(population_totale) else NULL
 
     list(
-      total_cas          = sum(df$cas_confirmes,     na.rm = TRUE),
-      total_testes       = sum(df$cas_testes,         na.rm = TRUE),
-      total_deces        = sum(df$deces,              na.rm = TRUE),
-      total_guerisons    = sum(df$guerisons,           na.rm = TRUE),
-      total_hospitalises = sum(df$cas_hospitalises,   na.rm = TRUE),
-      tpr_moyen          = mean(df$tpr,               na.rm = TRUE),
-      pop_couverte       = sum(pop_par_district,      na.rm = TRUE),
-      n_districts        = dplyr::n_distinct(df$district_id),
-      incidence_moy      = mean(df$incidence_pour_1000, na.rm = TRUE)
+      total_cas          = somme(df$cas_confirmes),
+      total_testes       = somme(df$cas_testes),
+      total_deces        = somme(df$deces),
+      total_guerisons    = somme(df$guerisons),
+      total_hospitalises = somme(df$cas_hospitalises),
+      tpr_moyen          = moy(df$tpr),
+      pop_couverte       = somme(pop_par_district),
+      n_districts        = if ("district_id" %in% names(df))
+        dplyr::n_distinct(df$district_id) else NA_integer_,
+      incidence_moy      = moy(df$incidence_pour_1000)
     )
   })
 }
@@ -122,8 +134,9 @@ calculer_tendance_recente_cached <- function(df) {
   if (is.null(df) || nrow(df) == 0L) {
     return(list(label = "N/A", couleur = "#7f8c8d", variation = 0))
   }
-  cache_key <- paste0("tendance_", digest::digest(df[c("date", "cas_confirmes")],
-                                                   algo = "md5"))
+  cols_key <- intersect(c("date", "cas_confirmes"), names(df))
+  cache_key <- paste0("tendance_", digest::digest(
+    if (length(cols_key)) df[cols_key] else list(), algo = "md5"))
   with_cache(cache_key, calculer_tendance_recente(df))
 }
 
@@ -138,17 +151,32 @@ calculer_tendance_recente_cached <- function(df) {
 #' @export
 agreger_carte <- function(df) {
   if (is.null(df) || nrow(df) == 0L) return(tibble::tibble())
+  if (!all(c("district_id", "latitude", "longitude") %in% names(df)))
+    return(tibble::tibble())
 
   cache_key <- paste0("carte_", digest::digest(df, algo = "md5"))
 
   with_cache(cache_key, {
+    if (!"district_nom" %in% names(df)) df$district_nom <- NA_character_
+    if (!"population_totale" %in% names(df))
+      df$population_totale <- NA_real_
+    num <- function(nm) if (nm %in% names(df))
+      suppressWarnings(as.numeric(df[[nm]])) else rep(NA_real_, nrow(df))
+    df$.tpr   <- num("tpr")
+    df$.inc   <- num("incidence_pour_1000")
+    df$.cas   <- num("cas_confirmes")
+    df$.dec   <- num("deces")
     df |>
       dplyr::group_by(district_id, district_nom, latitude, longitude) |>
       dplyr::summarise(
-        tpr                 = mean(tpr,                na.rm = TRUE),
-        incidence_pour_1000 = mean(incidence_pour_1000, na.rm = TRUE),
-        cas_confirmes       = sum(cas_confirmes,        na.rm = TRUE),
-        deces               = sum(deces,                na.rm = TRUE),
+        tpr = if (all(is.na(.tpr))) NA_real_
+              else mean(.tpr, na.rm = TRUE),
+        incidence_pour_1000 = if (all(is.na(.inc))) NA_real_
+              else mean(.inc, na.rm = TRUE),
+        cas_confirmes = if (all(is.na(.cas))) NA_real_
+              else sum(.cas, na.rm = TRUE),
+        deces = if (all(is.na(.dec))) NA_real_
+              else sum(.dec, na.rm = TRUE),
         population_totale   = dplyr::first(population_totale),
         .groups             = "drop"
       ) |>

@@ -58,21 +58,33 @@ if (!isTRUE(getOption("malaria.add_ribbons_shim_installed"))) {
 #' @export
 calculer_tendance_recente <- function(df) {
   if (is.null(df) || nrow(df) == 0) {
-    return(list(label = "N/A", couleur = "#7f8c8d", variation = 0))
+    return(list(label = "N/A", couleur = "#7f8c8d", variation = NA))
   }
   
-  date_max <- max(df$date, na.rm = TRUE)
+  dt <- suppressWarnings(as.Date(df$date))
+  if (!"cas_confirmes" %in% names(df) || all(is.na(dt))) {
+    return(list(label = "N/A", couleur = "#7f8c8d", variation = NA))
+  }
+  date_max <- max(dt, na.rm = TRUE)
   
   cas_7j <- df |>
-    dplyr::filter(date >= date_max - 7) |>
-    dplyr::summarise(n = sum(cas_confirmes, na.rm = TRUE)) |>
+    dplyr::filter(dt >= date_max - 7) |>
+    dplyr::summarise(n = if (all(is.na(cas_confirmes))) NA_real_
+                     else sum(cas_confirmes, na.rm = TRUE)) |>
     dplyr::pull(n)
   
-  cas_7j_precedent <- df |>
-    dplyr::filter(date >= date_max - 14, date < date_max - 7) |>
-    dplyr::summarise(n = sum(cas_confirmes, na.rm = TRUE)) |>
-    dplyr::pull(n)
+  prev <- df[!is.na(dt) & dt >= date_max - 14 & dt < date_max - 7, , drop = FALSE]
+  if (nrow(prev) == 0) {
+    # Aucune observation sur la période précédente : série nouvelle (pas de
+    # tendance calculable, variation NA).
+    return(list(label = "Nouvelle donnée", couleur = "#2980b9", variation = NA))
+  }
+  cas_7j_precedent <- if (all(is.na(prev$cas_confirmes))) NA_real_
+                     else sum(prev$cas_confirmes, na.rm = TRUE)
   
+  if (is.na(cas_7j) || is.na(cas_7j_precedent)) {
+    return(list(label = "N/A", couleur = "#7f8c8d", variation = NA))
+  }
   if (cas_7j_precedent == 0) {
     return(list(label = "Nouvelle donnée", couleur = "#2980b9", variation = NA))
   }
@@ -106,16 +118,17 @@ calculer_tendance_recente <- function(df) {
 #' @return Liste de KPIs avec des valeurs par défaut
 #' @export
 kpis_vides <- function() {
+  # Aucune donnée : NA explicite (jamais des zéros présentés comme réels)
   list(
-    total_cas = 0,
-    total_testes = 0,
-    total_deces = 0,
-    total_guerisons = 0,
-    total_hospitalises = 0,
-    tpr_moyen = 0,
-    pop_couverte = 0,
-    n_districts = 0,
-    incidence_moy = 0
+    total_cas = NA_integer_,
+    total_testes = NA_integer_,
+    total_deces = NA_integer_,
+    total_guerisons = NA_integer_,
+    total_hospitalises = NA_integer_,
+    tpr_moyen = NA_real_,
+    pop_couverte = NA_real_,
+    n_districts = NA_integer_,
+    incidence_moy = NA_real_
   )
 }
 
@@ -298,21 +311,38 @@ generer_synthese_texte <- function(df, alertes) {
     return("Aucune donnée disponible pour la période sélectionnée.")
   }
   
-  k <- df |>
-    dplyr::summarise(
-      total_cas = sum(cas_confirmes, na.rm = TRUE),
-      total_deces = sum(deces, na.rm = TRUE),
-      tpr_moyen = mean(tpr, na.rm = TRUE),
-      n_districts = dplyr::n_distinct(district_id)
-    )
+  somme_col <- function(nm) {
+    if (!nm %in% names(df)) return(NA_real_)
+    x <- suppressWarnings(as.numeric(df[[nm]]))
+    if (length(x) == 0 || all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+  }
+  moy_col <- function(nm) {
+    if (!nm %in% names(df)) return(NA_real_)
+    x <- suppressWarnings(as.numeric(df[[nm]]))
+    if (length(x) == 0 || all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
+  }
+  k <- list(
+    total_cas = somme_col("cas_confirmes"),
+    total_deces = somme_col("deces"),
+    tpr_moyen = moy_col("tpr"),
+    n_districts = if ("district_id" %in% names(df))
+      dplyr::n_distinct(df$district_id) else NA_integer_
+  )
   
-  n_alertes <- if (!is.null(alertes)) nrow(alertes) else 0
+  n_alertes <- if (!is.null(alertes)) nrow(alertes) else 0L
+  districts_txt <- if (is.na(k$n_districts)) "un nombre indéterminé de" else
+    as.character(k$n_districts)
+  alerte_txt <- if (n_alertes > 0) {
+    paste(n_alertes, "districts sont actuellement en alerte.")
+  } else {
+    "Aucun district en alerte."
+  }
   
   glue::glue(
     "Sur la période analysée, {fmt_nombre(k$total_cas)} cas de paludisme ont été confirmés ",
-    "dans {k$n_districts} districts, avec un taux de positivité moyen de {fmt_pourcent(k$tpr_moyen)}. ",
+    "dans {districts_txt} districts, avec un taux de positivité moyen de {fmt_pourcent(k$tpr_moyen)}. ",
     "{fmt_nombre(k$total_deces)} décès ont été enregistrés. ",
-    "{ifelse(n_alertes > 0, paste(n_alertes, 'districts sont actuellement en alerte.'), 'Aucun district en alerte.')}"
+    "{alerte_txt}"
   )
 }
 
@@ -357,19 +387,39 @@ resume_executif <- function(df, date_debut, date_fin) {
     return(shiny::p("Aucune donnée disponible."))
   }
   
-  # Calculs
-  total_cas <- sum(df$cas_confirmes, na.rm = TRUE)
-  total_deces <- sum(df$deces, na.rm = TRUE)
-  tpr <- mean(df$tpr, na.rm = TRUE)
-  cfr <- if (total_cas > 0) total_deces / total_cas else 0
-  n_districts <- dplyr::n_distinct(df$district_id)
+  # Calculs — NA si colonne absente ou entièrement vide (jamais 0 inventé)
+  somme_col <- function(nm) {
+    if (!nm %in% names(df)) return(NA_real_)
+    x <- suppressWarnings(as.numeric(df[[nm]]))
+    if (length(x) == 0 || all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+  }
+  moy_col <- function(nm) {
+    if (!nm %in% names(df)) return(NA_real_)
+    x <- suppressWarnings(as.numeric(df[[nm]]))
+    if (length(x) == 0 || all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
+  }
+  total_cas <- somme_col("cas_confirmes")
+  total_deces <- somme_col("deces")
+  tpr <- moy_col("tpr")
+  cfr <- if (!is.na(total_cas) && total_cas > 0 && !is.na(total_deces))
+    total_deces / total_cas else NA_real_
+  n_districts <- if ("district_id" %in% names(df))
+    dplyr::n_distinct(df$district_id) else NA_integer_
   
   # Top 3 districts
-  top_districts <- df |>
-    dplyr::group_by(district_nom = district_nom %||% district_id) |>
-    dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE), .groups = "drop") |>
-    dplyr::arrange(dplyr::desc(cas)) |>
-    dplyr::slice_head(n = 3)
+  col_d <- if ("district_nom" %in% names(df)) "district_nom"
+           else if ("district_id" %in% names(df)) "district_id" else NA_character_
+  top_districts <- if (!is.na(col_d)) {
+    df |>
+      dplyr::group_by(.dist = .data[[col_d]]) |>
+      dplyr::summarise(
+        cas = if (all(is.na(cas_confirmes))) NA_real_
+              else sum(cas_confirmes, na.rm = TRUE),
+        .groups = "drop") |>
+      dplyr::filter(!is.na(cas)) |>
+      dplyr::arrange(dplyr::desc(cas)) |>
+      dplyr::slice_head(n = 3)
+  } else NULL
   
   shiny::tagList(
     shiny::h4("Résumé exécutif"),
@@ -381,17 +431,20 @@ resume_executif <- function(df, date_debut, date_fin) {
       shiny::tags$li(fmt_nombre(total_cas), " cas confirmés"),
       shiny::tags$li(fmt_nombre(total_deces), " décès (CFR : ", fmt_pourcent(cfr), ")"),
       shiny::tags$li("TPR moyen : ", fmt_pourcent(tpr)),
-      shiny::tags$li(n_districts, " districts concernés")
+      shiny::tags$li(if (is.na(n_districts)) "N/D" else n_districts,
+                     " districts concernés")
     ),
     shiny::p(shiny::strong("Districts les plus touchés :")),
-    shiny::tags$ol(
-      lapply(seq_len(nrow(top_districts)), function(i) {
-        shiny::tags$li(
-          top_districts$district_nom[i], 
-          " (", fmt_nombre(top_districts$cas[i]), " cas)"
-        )
-      })
-    )
+    if (!is.null(top_districts) && nrow(top_districts) > 0)
+      shiny::tags$ol(
+        lapply(seq_len(nrow(top_districts)), function(i) {
+          shiny::tags$li(
+            top_districts$.dist[i], 
+            " (", fmt_nombre(top_districts$cas[i]), " cas)"
+          )
+        })
+      ) else shiny::p(class = "text-muted",
+                      "Aucune valeur de cas confirmés renseignée par district.")
   )
 }
 

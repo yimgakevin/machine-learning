@@ -109,34 +109,42 @@ extraire_iso3 <- function(ids) {
   col_gg  <- dash_col(d, c("goutte_epaisse"))
   col_dec <- dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))
 
+  # Aucune valeur inventée : colonne absente / vide -> NA (jamais 1 ni 0).
   pos <- if ("cas_positif" %in% names(d)) {
-    as.numeric(d$cas_positif %in% 1)
+    p <- as.numeric(dash_est_positif(d))
+    if (all(is.na(p)) && "cas_confirmes" %in% names(d) &&
+        is.numeric(d$cas_confirmes)) {
+      as.numeric(d$cas_confirmes)
+    } else p
+  } else if (!is.null(col_tdr) || !is.null(col_gg)) {
+    as.numeric(dash_est_positif(d))
   } else if ("cas_confirmes" %in% names(d) && is.numeric(d$cas_confirmes)) {
     as.numeric(d$cas_confirmes)
-  } else if (!is.null(col_tdr) || !is.null(col_gg)) {
-    p1 <- if (!is.null(col_tdr)) dash_positif(d[[col_tdr]]) else logical(0)
-    p2 <- if (!is.null(col_gg)) dash_positif(d[[col_gg]]) else logical(0)
-    as.numeric(if (length(p1) == n) p1 | p2 else
-      if (length(p2) == n) p2 else rep(FALSE, n))
-  } else rep(1, n)
+  } else rep(NA_real_, n)
 
   dec <- if ("deces_bin" %in% names(d)) {
-    as.numeric(d$deces_bin %in% 1)
+    v <- suppressWarnings(as.numeric(d$deces_bin))
+    ifelse(is.na(v), NA_real_, as.numeric(v == 1))
   } else if ("deces" %in% names(d) && is.numeric(d$deces)) {
     as.numeric(d$deces)
   } else if (!is.null(col_dec)) {
     as.numeric(dash_deces(d[[col_dec]]))
-  } else rep(0, n)
+  } else rep(NA_real_, n)
 
-  testes <- if (!is.null(col_tdr) && !is.numeric(d[[col_tdr]])) {
-    as.numeric(!is.na(d[[col_tdr]]) & as.character(d[[col_tdr]]) != "")
-  } else if ("cas_testes" %in% names(d) && is.numeric(d$cas_testes)) {
+  testes <- if ("cas_testes" %in% names(d) && is.numeric(d$cas_testes)) {
     as.numeric(d$cas_testes)
-  } else if (!is.null(col_tdr)) {
-    as.numeric(!is.na(d[[col_tdr]]) & as.character(d[[col_tdr]]) != "")
-  } else rep(1, n)
+  } else if (!is.null(col_tdr) || !is.null(col_gg)) {
+    as.numeric(dash_est_teste(d))
+  } else rep(NA_real_, n)
 
   list(pos = pos, testes = testes, dec = dec)
+}
+
+# Somme NA-safe : NA_real_ si le vecteur est absent ou entièrement non renseigné
+.carto_somme <- function(x) {
+  if (is.null(x)) return(NA_real_)
+  x <- suppressWarnings(as.numeric(x))
+  if (length(x) == 0 || all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
 }
 
 #' Agrège les cas par pays pour les choroplèthes mondiaux
@@ -205,14 +213,13 @@ agreger_par_pays <- function(df) {
   agg <- d |>
     dplyr::group_by(iso3) |>
     dplyr::summarise(
-      cas_confirmes = sum(.carto_pos, na.rm = TRUE),
-      cas_testes    = sum(.carto_test, na.rm = TRUE),
-      deces         = sum(.carto_dec, na.rm = TRUE),
+      cas_confirmes = .carto_somme(.carto_pos),
+      cas_testes    = .carto_somme(.carto_test),
+      deces         = .carto_somme(.carto_dec),
       consultations = dplyr::n(),
-      tpr_moyen     = ifelse(sum(.carto_test, na.rm = TRUE) > 0,
-                             sum(.carto_pos, na.rm = TRUE) /
-                               sum(.carto_test, na.rm = TRUE),
-                             NA_real_),
+      tpr_moyen     = ifelse(!is.na(cas_testes) & cas_testes > 0 &
+                               !is.na(cas_confirmes),
+                             cas_confirmes / cas_testes, NA_real_),
       .groups = "drop"
     )
   agg
@@ -325,9 +332,10 @@ agreger_districts_polygones <- function(df, poly) {
   ok <- !is.na(idx)
   grp <- factor(idx[ok], levels = seq_len(n_poly))
   sum_by_poly <- function(v) {
-    if (!any(ok)) return(numeric(n_poly))
-    rs <- rowsum(as.numeric(v[ok]), group = grp, reorder = TRUE)
-    out_v <- numeric(n_poly)
+    out_v <- rep(NA_real_, n_poly)
+    if (!any(ok)) return(out_v)
+    rs <- rowsum(as.numeric(v[ok]), group = grp, reorder = TRUE,
+                 na.rm = FALSE)
     out_v[as.integer(rownames(rs))] <- rs[, 1]
     out_v
   }

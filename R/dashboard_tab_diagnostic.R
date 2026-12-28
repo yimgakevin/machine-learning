@@ -87,21 +87,25 @@ dash_diagnostic_server <- function(id, data) {
 
       if (!is.null(col_tdr)) {
         v <- as.character(d[[col_tdr]])
-        v[v == ""] <- NA
-        res$tdr_pos <- sum(dash_positif(v), na.rm = TRUE)
-        res$tdr_neg <- sum(!is.na(v) & !dash_positif(v), na.rm = TRUE)
-        res$tdr_realises <- sum(!is.na(v), na.rm = TRUE)
-        res$tdr_non_realises <- sum(is.na(v), na.rm = TRUE)
-        res$tdr_tpr <- if (res$tdr_realises > 0)
+        v[!is.na(v) & !nzchar(trimws(v))] <- NA
+        p <- dash_positif(v)
+        res$tdr_pos <- dash_somme(p)
+        res$tdr_neg <- dash_somme(ifelse(is.na(p), NA, !p))
+        res$tdr_realises <- dash_n_renseigne(v)
+        res$tdr_non_realises <- sum(is.na(v))
+        res$tdr_tpr <- if (!is.na(res$tdr_realises) && res$tdr_realises > 0 &&
+                           !is.na(res$tdr_pos))
           round(100 * res$tdr_pos / res$tdr_realises, 1) else NA_real_
       }
       if (!is.null(col_ge)) {
         v <- as.character(d[[col_ge]])
-        v[v == ""] <- NA
-        res$ge_pos <- sum(dash_positif(v), na.rm = TRUE)
-        res$ge_neg <- sum(!is.na(v) & !dash_positif(v), na.rm = TRUE)
-        res$ge_realises <- sum(!is.na(v), na.rm = TRUE)
-        res$ge_tpr <- if (res$ge_realises > 0)
+        v[!is.na(v) & !nzchar(trimws(v))] <- NA
+        p <- dash_positif(v)
+        res$ge_pos <- dash_somme(p)
+        res$ge_neg <- dash_somme(ifelse(is.na(p), NA, !p))
+        res$ge_realises <- dash_n_renseigne(v)
+        res$ge_tpr <- if (!is.na(res$ge_realises) && res$ge_realises > 0 &&
+                          !is.na(res$ge_pos))
           round(100 * res$ge_pos / res$ge_realises, 1) else NA_real_
       }
       res
@@ -139,10 +143,17 @@ dash_diagnostic_server <- function(id, data) {
 
     output$tdr_plot <- plotly::renderPlotly({
       r <- diag()
-      shiny::req(r$col_tdr)
+      shiny::validate(shiny::need(
+        !is.null(r$col_tdr),
+        "Colonne de test TDR absente des données : répartition non calculable."
+      ))
+      shiny::validate(shiny::need(
+        !is.na(r$tdr_realises) && r$tdr_realises > 0,
+        "Aucun résultat TDR renseigné : répartition non calculable."
+      ))
       g <- data.frame(
         Resultat = c("Positif", "Négatif", "Non réalisé"),
-        n = c(r$tdr_pos, r$tdr_neg, r$tdr_non_realises %||% 0)
+        n = c(r$tdr_pos, r$tdr_neg, r$tdr_non_realises %||% NA_integer_)
       )
       plotly::plot_ly(g, labels = ~Resultat, values = ~n, type = "pie",
                       hole = 0.5, textinfo = "label+value+percent",
@@ -153,7 +164,14 @@ dash_diagnostic_server <- function(id, data) {
 
     output$ge_plot <- plotly::renderPlotly({
       r <- diag()
-      shiny::req(r$col_ge)
+      shiny::validate(shiny::need(
+        !is.null(r$col_ge),
+        "Colonne goutte épaisse absente des données : répartition non calculable."
+      ))
+      shiny::validate(shiny::need(
+        !is.na(r$ge_realises) && r$ge_realises > 0,
+        "Aucun résultat de goutte épaisse renseigné : répartition non calculable."
+      ))
       g <- data.frame(
         Resultat = c("Positif", "Négatif"),
         n = c(r$ge_pos, r$ge_neg)
@@ -167,22 +185,28 @@ dash_diagnostic_server <- function(id, data) {
 
     output$croise <- DT::renderDT({
       r <- diag()
-      shiny::req(r$col_tdr, r$col_ge)
+      shiny::validate(shiny::need(
+        !is.null(r$col_tdr) && !is.null(r$col_ge),
+        "TDR et goutte épaisse requis pour le croisement."
+      ))
       d <- r$d
-      tdr <- dash_positif(as.character(d[[r$col_tdr]])) &
-        !is.na(as.character(d[[r$col_tdr]]))
-      ge <- dash_positif(as.character(d[[r$col_ge]])) &
-        !is.na(as.character(d[[r$col_ge]]))
+      tdr_p <- dash_positif(d[[r$col_tdr]])
+      ge_p  <- dash_positif(d[[r$col_ge]])
+      # Croisement limité aux observations où LES DEUX résultats sont connus
+      ok <- !is.na(tdr_p) & !is.na(ge_p)
+      shiny::validate(shiny::need(
+        any(ok),
+        "Aucune observation avec TDR ET goutte épaisse renseignés : croisement non calculable."
+      ))
+      tdr <- tdr_p[ok]
+      ge  <- ge_p[ok]
+      denom <- sum(ok)
+      n <- c(sum(tdr & ge), sum(tdr & !ge), sum(!tdr & ge), sum(!tdr & !ge))
       g <- data.frame(
         Croisement = c("TDR+ & GE+", "TDR+ & GE−",
                        "TDR− & GE+", "TDR− & GE−"),
-        n = c(sum(tdr & ge, na.rm = TRUE), sum(tdr & !ge, na.rm = TRUE),
-              sum(!tdr & ge, na.rm = TRUE), sum(!tdr & !ge, na.rm = TRUE)),
-        Pct = c(
-          round(100 * sum(tdr & ge, na.rm = TRUE) / nrow(d), 1),
-          round(100 * sum(tdr & !ge, na.rm = TRUE) / nrow(d), 1),
-          round(100 * sum(!tdr & ge, na.rm = TRUE) / nrow(d), 1),
-          round(100 * sum(!tdr & !ge, na.rm = TRUE) / nrow(d), 1))
+        n = as.integer(n),
+        Pct = round(100 * n / denom, 1)
       )
       DT::datatable(
         g, rownames = FALSE,
@@ -194,14 +218,20 @@ dash_diagnostic_server <- function(id, data) {
 
     output$especes <- plotly::renderPlotly({
       r <- diag()
-      shiny::req(r$col_esp)
+      shiny::validate(shiny::need(
+        !is.null(r$col_esp),
+        "Colonne espèce Plasmodium absente des données."
+      ))
       d <- r$d
-      esp <- as.character(d[[r$col_esp]])
+      esp <- trimws(as.character(d[[r$col_esp]]))
+      esp <- esp[!is.na(esp) & nzchar(esp)]
+      shiny::validate(shiny::need(
+        length(esp) > 0,
+        "Espèce Plasmodium non renseignée dans les données."
+      ))
       g <- data.frame(esp = esp) |>
-        tidyr::drop_na() |>
         dplyr::count(esp) |>
         dplyr::arrange(dplyr::desc(n))
-      shiny::req(nrow(g) > 0)
       plotly::plot_ly(g, labels = ~esp, values = ~n, type = "pie",
                       hole = 0.45, textinfo = "label+percent") |>
         plotly::layout(showlegend = FALSE,
@@ -217,10 +247,8 @@ dash_diagnostic_server <- function(id, data) {
       d <- r$d
       dens <- suppressWarnings(as.numeric(d[[r$col_dens]]))
       # densité renseignée uniquement pour les cas confirmés (positifs)
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(as.character(d[[r$col_tdr]])) |
-           dash_positif(as.character(d[[r$col_ge]])))
-      dens <- dens[pos & !is.na(dens)]
+      pos <- dash_est_positif(d)
+      dens <- dens[pos %in% TRUE & !is.na(dens)]
       if (length(dens) == 0) {
         cat("Aucune densité parasitaire renseignée pour les cas confirmés.")
         return()
@@ -238,11 +266,12 @@ dash_diagnostic_server <- function(id, data) {
       shiny::req(r$col_dens, r$col_dens %in% names(r$d))
       d <- r$d
       dens <- suppressWarnings(as.numeric(d[[r$col_dens]]))
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(as.character(d[[r$col_tdr]])) |
-           dash_positif(as.character(d[[r$col_ge]])))
-      dens <- dens[pos & !is.na(dens)]
-      shiny::req(length(dens) > 0)
+      pos <- dash_est_positif(d)
+      dens <- dens[pos %in% TRUE & !is.na(dens)]
+      shiny::validate(shiny::need(
+        length(dens) > 0,
+        "Aucune densité parasitaire renseignée pour les cas confirmés."
+      ))
 
       mode_cl <- input$classes_densite %||% "oms"
       if (mode_cl == "log") {

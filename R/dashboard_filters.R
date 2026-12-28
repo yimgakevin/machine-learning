@@ -127,12 +127,15 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
 
-      # période
-      dt <- suppressWarnings(as.Date(d$date))
-      per <- input$dates
-      if (length(per) == 2 && all(!is.na(per))) {
-        d <- d[!is.na(dt) & dt >= per[1] & dt <= per[2], , drop = FALSE]
-        dt <- dt[!is.na(dt) & dt >= per[1] & dt <= per[2]]
+      # période — uniquement si une colonne date existe avec au moins une date
+      # valide ; sinon aucune ligne n'est écartée (pas de tableau vidé arbitraire)
+      if ("date" %in% names(d)) {
+        dt <- suppressWarnings(as.Date(d$date))
+        per <- input$dates
+        if (length(per) == 2 && all(!is.na(per)) && any(!is.na(dt))) {
+          keep <- !is.na(dt) & dt >= per[1] & dt <= per[2]
+          d <- d[keep, , drop = FALSE]
+        }
       }
 
       # géographie en cascade
@@ -181,9 +184,13 @@ dashboard_filters_server <- function(id, df, rv_global = NULL) {
     shiny::observeEvent(input$reset, sans_erreur(function() {
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
-      dt <- suppressWarnings(as.Date(d$date))
-      shiny::updateDateRangeInput(session, "dates",
-        start = min(dt, na.rm = TRUE), end = max(dt, na.rm = TRUE))
+      if ("date" %in% names(d)) {
+        dt <- suppressWarnings(as.Date(d$date))
+        if (any(!is.na(dt))) {
+          shiny::updateDateRangeInput(session, "dates",
+            start = min(dt, na.rm = TRUE), end = max(dt, na.rm = TRUE))
+        }
+      }
       shinyWidgets::updatePickerInput(session, "region", selected = character(0))
       shinyWidgets::updatePickerInput(session, "district", selected = character(0))
       shinyWidgets::updatePickerInput(session, "tranche_age", selected = "")

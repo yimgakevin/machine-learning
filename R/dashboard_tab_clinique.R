@@ -66,17 +66,15 @@ dash_clinique_server <- function(id, data) {
 
       hb <- if (!is.null(col_hb)) suppressWarnings(as.numeric(d[[col_hb]])) else rep(NA_real_, nrow(d))
       temp <- if (!is.null(col_temp)) suppressWarnings(as.numeric(d[[col_temp]])) else rep(NA_real_, nrow(d))
-      fievre <- !is.na(temp) & temp >= 38
-      seuil <- dash_seuil_anemie(d$sexe, d$grossesse)
-      anemie <- !is.na(hb) & hb < seuil
+      fievre <- ifelse(is.na(temp), NA, temp >= 38)
+      seuil <- dash_seuil_anemie(d$sexe, d$grossesse, n = nrow(d))
+      anemie <- ifelse(is.na(hb), NA, hb < seuil)
       # Sévérité OMS (bandes fixes) : sévère <7 ; modérée 7–9.9 ; légère ≥10
       sev <- cut(hb, breaks = c(-Inf, 7, 10, Inf),
                  labels = c("Sévère (<7)", "Modérée (7–9.9)", "Légère (≥10)"))
-      sev[!anemie] <- NA
+      sev[!(anemie %in% TRUE)] <- NA
 
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-           dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
+      pos <- dash_est_positif(d)
 
       list(d = d, hb = hb, temp = temp, fievre = fievre,
            anemie = anemie, sev = sev, pos = pos, seuil = seuil)
@@ -84,29 +82,34 @@ dash_clinique_server <- function(id, data) {
 
     output$kpi_clinique <- shiny::renderUI({
       e <- etat()
-      n <- sum(!is.na(e$temp))
-      n_fievre <- sum(e$fievre, na.rm = TRUE)
-      n_hb <- sum(!is.na(e$hb))
-      n_anemie <- sum(e$anemie, na.rm = TRUE)
+      n <- dash_n_renseigne(e$temp)
+      n_fievre <- dash_somme(e$fievre)
+      n_hb <- dash_n_renseigne(e$hb)
+      n_anemie <- dash_somme(e$anemie)
       shiny::fluidRow(
         shiny::column(3, dash_kpi_card(
           dash_fmt(n_fievre), "Fièvre (≥ 38 °C)", "temperature-high", "danger",
-          complement = if (n > 0) paste0("sur ", dash_fmt(n), " mesurées") else NULL,
+          complement = if (is.na(n)) "Température non renseignée" else
+            if (n > 0) paste0("sur ", dash_fmt(n), " mesurées") else NULL,
           definition = "Température axillaire ≥ 38 °C. Seuil adapté à la mesure axillaire."
         )),
         shiny::column(3, dash_kpi_card(
-          if (n > 0) paste0(round(100 * n_fievre / n, 1), "%") else "—",
+          if (!is.na(n) && n > 0 && !is.na(n_fievre))
+            paste0(round(100 * n_fievre / n, 1), "%") else "—",
           "Proportion de fièvre", "virus", "warning",
           definition = "Fièvre / températures mesurées."
         )),
         shiny::column(3, dash_kpi_card(
-          if (n_hb > 0) paste0(round(100 * n_anemie / n_hb, 1), "%") else "—",
+          if (!is.na(n_hb) && n_hb > 0 && !is.na(n_anemie))
+            paste0(round(100 * n_anemie / n_hb, 1), "%") else "—",
           "Prévalence de l'anémie", "droplet", "secondary",
-          complement = if (n_hb > 0) paste0(n_anemie, " / ", dash_fmt(n_hb), " dosées") else NULL,
+          complement = if (!is.na(n_hb) && n_hb > 0 && !is.na(n_anemie))
+            paste0(n_anemie, " / ", dash_fmt(n_hb), " dosées") else NULL,
           definition = "Hb < seuil OMS selon sexe et grossesse (13/12/11 g/dL)."
         )),
         shiny::column(3, dash_kpi_card(
-          if (n_hb > 0) paste0(round(stats::median(e$hb, na.rm = TRUE), 1), " g/dL") else "—",
+          if (!is.na(n_hb) && n_hb > 0)
+            paste0(round(dash_mediane(e$hb), 1), " g/dL") else "—",
           "Hémoglobine médiane", "chart-simple", "info",
           definition = "Médiane de l'hémoglobine sur les dosages disponibles."
         ))
@@ -116,7 +119,10 @@ dash_clinique_server <- function(id, data) {
     output$temp_plot <- plotly::renderPlotly({
       e <- etat()
       t <- e$temp[!is.na(e$temp)]
-      shiny::req(length(t) > 0)
+      shiny::validate(shiny::need(
+        length(t) > 0,
+        "Température axillaire non renseignée dans les données."
+      ))
       g <- data.frame(temp = t) |>
         dplyr::mutate(plage = cut(temp, breaks = c(-Inf, 37, 38, 39, 40, Inf),
                                   labels = c("< 37", "37–37.9", "38–38.9",
@@ -133,11 +139,17 @@ dash_clinique_server <- function(id, data) {
 
     output$hb_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req("sexe" %in% names(e$d))
+      shiny::validate(shiny::need(
+        "sexe" %in% names(e$d),
+        "Colonne sexe absente des données : distribution par sexe non calculable."
+      ))
       g <- data.frame(hb = e$hb, sexe = toupper(as.character(e$d$sexe))) |>
-        tidyr::drop_na(hb, sexe) |>
+        dplyr::filter(!is.na(hb), !is.na(sexe), nzchar(trimws(sexe))) |>
         dplyr::mutate(sexe = dplyr::if_else(sexe == "F", "Féminin", "Masculin"))
-      shiny::req(nrow(g) > 0)
+      shiny::validate(shiny::need(
+        nrow(g) > 0,
+        "Hémoglobine ou sexe non renseignés dans les données."
+      ))
       plotly::plot_ly(g, x = ~sexe, y = ~hb, type = "box",
                       color = ~sexe,
                       colors = c("Féminin" = PAL_POS, "Masculin" = PAL_INFO),
@@ -154,7 +166,7 @@ dash_clinique_server <- function(id, data) {
       g <- data.frame(sev = as.character(e$sev)) |>
         dplyr::filter(!is.na(sev), sev != "NA") |>
         dplyr::count(sev)
-      if (nrow(g) == 0) return(dash_vide("Hémoglobine non disponible"))
+      if (nrow(g) == 0) return(dash_vide_plotly("Hémoglobine non disponible"))
       plotly::plot_ly(g, labels = ~sev, values = ~n, type = "pie", hole = 0.45,
                       textinfo = "label+value+percent",
                       marker = list(colors = c(PAL_NEG, PAL_WARN, "#f5cba7"))) |>
@@ -165,9 +177,12 @@ dash_clinique_server <- function(id, data) {
     output$hb_paludisme <- plotly::renderPlotly({
       e <- etat()
       g <- data.frame(hb = e$hb, pos = e$pos) |>
-        tidyr::drop_na(hb) |>
+        dplyr::filter(!is.na(hb), !is.na(pos)) |>
         dplyr::mutate(statut = dplyr::if_else(pos, "Cas confirmés", "Non confirmés"))
-      shiny::req(nrow(g) > 0)
+      shiny::validate(shiny::need(
+        nrow(g) > 0,
+        "Statut diagnostique (TDR / goutte épaisse) non renseigné : comparaison de l'hémoglobine non calculable."
+      ))
       med <- tapply(g$hb, g$statut, stats::median, na.rm = TRUE)
       plotly::plot_ly(g, x = ~statut, y = ~hb, type = "box",
                       color = ~statut,

@@ -109,47 +109,72 @@ dash_generale_server <- function(id, data, dates) {
     ind <- shiny::reactive({
       d <- data()
       shiny::req(is.data.frame(d), nrow(d) > 0)
+      n_lignes <- nrow(d)
 
       # consultations : chaque ligne = une consultation/enregistrement
-      n_consult <- nrow(d)
-      # cas confirmés : priorité à cas_positif (dérivé), sinon tests positifs
-      if ("cas_positif" %in% names(d)) {
-        n_pos <- sum(d$cas_positif %in% 1, na.rm = TRUE)
-      } else {
-        pos_tdr <- dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]])
-        pos_gg <- dash_positif(d[[dash_col(d, c("goutte_epaisse"))]])
-        n_pos <- if (length(pos_tdr) || length(pos_gg))
-          sum(pos_tdr | pos_gg, na.rm = TRUE) else 0L
-      }
-      # tests réalisés et interprétables
-      col_tdr <- dash_col(d, c("test_TDR", "tdr"))
-      n_testes <- if (!is.null(col_tdr)) sum(!is.na(d[[col_tdr]]) & d[[col_tdr]] != "") else nrow(d)
-      tpr <- if (n_testes > 0) 100 * n_pos / n_testes else NA_real_
+      n_consult <- n_lignes
 
-      # décès : binaire dérivé, sinon détection texte
-      n_deces <- if ("deces_bin" %in% names(d)) {
-        sum(d$deces_bin %in% 1, na.rm = TRUE)
-      } else sum(dash_deces(d[[dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))]]),
-                 na.rm = TRUE)
+      # tests : lignes avec au moins un résultat TDR / goutte épaisse renseigné
+      col_tdr <- dash_col(d, c("test_TDR", "tdr"))
+      col_ge  <- dash_col(d, c("goutte_epaisse"))
+      tests_v <- if (!is.null(col_tdr) || !is.null(col_ge)) {
+        t1 <- if (!is.null(col_tdr)) {
+          x <- as.character(d[[col_tdr]])
+          !is.na(x) & nzchar(trimws(x))
+        } else rep(FALSE, n_lignes)
+        t2 <- if (!is.null(col_ge)) {
+          x <- as.character(d[[col_ge]])
+          !is.na(x) & nzchar(trimws(x))
+        } else rep(FALSE, n_lignes)
+        t1 | t2
+      } else rep(FALSE, n_lignes)
+      test_dispo <- !is.null(col_tdr) || !is.null(col_ge)
+
+      # cas confirmés : cas_positif si présent, sinon union TDR / goutte épaisse.
+      # NA si aucune colonne exploitable ou aucune valeur renseignée.
+      pos_v <- dash_est_positif(d)
+      n_pos <- dash_somme(pos_v)
+
+      # tests réalisés : NA si aucune colonne de test ou aucune valeur renseignée
+      n_testes <- if (test_dispo && any(tests_v)) as.integer(sum(tests_v)) else NA_integer_
+      tpr <- if (!is.na(n_testes) && n_testes > 0 && !is.na(n_pos)) {
+        100 * n_pos / n_testes
+      } else NA_real_
+
+      # décès : binaire dérivé, sinon détection texte (NA si absent/vide)
+      dec_src <- dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))
+      dec_v <- if ("deces_bin" %in% names(d)) {
+        v <- suppressWarnings(as.numeric(d$deces_bin))
+        if (all(is.na(v))) rep(NA, n_lignes) else ifelse(is.na(v), NA, v == 1)
+      } else {
+        v <- dash_deces(d[[dec_src]])
+        if (length(v) == 0) rep(NA, n_lignes) else v
+      }
+      n_deces <- dash_somme(dec_v)
 
       n_graves <- if ("classification_oms" %in% names(d)) {
-        sum(grepl("grave", as.character(d$classification_oms), ignore.case = TRUE),
-            na.rm = TRUE)
+        x <- as.character(d$classification_oms)
+        ok <- !is.na(x) & nzchar(trimws(x))
+        if (!any(ok)) NA_integer_ else
+          as.integer(sum(ok & grepl("grave", x, ignore.case = TRUE)))
       } else NA_integer_
 
-      age_num <- suppressWarnings(as.numeric(d$age))
-      n_moins5 <- sum(!is.na(age_num) & age_num < 5, na.rm = TRUE)
+      age_num <- if ("age" %in% names(d)) suppressWarnings(as.numeric(d$age)) else rep(NA_real_, n_lignes)
+      n_moins5 <- if (any(!is.na(age_num)))
+        as.integer(sum(age_num < 5, na.rm = TRUE)) else NA_integer_
 
       n_grosses <- if ("grossesse" %in% names(d)) {
-        sum(dash_oui(d$grossesse), na.rm = TRUE)
+        dash_somme(dash_oui(d$grossesse))
       } else NA_integer_
 
       # anémie (hémoglobine < seuil OMS par sexe/grossesse)
       col_hb <- dash_col(d, c("hemoglobine_g_dl"))
       n_anemie <- if (!is.null(col_hb)) {
         hb <- suppressWarnings(as.numeric(d[[col_hb]]))
-        seuil <- dash_seuil_anemie(d$sexe, d$grossesse)
-        sum(!is.na(hb) & hb < seuil, na.rm = TRUE)
+        if (!any(!is.na(hb))) NA_integer_ else {
+          seuil <- dash_seuil_anemie(d$sexe, d$grossesse, n = n_lignes)
+          as.integer(sum(!is.na(hb) & hb < seuil, na.rm = TRUE))
+        }
       } else NA_integer_
       pct_anemie <- if (!is.na(n_anemie) && n_consult > 0) 100 * n_anemie / n_consult else NA_real_
 
@@ -158,14 +183,18 @@ dash_generale_server <- function(id, data, dates) {
       col_trt <- dash_col(d, c("traitement_recu", "traitement", "traitement_antipaludique"))
       n_conformes <- if (!is.null(col_trt)) {
         trt <- tolower(as.character(d[[col_trt]]))
-        trt[is.na(trt)] <- ""
-        traite <- nzchar(trt) & !trt %in% c("aucun", "non", "na", "n/a", "-")
-        sum(pos_tdr_or_bin(d) & traite, na.rm = TRUE)
+        traite <- !is.na(trt) & nzchar(trimws(trt)) &
+          !trt %in% c("aucun", "non", "na", "n/a", "-")
+        dash_somme(pos_v & traite)
       } else NA_integer_
 
-      # district touchés
+      # districts touchés
       col_d <- dash_col(d, c("district_nom", "district_sanitaire", "district"))
-      n_dist <- if (!is.null(col_d)) length(unique(stats::na.omit(d[[col_d]]))) else 0L
+      n_dist <- if (!is.null(col_d)) {
+        vals <- as.character(d[[col_d]])
+        vals <- vals[!is.na(vals) & nzchar(trimws(vals))]
+        if (length(vals) > 0) length(unique(vals)) else NA_integer_
+      } else NA_integer_
 
       list(
         n_consult = n_consult, n_pos = n_pos, n_testes = n_testes,
@@ -174,7 +203,8 @@ dash_generale_server <- function(id, data, dates) {
         n_anemie = n_anemie, pct_anemie = pct_anemie,
         n_conformes = n_conformes, n_dist = n_dist,
         col_d = col_d, col_r = dash_col(d, c("region_nom", "region", "province")),
-        col_trt = col_trt, d = d
+        col_trt = col_trt, d = d,
+        pos_v = pos_v, tests_v = tests_v, test_dispo = test_dispo, dec_v = dec_v
       )
     })
 
@@ -187,12 +217,14 @@ dash_generale_server <- function(id, data, dates) {
       shiny::fluidRow(
         shiny::column(3, dash_kpi_card(
           dash_fmt(e$n_consult), "Consultations", "stethoscope", "primary",
-          complement = paste0(e$n_dist, " district(s) couvert(s)"),
+          complement = if (is.na(e$n_dist)) "Districts non renseignés" else
+            paste0(e$n_dist, " district(s) couvert(s)"),
           definition = "Nombre d'enregistrements individuels dans la période sélectionnée."
         )),
         shiny::column(3, dash_kpi_card(
           dash_fmt(e$n_pos), "Cas confirmés", "virus", "success",
-          complement = paste0("sur ", dash_fmt(e$n_testes), " tests réalisés"),
+          complement = if (is.na(e$n_testes)) "Tests réalisés non renseignés" else
+            paste0("sur ", dash_fmt(e$n_testes), " tests réalisés"),
           definition = "Cas avec TDR ou goutte épaisse positif (colonne dérivée cas_positif)."
         )),
         shiny::column(3, dash_kpi_card(
@@ -239,26 +271,30 @@ dash_generale_server <- function(id, data, dates) {
       e <- ind()
       d <- e$d
       dt <- suppressWarnings(as.Date(d$date))
-      shiny::req(!all(is.na(dt)))
+      shiny::validate(shiny::need(
+        !all(is.na(dt)),
+        "Dates non renseignées dans les données : évolution temporelle non calculable."
+      ))
 
       gran <- input$ts_gran %||% "month"
       lissage <- as.numeric(input$ts_lissage %||% 0)
 
-      pos <- if ("cas_positif" %in% names(d)) as.numeric(d$cas_positif) else {
-        as.numeric(dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-                     dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
-      }
-      dec <- if ("deces_bin" %in% names(d)) as.numeric(d$deces_bin) else
-        as.numeric(dash_deces(d[[dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))]]))
+      pos <- as.numeric(e$pos_v)
+      dec <- as.numeric(e$dec_v)
 
       g <- data.frame(
         periode = lubridate::floor_date(dt, unit = gran),
         consult = rep(1, nrow(d)),
         pos = pos, deces = dec
       ) |>
+        dplyr::filter(!is.na(periode)) |>
         dplyr::group_by(periode) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE))) |>
+        dplyr::summarise(dplyr::across(
+          dplyr::everything(),
+          ~ if (all(is.na(.x))) NA_real_ else sum(.x, na.rm = TRUE)
+        )) |>
         dplyr::arrange(periode)
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune date exploitable."))
 
       if (lissage > 0 && nrow(g) > lissage) {
         g$consult <- zoo::rollmean(g$consult, k = lissage, fill = NA, align = "right")
@@ -294,8 +330,11 @@ dash_generale_server <- function(id, data, dates) {
     output$age_plot <- plotly::renderPlotly({
       e <- ind()
       d <- e$d
-      age_num <- suppressWarnings(as.numeric(d$age))
-      shiny::req(!all(is.na(age_num)))
+      age_num <- if ("age" %in% names(d)) suppressWarnings(as.numeric(d$age)) else rep(NA_real_, nrow(d))
+      shiny::validate(shiny::need(
+        any(!is.na(age_num)),
+        "Âge non renseigné dans les données : répartition par groupe d'âge non calculable."
+      ))
       g <- data.frame(classe = dash_classe_age(age_num)) |>
         dplyr::count(classe) |>
         tidyr::drop_na() |>
@@ -318,17 +357,23 @@ dash_generale_server <- function(id, data, dates) {
     output$sexe_plot <- plotly::renderPlotly({
       e <- ind()
       d <- e$d
-      shiny::req("sexe" %in% names(d))
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-           dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
+      shiny::validate(shiny::need(
+        "sexe" %in% names(d),
+        "Colonne sexe absente des données : croisement sexe × diagnostic non calculable."
+      ))
+      pos <- e$pos_v
+      shiny::validate(shiny::need(
+        any(!is.na(pos)),
+        "Statut diagnostique (TDR / goutte épaisse) non renseigné : croisement sexe × diagnostic non calculable."
+      ))
       g <- data.frame(sexe = toupper(as.character(d$sexe)), pos = pos) |>
-        tidyr::drop_na(sexe) |>
+        dplyr::filter(!is.na(sexe), nzchar(trimws(sexe)), !is.na(pos)) |>
         dplyr::mutate(sexe = dplyr::if_else(sexe == "F", "Féminin", "Masculin")) |>
         dplyr::count(sexe, confirme = pos, name = "n") |>
-        dplyr::mutate(confirme = dplyr::if_else(confirme, "Cas confirmés", "Non confirmés"))
+        dplyr::mutate(confirme = dplyr::if_else(confirme, "Cas confirmés", "Testés négatifs"))
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune observation exploitable."))
       plotly::plot_ly(g, x = ~sexe, y = ~n, color = ~confirme, type = "bar",
-                      colors = c("Cas confirmés" = PAL_POS, "Non confirmés" = "#d5dbdb"),
+                      colors = c("Cas confirmés" = PAL_POS, "Testés négatifs" = "#d5dbdb"),
                       hovertemplate = "%{x}<br>%{y:,.0f}<extra>%{fullData.name}</extra>") |>
         plotly::layout(
           barmode = "stack",
@@ -344,37 +389,50 @@ dash_generale_server <- function(id, data, dates) {
       d <- e$d
       col_niv <- switch(input$carte_niveau %||% "district",
                         region = e$col_r, district = e$col_d)
-      shiny::req(col_niv, "latitude" %in% names(d), "longitude" %in% names(d))
-      dt <- suppressWarnings(as.Date(d$date))
+      shiny::validate(shiny::need(
+        !is.null(col_niv),
+        "Colonne géographique absente (ni district ni région) : carte non calculable."
+      ))
+      shiny::validate(shiny::need(
+        all(c("latitude", "longitude") %in% names(d)),
+        "Coordonnées latitude/longitude absentes : carte non calculable."
+      ))
       lat_num <- suppressWarnings(as.numeric(d$latitude))
       lon_num <- suppressWarnings(as.numeric(d$longitude))
-      pos <- if ("cas_positif" %in% names(d)) as.numeric(d$cas_positif) else
-        as.numeric(dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-                     dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
-      dec <- if ("deces_bin" %in% names(d)) as.numeric(d$deces_bin) else
-        as.numeric(dash_deces(d[[dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))]]))
+      pos <- as.numeric(e$pos_v)
+      dec <- as.numeric(e$dec_v)
+      tests <- as.numeric(e$tests_v)
 
       g <- data.frame(
         zone = as.character(d[[col_niv]]),
         lat = lat_num, lon = lon_num,
-        consult = rep(1, nrow(d)), pos = pos, deces = dec
+        consult = rep(1, nrow(d)), pos = pos, deces = dec, testes = tests
       ) |>
-        tidyr::drop_na(lat, lon) |>
+        dplyr::filter(!is.na(lat), !is.na(lon), !is.na(zone), nzchar(zone)) |>
         dplyr::group_by(zone) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
-                         lat = mean(lat, na.rm = TRUE), lon = mean(lon, na.rm = TRUE),
-                         .groups = "drop") |>
-        dplyr::mutate(tpr = ifelse(consult > 0, round(100 * pos / consult, 1), NA))
+        dplyr::summarise(
+          dplyr::across(
+            dplyr::everything(),
+            ~ if (all(is.na(.x))) NA_real_ else sum(.x, na.rm = TRUE)
+          ),
+          lat = mean(lat, na.rm = TRUE), lon = mean(lon, na.rm = TRUE),
+          .groups = "drop"
+        ) |>
+        dplyr::mutate(tpr = ifelse(
+          !is.na(testes) & testes > 0,
+          round(100 * pos / testes, 1), NA_real_
+        ))
 
-      shiny::req(nrow(g) > 0)
-      tpr_max <- max(g$tpr, na.rm = TRUE)
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune zone géolocalisée exploitable."))
+      tpr_max <- if (any(!is.na(g$tpr))) max(g$tpr, na.rm = TRUE) else NA_real_
       pal <- leaflet::colorNumeric(c("#d5f5e3", "#fdebd0", "#e59866", "#c0392b"),
-                                   domain = c(0, max(35, tpr_max)))
+                                   domain = c(0, max(35, tpr_max, na.rm = TRUE)))
       ind_lab <- switch(input$carte_indicateur %||% "pos",
                         pos = g$pos, consult = g$consult,
                         tpr = g$tpr, deces = g$deces)
-      rayon <- if (max(ind_lab, na.rm = TRUE) > 0) {
-        8 + 22 * sqrt(ind_lab / max(ind_lab, na.rm = TRUE))
+      ind_max <- if (any(!is.na(ind_lab))) max(ind_lab, na.rm = TRUE) else NA_real_
+      rayon <- if (is.finite(ind_max) && ind_max > 0) {
+        8 + 22 * sqrt(ind_lab / ind_max)
       } else rep(8, nrow(g))
 
       leaflet::leaflet(g) |>
@@ -388,10 +446,14 @@ dash_generale_server <- function(id, data, dates) {
           popup = paste0(
             "<b>", echapper_html(g$zone), "</b><br>Consultations : ",
             echapper_html(g$consult),
-            "<br>Cas confirmés : ", echapper_html(g$pos),
+            "<br>Cas confirmés : ",
+            ifelse(is.na(g$pos), "—", echapper_html(g$pos)),
+            "<br>Tests réalisés : ",
+            ifelse(is.na(g$testes), "—", echapper_html(g$testes)),
             "<br>TPR : ",
             ifelse(is.na(g$tpr), "—", paste0(echapper_html(g$tpr), "%")),
-            "<br>Décès : ", echapper_html(g$deces)
+            "<br>Décès : ",
+            ifelse(is.na(g$deces), "—", echapper_html(g$deces))
           ),
           group = "Zones"
         ) |>
@@ -411,47 +473,64 @@ dash_generale_server <- function(id, data, dates) {
       e <- ind()
       d <- e$d
       col_d <- e$col_d
-      shiny::req(col_d)
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-           dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
-      dec <- if ("deces_bin" %in% names(d)) d$deces_bin %in% 1 else
-        dash_deces(d[[dash_col(d, c("deces", "evolution_clinique", "statut_suivi"))]])
-      hosp <- if ("hospitalisation_bin" %in% names(d)) d$hospitalisation_bin %in% 1 else
-        dash_oui(d[[dash_col(d, c("hospitalisation_paludisme"))]])
+      shiny::validate(shiny::need(
+        !is.null(col_d),
+        "Aucune colonne de district : matrice comparative non calculable."
+      ))
+      n <- nrow(d)
+      pos <- e$pos_v
+      dec <- e$dec_v
+      hosp <- if ("hospitalisation_bin" %in% names(d)) {
+        v <- suppressWarnings(as.numeric(d$hospitalisation_bin))
+        ifelse(is.na(v), NA, v == 1)
+      } else {
+        v <- dash_oui(d[[dash_col(d, c("hospitalisation_paludisme"))]])
+        if (length(v) == 0) rep(NA, n) else v
+      }
       grave <- if ("classification_oms" %in% names(d)) {
-        grepl("grave", as.character(d$classification_oms), ignore.case = TRUE)
-      } else rep(NA, nrow(d))
-      hb <- suppressWarnings(as.numeric(d[["hemoglobine_g_dl"]]))
+        x <- as.character(d$classification_oms)
+        ifelse(is.na(x) | !nzchar(trimws(x)), NA,
+               grepl("grave", x, ignore.case = TRUE))
+      } else rep(NA, n)
       anemie <- if ("hemoglobine_g_dl" %in% names(d)) {
-        !is.na(hb) & hb < dash_seuil_anemie(d$sexe, d$grossesse)
-      } else rep(NA, nrow(d))
+        hb <- suppressWarnings(as.numeric(d$hemoglobine_g_dl))
+        seuil <- dash_seuil_anemie(d$sexe, d$grossesse, n = n)
+        ifelse(is.na(hb), NA, hb < seuil)
+      } else rep(NA, n)
 
+      # une ligne par consultation ; TPR = positifs / tests réellement réalisés
       g <- data.frame(
         District = as.character(d[[col_d]]),
         Consultations = 1,
+        Tests = as.numeric(e$tests_v),
         Positifs = as.numeric(pos),
         Graves = as.numeric(grave),
         Anemiques = as.numeric(anemie),
         Hospitalisations = as.numeric(hosp),
         Deces = as.numeric(dec)
       ) |>
+        dplyr::filter(!is.na(District), nzchar(District)) |>
         dplyr::group_by(District) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
-                         .groups = "drop") |>
+        dplyr::summarise(dplyr::across(
+          dplyr::everything(),
+          ~ if (all(is.na(.x))) NA_real_ else sum(.x, na.rm = TRUE)
+        ), .groups = "drop") |>
         dplyr::mutate(
-          TPR = ifelse(Consultations > 0, round(100 * Positifs / Consultations, 1), NA),
+          TPR = ifelse(!is.na(Tests) & Tests > 0,
+                       round(100 * Positifs / Tests, 1), NA_real_),
           `Cas graves %` = ifelse(Consultations > 0, round(100 * Graves / Consultations, 1), NA),
           `Anémie %` = ifelse(Consultations > 0, round(100 * Anemiques / Consultations, 1), NA),
-          `Létalité %` = ifelse(Positifs > 0, round(100 * Deces / Positifs, 2), NA)
+          `Létalité %` = ifelse(!is.na(Positifs) & Positifs > 0,
+                                round(100 * Deces / Positifs, 2), NA_real_)
         ) |>
         dplyr::arrange(dplyr::desc(Positifs))
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucun district renseigné."))
 
       DT::datatable(
         g, rownames = FALSE,
-        colnames = c("District", "Consultations", "Cas confirmés", "Cas graves",
-                     "Anémie", "Hospitalisations", "Décès", "TPR (%)",
-                     "Graves (%)", "Anémie (%)", "Létalité (%)"),
+        colnames = c("District", "Consultations", "Tests réalisés", "Cas confirmés",
+                     "Cas graves", "Anémie", "Hospitalisations", "Décès",
+                     "TPR (%)", "Graves (%)", "Anémie (%)", "Létalité (%)"),
         options = list(pageLength = 10, dom = "t", scrollX = TRUE),
         class = "table-striped table-hover table-sm"
       ) |>

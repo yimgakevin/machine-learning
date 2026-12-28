@@ -718,28 +718,36 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
     }, session, titre = "Chargement impossible", contexte = "[CT] chargement"))
 
     # ── KPIs ─────────────────────────────────────────────────────────────
+    compter_statut <- function(d, valeur) {
+      if (!"statut" %in% names(d)) return(NA_integer_)
+      st <- as.character(d$statut)
+      if (all(is.na(st) | !nzchar(trimws(st)))) return(NA_integer_)
+      as.integer(sum(st == valeur, na.rm = TRUE))
+    }
     output$kpi_n_cas <- shiny::renderUI({
       d <- shiny::req(rv$data)
-      n <- sum(d$statut == "cas", na.rm = TRUE)
+      n <- compter_statut(d, "cas")
       shiny::div(class = "alert alert-danger",
         shiny::icon("user-injured"), " ",
-        shiny::strong(scales::comma(n)), " cas")
+        shiny::strong(if (is.na(n)) "N/D" else scales::comma(n)), " cas")
     })
     output$kpi_n_temoins <- shiny::renderUI({
       d <- shiny::req(rv$data)
-      n <- sum(d$statut == "temoin", na.rm = TRUE)
+      n <- compter_statut(d, "temoin")
       shiny::div(class = "alert alert-success",
         shiny::icon("user-shield"), " ",
-        shiny::strong(scales::comma(n)), " témoins")
+        shiny::strong(if (is.na(n)) "N/D" else scales::comma(n)), " témoins")
     })
     output$kpi_ratio <- shiny::renderUI({
       d <- shiny::req(rv$data)
-      nc <- sum(d$statut == "cas", na.rm = TRUE)
-      nt <- sum(d$statut == "temoin", na.rm = TRUE)
-      r  <- if (nc > 0) round(nt / nc, 1) else "—"
+      nc <- compter_statut(d, "cas")
+      nt <- compter_statut(d, "temoin")
+      r  <- if (is.na(nc) || is.na(nt)) "N/D"
+            else if (nc > 0) paste0("1 : ", round(nt / nc, 1)) else "—"
       shiny::div(class = "alert alert-info",
         shiny::icon("scale-balanced"), " ",
-        shiny::strong(paste0("1 : ", r)), " ratio témoins/cas")
+        shiny::strong(if (is.na(nc) || is.na(nt)) "Ratio témoins/cas : N/D"
+                      else r), if (!is.na(nc) && !is.na(nt)) " ratio témoins/cas" else "")
     })
     output$kpi_exposes <- shiny::renderUI({
       d <- shiny::req(rv$data)
@@ -747,7 +755,11 @@ mod_cas_temoin_server <- function(id, df = NULL, con = NULL) {
       if (is.null(v) || !v %in% names(d))
         return(shiny::div(class = "alert alert-warning",
                           shiny::icon("biohazard"), " Exposés : N/D"))
-      n <- sum(d[[v]] == "Oui", na.rm = TRUE)
+      x <- as.character(d[[v]])
+      if (all(is.na(x) | !nzchar(trimws(x))))
+        return(shiny::div(class = "alert alert-warning",
+                          shiny::icon("biohazard"), " Exposés : N/D"))
+      n <- sum(x == "Oui", na.rm = TRUE)
       shiny::div(class = "alert alert-info",
         shiny::icon("biohazard"), " ",
         shiny::strong(scales::comma(n)), " exposés (", v, ")")

@@ -91,14 +91,26 @@ ewma <- function(x, lambda = 0.2, L = 3.0) {
 #' Calcule Q1, médiane, Q3 des données historiques par semaine épidémique
 canal_epidemique <- function(df, var = "cas_confirmes",
                               n_annees = 5L) {
-  if (nrow(df) == 0) return(tibble::tibble())
+  if (is.null(df) || nrow(df) == 0 || !"date" %in% names(df)) {
+    return(tibble::tibble())
+  }
+  dt <- suppressWarnings(as.Date(df$date))
+  if (all(is.na(dt))) return(tibble::tibble())
   df <- df |>
     dplyr::mutate(
-      annee      = lubridate::year(date),
-      semaine    = lubridate::isoweek(date)
+      annee      = lubridate::year(dt),
+      semaine    = lubridate::isoweek(dt),
+      .val       = if (var %in% names(df))
+        suppressWarnings(as.numeric(.data[[var]])) else NA_real_
     ) |>
+    dplyr::filter(!is.na(annee), !is.na(semaine)) |>
     dplyr::group_by(annee, semaine) |>
-    dplyr::summarise(valeur = sum(.data[[var]], na.rm = TRUE), .groups = "drop")
+    dplyr::summarise(
+      valeur = if (all(is.na(.val))) NA_real_ else sum(.val, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    dplyr::filter(!is.na(valeur))
+  if (nrow(df) == 0) return(tibble::tibble())
 
   annee_max <- max(df$annee)
   hist_df   <- df |> dplyr::filter(annee < annee_max,
@@ -139,16 +151,27 @@ canal_epidemique <- function(df, var = "cas_confirmes",
 farrington <- function(df, var = "cas_confirmes",
                         n_annees = 5L, semaines_ref = 3L,
                         reweight_iters = 3L) {
-  if (nrow(df) == 0) return(tibble::tibble())
+  if (is.null(df) || nrow(df) == 0 || !"date" %in% names(df)) {
+    return(tibble::tibble())
+  }
+  dt <- suppressWarnings(as.Date(df$date))
+  if (all(is.na(dt))) return(tibble::tibble())
   df <- df |>
     dplyr::mutate(
-      annee   = lubridate::year(date),
-      semaine = lubridate::isoweek(date)
+      annee   = lubridate::year(dt),
+      semaine = lubridate::isoweek(dt),
+      .val    = if (var %in% names(df))
+        suppressWarnings(as.numeric(.data[[var]])) else NA_real_
     ) |>
+    dplyr::filter(!is.na(annee), !is.na(semaine)) |>
     dplyr::group_by(annee, semaine) |>
-    dplyr::summarise(valeur = sum(.data[[var]], na.rm = TRUE),
-                     .groups = "drop") |>
+    dplyr::summarise(
+      valeur = if (all(is.na(.val))) NA_real_ else sum(.val, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    dplyr::filter(!is.na(valeur)) |>
     dplyr::arrange(annee, semaine)
+  if (nrow(df) == 0) return(tibble::tibble())
 
   annee_max   <- max(df$annee)
   semaines_curr <- df |>
@@ -239,18 +262,24 @@ farrington <- function(df, var = "cas_confirmes",
 #' % de districts ayant rapporté au moins 1 cas par semaine épidémique
 #' @return tibble semaine, n_rapportant, n_total, pct_exhaustivite
 exhaustivite_notification <- function(df, n_total_ref = NULL) {
-  if (nrow(df) == 0) return(tibble::tibble())
+  if (is.null(df) || nrow(df) == 0 ||
+      !all(c("date", "district_id") %in% names(df))) {
+    return(tibble::tibble())
+  }
+  dt <- suppressWarnings(as.Date(df$date))
+  if (all(is.na(dt))) return(tibble::tibble())
   par_sem <- df |>
-    dplyr::mutate(semaine = lubridate::floor_date(date, "week",
+    dplyr::mutate(semaine = lubridate::floor_date(dt, "week",
                                                    week_start = 1)) |>
+    dplyr::filter(!is.na(semaine)) |>
     dplyr::group_by(semaine) |>
     dplyr::summarise(
-      n_rapportant = dplyr::n_distinct(district_id),
+      n_rapportant = dplyr::n_distinct(district_id, na.rm = TRUE),
       .groups = "drop"
     )
   # Référence = nombre total de districts ayant déjà rapporté sur la période
   n_total <- if (!is.null(n_total_ref) && n_total_ref > 0) n_total_ref else
-    dplyr::n_distinct(df$district_id)
+    dplyr::n_distinct(df$district_id, na.rm = TRUE)
   par_sem |>
     dplyr::mutate(
       pct_exhaustivite = if (n_total > 0)
@@ -620,6 +649,8 @@ agreger_courbe_epidemique <- function(d, var = "cas_confirmes",
   vide <- tibble::tibble(periode = as.Date(character(0)),
                          strate = character(0), valeur = numeric(0))
   if (is.null(d) || nrow(d) == 0L || !"date" %in% names(d)) return(vide)
+  if (!var %in% names(d)) d[[var]] <- NA_real_
+  if (!is.null(strate) && !strate %in% names(d)) d[[strate]] <- NA_character_
   d <- dplyr::mutate(
     d,
     periode = periode_epidemio(.data$date, granularite),
@@ -628,15 +659,19 @@ agreger_courbe_epidemique <- function(d, var = "cas_confirmes",
     } else {
       x <- as.character(.data[[strate]])
       dplyr::if_else(is.na(x) | !nzchar(x), "Non renseigné", x)
-    }
-  )
+    },
+    .val = suppressWarnings(as.numeric(.data[[var]]))
+  ) |>
+    dplyr::filter(!is.na(.data$periode))
   d |>
     dplyr::group_by(periode, strate) |>
     dplyr::summarise(
-      valeur = if (identical(var, "tpr")) {
-        mean(.data$tpr, na.rm = TRUE)
+      valeur = if (all(is.na(.data$.val))) {
+        NA_real_
+      } else if (identical(var, "tpr")) {
+        mean(.data$.val, na.rm = TRUE)
       } else {
-        sum(.data[[var]], na.rm = TRUE)
+        sum(.data$.val, na.rm = TRUE)
       },
       .groups = "drop"
     ) |>
@@ -721,7 +756,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
     shiny::observe(sans_erreur(function() {
       d <- df()
       shiny::req(nrow(d) > 0)
-      dists <- sort(unique(d$district_nom))
+      dists <- if ("district_nom" %in% names(d))
+        sort(unique(stats::na.omit(as.character(d$district_nom)))) else
+        character(0)
+      dists <- dists[nzchar(dists)]
       # Garde anti-boucle : ne mettre à jour que si la liste change, et
       # conserver la sélection en cours (sinon reset à chaque invalidation
       # de df(), qui invalide df_filtered() en cascade).
@@ -731,7 +769,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
       shinyWidgets::updatePickerInput(
         session, "district",
         choices  = c("Tous" = "", setNames(dists, dists)),
-        selected = if (sel_act %in% dists) sel_act else ""
+        selected = if (length(sel_act) && all(sel_act %in% dists)) sel_act else ""
       )
     }, session, titre = "Mise à jour des districts impossible",
       contexte = "[EPI] districts"))
@@ -741,30 +779,45 @@ mod_epidemio_server <- function(id, df, rv_global) {
       list(input$btn_analyser, df()),
       {
         d <- df()
-        shiny::req(nrow(d) > 0)
+        shiny::validate(shiny::need(
+          is.data.frame(d) && nrow(d) > 0,
+          "Aucune donnée disponible. Importez un jeu de données."
+        ))
         # input$dates ne parvient pas toujours côté serveur (binding
         # dateRange enregistré sous un nom suffixé) : on ne le met PAS dans
         # les déclencheurs et on retombe sur la plage des données.
         dates <- input$dates
-        if (is.null(dates) || length(dates) != 2L) {
-          rng <- suppressWarnings(range(d$date, na.rm = TRUE))
-          shiny::req(!any(is.na(rng)))
-          dates <- rng
+        if ("date" %in% names(d)) {
+          dt <- suppressWarnings(as.Date(d$date))
+          if (any(!is.na(dt))) {
+            rng <- range(dt, na.rm = TRUE)
+            if (is.null(dates) || length(dates) != 2L || any(is.na(dates))) {
+              dates <- rng
+            }
+            dates <- as.Date(dates)
+            if (!any(dt >= dates[1] & dt <= dates[2], na.rm = TRUE)) {
+              dates <- rng
+            }
+            d <- d[!is.na(dt) & dt >= dates[1] & dt <= dates[2], , drop = FALSE]
+          }
         }
-        d_rng <- suppressWarnings(range(d$date, na.rm = TRUE))
-        if (!any(d$date >= dates[1] & d$date <= dates[2], na.rm = TRUE)) {
-          dates <- d_rng
-        }
+        shiny::validate(shiny::need(
+          nrow(d) > 0,
+          "Aucune observation sur la période sélectionnée."
+        ))
 
-        d <- d |>
-          dplyr::filter(
-            date >= dates[1],
-            date <= dates[2]
-          )
-
-        dists <- input$district[nzchar(input$district)]
+        dists <- input$district
+        dists <- if (is.null(dists)) character(0) else dists[nzchar(dists)]
         if (length(dists) > 0) {
-          d <- d |> dplyr::filter(district_nom %in% dists)
+          shiny::validate(shiny::need(
+            "district_nom" %in% names(d),
+            "Colonne de district absente : filtre par district impossible."
+          ))
+          d <- d[!is.na(d$district_nom) & d$district_nom %in% dists, , drop = FALSE]
+          shiny::validate(shiny::need(
+            nrow(d) > 0,
+            "Aucune observation pour les districts sélectionnés."
+          ))
         }
         d
       },
@@ -776,11 +829,13 @@ mod_epidemio_server <- function(id, df, rv_global) {
     # (base historique) : on recadre la période sur min-max des données.
     shiny::observeEvent(df(), sans_erreur(function() {
       d <- df()
-      shiny::req(nrow(d) > 0, "date" %in% names(d))
-      rng <- suppressWarnings(range(d$date, na.rm = TRUE))
+      shiny::req(is.data.frame(d), nrow(d) > 0, "date" %in% names(d))
+      dt <- suppressWarnings(as.Date(d$date))
+      if (all(is.na(dt))) return()
+      rng <- range(dt, na.rm = TRUE)
       if (!all(!is.na(rng))) return()
       cur <- input$dates
-      if (is.null(cur) || length(cur) != 2 ||
+      if (is.null(cur) || length(cur) != 2 || any(is.na(cur)) ||
           rng[2] < cur[1] || rng[1] > cur[2]) {
         shiny::updateDateRangeInput(session, "dates",
           start = rng[1], end = rng[2])
@@ -802,7 +857,9 @@ mod_epidemio_server <- function(id, df, rv_global) {
       # filtres dates/districts sont appliqués DANS le worker.
       if (!"epidemio" %in% rv_global$visited_tabs) return()
       d <- df()
-      if (is.null(d) || nrow(d) == 0) return()
+      if (is.null(d) || nrow(d) == 0 || !"date" %in% names(d)) return()
+      dt0 <- suppressWarnings(as.Date(d$date))
+      if (all(is.na(dt0))) return()
       # ISOLATE : la lecture réactive de epi_computing créerait une boucle —
       # sa remise à FALSE dans onFulfilled ré-invaliderait cet observer qui
       # re-soumettrait le worker indéfiniment (churn de sortie → client vide).
@@ -817,32 +874,35 @@ mod_epidemio_server <- function(id, df, rv_global) {
       # dateRange s'enregistre sous un nom suffixé :shiny.date selon les
       # versions) : repli ROBUSTE sur la plage des données elles-mêmes.
       dates <- input$dates
-      if (is.null(dates) || length(dates) != 2) {
-        rng <- suppressWarnings(range(d$date, na.rm = TRUE))
-        if (!all(!is.na(rng))) return()
+      rng <- range(dt0, na.rm = TRUE)
+      if (is.null(dates) || length(dates) != 2 || any(is.na(dates))) {
         dates <- rng
       }
+      dates <- as.Date(dates)
       # Clamp : la valeur PAR DÉFAUT du dateRangeInput peut exclure toutes
       # les données (base historique + horloge du poste) et l'update client
       # ne remonte pas (binding :shiny.date) → recadrage sur les données.
-      d_rng <- suppressWarnings(range(d$date, na.rm = TRUE))
-      if (!any(d$date >= dates[1] & d$date <= dates[2], na.rm = TRUE)) {
-        dates <- d_rng
+      if (!any(dt0 >= dates[1] & dt0 <= dates[2], na.rm = TRUE)) {
+        dates <- rng
       }
       dists_sel <- input$district
-      dists_sel <- dists_sel[nzchar(dists_sel)]
+      dists_sel <- if (is.null(dists_sel)) character(0) else dists_sel[nzchar(dists_sel)]
 
       epi_computing(TRUE)
       future_promise_isole({
-        d <- d |>
-          dplyr::filter(
-            date >= dates[1],
-            date <= dates[2]
-          )
-        if (length(dists_sel) > 0) {
-          d <- d |> dplyr::filter(district_nom %in% dists_sel)
+        d$.date_epi <- dt0
+        d <- d[!is.na(d$.date_epi) & d$.date_epi >= dates[1] &
+                 d$.date_epi <= dates[2], , drop = FALSE]
+        if (length(dists_sel) > 0 && "district_nom" %in% names(d)) {
+          d <- d[!is.na(d$district_nom) & d$district_nom %in% dists_sel, ,
+                 drop = FALSE]
         }
-        d <- dplyr::mutate(d, .date_epi = date)
+        if (nrow(d) == 0) {
+          return(tibble::tibble(
+            periode = as.Date(character(0)), valeur = numeric(0),
+            cas_confirmes = numeric(0), cas_testes = numeric(0),
+            deces = numeric(0), cas_hospitalises = numeric(0)))
+        }
         # Calcul vectorise hors mutate (evite le case_when a condition
         # scalaire, deprecie dans dplyr 1.2)
         d$periode <- switch(
@@ -854,15 +914,28 @@ mod_epidemio_server <- function(id, df, rv_global) {
           month  = lubridate::floor_date(d$.date_epi, "month"),
           lubridate::floor_date(d$.date_epi, "week", week_start = 1)
         )
+        num <- function(nm) if (nm %in% names(d)) {
+          suppressWarnings(as.numeric(d[[nm]]))
+        } else rep(NA_real_, nrow(d))
+        d$.v_cas  <- num("cas_confirmes")
+        d$.v_test <- num("cas_testes")
+        d$.v_dec  <- num("deces")
+        d$.v_hosp <- num("cas_hospitalises")
+        d$.v_tpr  <- num("tpr")
+        d$.v_var  <- if (var == "tpr") d$.v_tpr else
+          if (var %in% c("cas_confirmes", "cas_testes", "deces",
+                         "cas_hospitalises")) num(var) else
+            rep(NA_real_, nrow(d))
+        s <- function(x) if (all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+        m <- function(x) if (all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
         d |>
           dplyr::group_by(periode) |>
           dplyr::summarise(
-            valeur            = if (var == "tpr") mean(tpr, na.rm = TRUE)
-                                else sum(.data[[var]], na.rm = TRUE),
-            cas_confirmes     = sum(cas_confirmes,    na.rm = TRUE),
-            cas_testes        = sum(cas_testes,       na.rm = TRUE),
-            deces             = sum(deces,            na.rm = TRUE),
-            cas_hospitalises  = sum(cas_hospitalises, na.rm = TRUE),
+            valeur            = if (var == "tpr") m(.v_var) else s(.v_var),
+            cas_confirmes     = s(.v_cas),
+            cas_testes        = s(.v_test),
+            deces             = s(.v_dec),
+            cas_hospitalises  = s(.v_hosp),
             .groups           = "drop"
           ) |>
           dplyr::arrange(periode)
@@ -892,6 +965,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
       serie <- incidence_series()
       shiny::req(serie, nrow(serie) > 0)
+      shiny::validate(shiny::need(
+        any(!is.na(serie$valeur)),
+        "Indicateur non renseigné sur la période sélectionnée : courbe non calculable."
+      ))
 
       if (fill == "none") {
         plotly::plot_ly(
@@ -912,6 +989,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
         # Stratifié par variable de remplissage (même découpage temporel que
         # la courbe simple : jour, semaine, quinzaine ou mois)
         d_agg <- agreger_courbe_epidemique(d, var, gran, strate = fill)
+        shiny::validate(shiny::need(
+          any(!is.na(d_agg$valeur)),
+          "Indicateur non renseigné sur la période sélectionnée : courbe non calculable."
+        ))
 
         strates <- unique(d_agg$strate)
         couleurs <- grDevices::colorRampPalette(
@@ -950,10 +1031,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
         gran <- input$granularite %||% "week"
         fill <- input$epi_fill %||% "none"
         d    <- tryCatch(df_filtered(), error = function(e) NULL)
-        bornes <- if (is.null(d) || nrow(d) == 0L) {
+        bornes <- if (is.null(d) || nrow(d) == 0L || !"date" %in% names(d)) {
           rep(Sys.Date(), 2)
         } else {
-          range(d$date, na.rm = TRUE)
+          dts <- suppressWarnings(as.Date(d$date))
+          if (any(!is.na(dts))) range(dts, na.rm = TRUE) else rep(Sys.Date(), 2)
         }
         donnees <- if (is.null(d) || nrow(d) == 0L) {
           agreger_courbe_epidemique(NULL)
@@ -993,7 +1075,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
       shiny::req(nrow(d) > 0)
       s <- incidence_series()
       shiny::req(s, nrow(s) > 0)
-      peak <- s |> dplyr::slice_max(valeur, n = 1, with_ties = FALSE)
+      s_ok <- s[!is.na(s$valeur), , drop = FALSE]
+      peak <- s_ok |> dplyr::slice_max(valeur, n = 1, with_ties = FALSE)
+      cas_tot <- dash_somme(d$cas_confirmes)
+      dec_tot <- dash_somme(d$deces)
+      tpr_moy <- dash_moyenne(d$tpr)
 
       shiny::tagList(
         shiny::div(class = "info-box bg-danger",
@@ -1001,7 +1087,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
             shiny::icon("viruses")),
           shiny::div(class = "info-box-content",
             shiny::span(class = "info-box-number",
-              scales::comma(sum(d$cas_confirmes, na.rm = TRUE))),
+              if (is.na(cas_tot)) "—" else scales::comma(cas_tot)),
             shiny::span(class = "info-box-text", "Cas totaux")
           )
         ),
@@ -1010,7 +1096,7 @@ mod_epidemio_server <- function(id, df, rv_global) {
             shiny::icon("skull-crossbones")),
           shiny::div(class = "info-box-content",
             shiny::span(class = "info-box-number",
-              scales::comma(sum(d$deces, na.rm = TRUE))),
+              if (is.na(dec_tot)) "—" else scales::comma(dec_tot)),
             shiny::span(class = "info-box-text", "Décès")
           )
         ),
@@ -1031,7 +1117,8 @@ mod_epidemio_server <- function(id, df, rv_global) {
             shiny::icon("percent")),
           shiny::div(class = "info-box-content",
             shiny::span(class = "info-box-number",
-              paste0(round(mean(d$tpr, na.rm = TRUE) * 100, 1), "%")),
+              if (is.na(tpr_moy)) "—" else
+                paste0(round(tpr_moy * 100, 1), "%")),
             shiny::span(class = "info-box-text", "TPR moyen")
           )
         )
@@ -1089,7 +1176,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
         plotly::add_lines(
           y    = ~actuel,
           line = list(color = "#2c3e50", width = 2.5),
-          name = paste("Année", max(lubridate::year(d$date))),
+          name = {
+            yrs <- suppressWarnings(lubridate::year(as.Date(d$date)))
+            if (any(!is.na(yrs))) paste("Année", max(yrs, na.rm = TRUE))
+            else "Année"
+          },
           hovertemplate = "Sem %{x}: %{y:,}<extra></extra>"
         ) |>
         plotly::layout(
@@ -1140,9 +1231,16 @@ mod_epidemio_server <- function(id, df, rv_global) {
     rt_data <- shiny::reactive({
       s <- incidence_series()
       shiny::req(s, nrow(s) > 0)
+      shiny::validate(shiny::need(
+        any(!is.na(s$valeur)),
+        "Indicateur non renseigné sur la période sélectionnée : Rt non calculable."
+      ))
+      shiny::validate(shiny::need(
+        all(!is.na(s$valeur)),
+        "Valeurs manquantes sur certaines périodes : Rt non calculable sans imputation."
+      ))
       shiny::req(nrow(s) >= 10)
       I <- s$valeur
-      I[is.na(I)] <- 0
 
       rt <- estimer_rt(
         I,
@@ -1208,6 +1306,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
       rt_val   <- round(rt_last$Rt_mean, 2)
       rt_lo    <- round(rt_last$Rt_lower, 2)
       rt_hi    <- round(rt_last$Rt_upper, 2)
+      if (is.na(rt_val)) {
+        return(shiny::div(class = "alert alert-secondary",
+          "Rt non estimable sur la période sélectionnée."))
+      }
       couleur  <- if (rt_val > 1.5) "danger" else
                   if (rt_val > 1)   "warning" else "success"
       phrase   <- if (rt_val > 1)   "Épidémie en expansion"
@@ -1235,8 +1337,16 @@ mod_epidemio_server <- function(id, df, rv_global) {
     output$plot_cusum <- plotly::renderPlotly({
       s <- incidence_series()
       shiny::req(s, nrow(s) > 0)
+      shiny::validate(shiny::need(
+        any(!is.na(s$valeur)),
+        "Indicateur non renseigné sur la période sélectionnée : CUSUM non calculable."
+      ))
+      shiny::validate(shiny::need(
+        all(!is.na(s$valeur)),
+        "Valeurs manquantes sur certaines périodes : CUSUM non calculable sans imputation."
+      ))
       shiny::req(nrow(s) >= 10)
-      I  <- s$valeur; I[is.na(I)] <- 0
+      I  <- s$valeur
       cs <- cusum(I)
 
       df_c <- data.frame(
@@ -1315,8 +1425,15 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
       s <- incidence_series()
       shiny::req(s, nrow(s) > 0)
+      shiny::validate(shiny::need(
+        any(!is.na(s$valeur)),
+        "Indicateur non renseigné sur la période sélectionnée : alertes non calculables."
+      ))
+      shiny::validate(shiny::need(
+        all(!is.na(s$valeur)),
+        "Valeurs manquantes sur certaines périodes : alertes non calculables sans imputation."
+      ))
       I  <- s$valeur
-      I[is.na(I)] <- 0
 
       far <- if (nrow(d) > 0)
         tryCatch(farrington(d, var), error = function(e) tibble::tibble())
@@ -1414,8 +1531,16 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
     output$plot_saisonnalite <- plotly::renderPlotly({
       sd_ <- shiny::req(saisonnalite_data())
+      shiny::validate(shiny::need(
+        any(!is.na(sd_$valeur)),
+        "Indicateur non renseigné sur la période sélectionnée : saisonnalité non calculable."
+      ))
+      sd_ <- sd_[!is.na(sd_$valeur), , drop = FALSE]
       annees <- sort(unique(sd_$annee))
-      if (length(annees) < 2) return(NULL)
+      shiny::validate(shiny::need(
+        length(annees) >= 2,
+        "Au moins deux années de données sont nécessaires pour la saisonnalité."
+      ))
 
       plotly::plot_ly(
         sd_,
@@ -1439,9 +1564,16 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
     output$plot_ewma <- plotly::renderPlotly({
       s <- incidence_series()
-      shiny::req(s, nrow(s) >= 10)
+      shiny::validate(shiny::need(
+        any(!is.na(s$valeur)),
+        "Indicateur non renseigné sur la période sélectionnée : EWMA non calculable."
+      ))
+      shiny::validate(shiny::need(
+        all(!is.na(s$valeur)),
+        "Valeurs manquantes sur certaines périodes : EWMA non calculable sans imputation."
+      ))
+      shiny::req(nrow(s) >= 10)
       I <- s$valeur
-      I[is.na(I)] <- 0
       ew <- ewma(I)
 
       df_e <- data.frame(
@@ -1485,6 +1617,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
     output$plot_exhaustivite <- plotly::renderPlotly({
       ex <- shiny::req(exhaustivite_r())
       shiny::req(nrow(ex) > 0)
+      shiny::validate(shiny::need(
+        any(!is.na(ex$pct_exhaustivite)),
+        "Exhaustivité non calculable : district ou date non renseigné."
+      ))
+      ex <- ex[!is.na(ex$pct_exhaustivite), , drop = FALSE]
 
       couleurs <- ifelse(ex$pct_exhaustivite >= 80, "#1C9950",
                          ifelse(ex$pct_exhaustivite >= 50, "#e67e22", "#c0392b"))
@@ -1517,8 +1654,13 @@ mod_epidemio_server <- function(id, df, rv_global) {
     output$vb_exhaustivite <- shiny::renderUI({
       ex <- shiny::req(exhaustivite_r())
       shiny::req(nrow(ex) > 0)
-      moy <- round(mean(ex$pct_exhaustivite, na.rm = TRUE), 0)
-      n_sous <- sum(ex$pct_exhaustivite < 80, na.rm = TRUE)
+      ex_ok <- ex[!is.na(ex$pct_exhaustivite), , drop = FALSE]
+      if (nrow(ex_ok) == 0) {
+        return(shiny::div(class = "alert alert-secondary",
+          "Exhaustivité non calculable : district ou date non renseigné."))
+      }
+      moy <- round(mean(ex_ok$pct_exhaustivite), 0)
+      n_sous <- sum(ex_ok$pct_exhaustivite < 80)
 
       couleur <- if (moy >= 80) "success" else
                  if (moy >= 50) "warning" else "danger"
@@ -1539,53 +1681,60 @@ mod_epidemio_server <- function(id, df, rv_global) {
     output$vb_ta <- bs4Dash::renderbs4ValueBox({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
-      pop <- sum(d$population_totale, na.rm = TRUE)
-      pop <- if (pop == 0) NA_real_ else pop
-      ta  <- if (!is.na(pop) && pop > 0)
-        round(sum(d$cas_confirmes, na.rm = TRUE) / pop * 1000, 2)
-      else NA_real_
+      pop <- if ("population_totale" %in% names(d))
+        dash_somme(d$population_totale) else NA_integer_
+      cas <- dash_somme(d$cas_confirmes)
+      ta  <- if (!is.na(pop) && pop > 0 && !is.na(cas))
+        round(cas / pop * 1000, 2) else NA_real_
 
       bs4Dash::bs4ValueBox(
         value    = if (!is.na(ta)) paste0(ta, " ‰") else "N/D",
         subtitle = "Taux d'attaque (/1 000 hab.)",
         icon     = shiny::icon("viruses"),
-        color    = if (!is.na(ta) && ta > 5) "danger" else "success"
+        color    = if (is.na(ta)) "secondary" else
+                   if (ta > 5) "danger" else "success"
       )
     })
 
     output$vb_cfr <- bs4Dash::renderbs4ValueBox({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
-      cas   <- sum(d$cas_confirmes, na.rm = TRUE)
-      deces <- sum(d$deces,         na.rm = TRUE)
-      cfr   <- if (cas > 0) round(deces / cas * 100, 2) else NA_real_
+      cas   <- dash_somme(d$cas_confirmes)
+      deces <- dash_somme(d$deces)
+      cfr   <- if (!is.na(cas) && cas > 0 && !is.na(deces))
+        round(deces / cas * 100, 2) else NA_real_
 
       bs4Dash::bs4ValueBox(
         value    = if (!is.na(cfr)) paste0(cfr, "%") else "N/D",
         subtitle = "Létalité (CFR)",
         icon     = shiny::icon("skull-crossbones"),
-        color    = if (!is.na(cfr) && cfr > 1) "danger" else "success"
+        color    = if (is.na(cfr)) "secondary" else
+                   if (cfr > 1) "danger" else "success"
       )
     })
 
     output$vb_tpr <- bs4Dash::renderbs4ValueBox({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
-      tpr <- round(mean(d$tpr, na.rm = TRUE) * 100, 1)
+      tpr_m <- dash_moyenne(d$tpr)
+      tpr <- if (is.na(tpr_m)) NA_real_ else round(tpr_m * 100, 1)
       bs4Dash::bs4ValueBox(
-        value    = paste0(tpr, "%"),
+        value    = if (is.na(tpr)) "—" else paste0(tpr, "%"),
         subtitle = "TPR moyen",
         icon     = shiny::icon("vial"),
-        color    = if (tpr > 40) "danger" else if (tpr > 15) "warning" else "success"
+        color    = if (is.na(tpr)) "secondary" else
+                   if (tpr > 40) "danger" else
+                   if (tpr > 15) "warning" else "success"
       )
     })
 
     output$vb_hop <- bs4Dash::renderbs4ValueBox({
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
-      cas <- sum(d$cas_confirmes,    na.rm = TRUE)
-      hop <- sum(d$cas_hospitalises, na.rm = TRUE)
-      pct <- if (cas > 0) round(hop / cas * 100, 1) else NA_real_
+      cas <- dash_somme(d$cas_confirmes)
+      hop <- dash_somme(d$cas_hospitalises)
+      pct <- if (!is.na(cas) && cas > 0 && !is.na(hop))
+        round(hop / cas * 100, 1) else NA_real_
 
       bs4Dash::bs4ValueBox(
         value    = if (!is.na(pct)) paste0(pct, "%") else "N/D",
@@ -1599,14 +1748,23 @@ mod_epidemio_server <- function(id, df, rv_global) {
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
 
+      shiny::validate(
+        shiny::need("district_nom" %in% names(d),
+                    "Colonne de district absente : taux d'attaque par district non calculable."),
+        shiny::need("population_totale" %in% names(d),
+                    "Population absente : taux d'attaque par district non calculable."),
+        shiny::need(any(!is.na(d$cas_confirmes)),
+                    "Cas confirmés non renseignés.")
+      )
       ta_dist <- d |>
         dplyr::group_by(district_nom) |>
         dplyr::summarise(
-          cas = sum(cas_confirmes,    na.rm = TRUE),
+          cas = if (all(is.na(cas_confirmes))) NA_real_
+                else sum(cas_confirmes, na.rm = TRUE),
           pop = dplyr::first(population_totale),
           .groups = "drop"
         ) |>
-        dplyr::filter(!is.na(pop), pop > 0) |>
+        dplyr::filter(!is.na(cas), !is.na(pop), pop > 0) |>
         dplyr::mutate(
           ta = cas / pop * 1000,
           couleur = dplyr::case_when(
@@ -1616,6 +1774,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
           )
         ) |>
         dplyr::arrange(dplyr::desc(ta))
+      shiny::validate(shiny::need(
+        nrow(ta_dist) > 0,
+        "Aucun district avec cas et population exploitables."
+      ))
 
       plotly::plot_ly(
         ta_dist,
@@ -1636,14 +1798,24 @@ mod_epidemio_server <- function(id, df, rv_global) {
       d <- df_filtered()
       shiny::req(nrow(d) > 0)
 
+      shiny::validate(
+        shiny::need("age_groupe" %in% names(d),
+                    "Colonne d'âge absente : létalité par âge non calculable."),
+        shiny::need(any(!is.na(d$cas_confirmes)),
+                    "Cas confirmés non renseignés."),
+        shiny::need(any(!is.na(d$deces)),
+                    "Décès non renseignés : létalité par âge non calculable.")
+      )
       cfr_age <- d |>
         dplyr::group_by(age_groupe) |>
         dplyr::summarise(
-          cas   = sum(cas_confirmes, na.rm = TRUE),
-          deces = sum(deces,         na.rm = TRUE),
+          cas   = if (all(is.na(cas_confirmes))) NA_real_
+                  else sum(cas_confirmes, na.rm = TRUE),
+          deces = if (all(is.na(deces))) NA_real_
+                  else sum(deces, na.rm = TRUE),
           .groups = "drop"
         ) |>
-        dplyr::filter(cas > 0) |>
+        dplyr::filter(!is.na(cas), cas > 0, !is.na(deces)) |>
         dplyr::mutate(
           cfr = deces / cas * 100,
           ordre = dplyr::case_when(
@@ -1656,6 +1828,10 @@ mod_epidemio_server <- function(id, df, rv_global) {
           )
         ) |>
         dplyr::arrange(ordre)
+      shiny::validate(shiny::need(
+        nrow(cfr_age) > 0,
+        "Aucun groupe d'âge avec cas et décès exploitables."
+      ))
 
       plotly::plot_ly(
         cfr_age,
@@ -1683,27 +1859,34 @@ mod_epidemio_server <- function(id, df, rv_global) {
       all_alertes <- tryCatch(alertes_combinees(), error = function(e) NULL)
       ex <- tryCatch(exhaustivite_r(), error = function(e) NULL)
 
-      # ── Indicateurs clés ────────────────────────────────────────────
-      total_cas  <- sum(d$cas_confirmes, na.rm = TRUE)
-      total_dec  <- sum(d$deces,         na.rm = TRUE)
-      cfr        <- if (total_cas > 0) round(total_dec / total_cas * 100, 2) else NA
-      tpr_moy    <- round(mean(d$tpr, na.rm = TRUE) * 100, 1)
-      n_dist     <- dplyr::n_distinct(d$district_id)
+      # ── Indicateurs clés (NA si colonne absente ou vide) ────────────
+      total_cas  <- dash_somme(d$cas_confirmes)
+      total_dec  <- dash_somme(d$deces)
+      cfr        <- if (!is.na(total_cas) && total_cas > 0 && !is.na(total_dec))
+        round(total_dec / total_cas * 100, 2) else NA_real_
+      tpr_m      <- dash_moyenne(d$tpr)
+      tpr_moy    <- if (is.na(tpr_m)) NA_real_ else round(tpr_m * 100, 1)
+      n_dist     <- if ("district_id" %in% names(d))
+        dplyr::n_distinct(d$district_id) else NA_integer_
       rt_val     <- if (!is.null(rt) && nrow(rt) > 0) round(tail(rt$Rt_mean, 1), 2) else NA
-      n_far_al   <- if (!is.null(far) && nrow(far) > 0) sum(far$alerte, na.rm = TRUE) else 0
-      n_alertes  <- if (!is.null(all_alertes) && nrow(all_alertes) > 0)
-        nrow(all_alertes) else 0
+      n_far_al   <- if (!is.null(far) && nrow(far) > 0)
+        as.integer(sum(far$alerte, na.rm = TRUE)) else NA_integer_
+      n_alertes  <- if (!is.null(all_alertes)) nrow(all_alertes) else NA_integer_
       n_meth     <- if (!is.null(all_alertes) && nrow(all_alertes) > 0)
-        dplyr::n_distinct(all_alertes$Methode) else 0
-      ex_moy     <- if (!is.null(ex) && nrow(ex) > 0)
+        dplyr::n_distinct(all_alertes$Methode) else
+          if (!is.null(all_alertes)) 0L else NA_integer_
+      ex_moy     <- if (!is.null(ex) && nrow(ex) > 0 &&
+                       any(!is.na(ex$pct_exhaustivite)))
         round(mean(ex$pct_exhaustivite, na.rm = TRUE), 0) else NA_real_
       ex_statut  <- if (!is.na(ex_moy)) {
         if (ex_moy >= 80) paste0("🟢 Exhaustivité ", ex_moy, "% (objectif atteint)")
         else paste0("🔴 Exhaustivité ", ex_moy, "% (sous l'objectif OMS de 80%)")
       } else "⚫ Exhaustivité non calculée"
 
-      # ── Classification OMS ──────────────────────────────────────────
-      statut_oms <- dplyr::case_when(
+      # ── Classification OMS (uniquement si TPR renseigné) ────────────
+      statut_oms <- if (is.na(tpr_moy)) {
+        "⚫ Statut OMS non déterminé (TPR non renseigné)"
+      } else dplyr::case_when(
         tpr_moy > 40               ~ "🔴 TRANSMISSION INTENSE (TPR > 40%)",
         tpr_moy > 15               ~ "🟠 TRANSMISSION MODÉRÉE-ÉLEVÉE",
         tpr_moy > 5                ~ "🟡 TRANSMISSION MODÉRÉE",
@@ -1735,8 +1918,9 @@ mod_epidemio_server <- function(id, df, rv_global) {
                 shiny::tags$li(shiny::strong("Phase Rt : "), phase_rt),
                 shiny::tags$li(
                   shiny::strong("Cas confirmés : "),
-                  scales::comma(total_cas), " cas sur ",
-                  n_dist, " district(s)"
+                  if (is.na(total_cas)) "—" else scales::comma(total_cas),
+                  " cas sur ",
+                  if (is.na(n_dist)) "N/D" else n_dist, " district(s)"
                 ),
                 shiny::tags$li(
                   shiny::strong("Létalité (CFR) : "),
@@ -1746,9 +1930,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
                                 "ÉLEVÉE") else ""
                 ),
                 shiny::tags$li(
-                  shiny::strong("TPR moyen : "), paste0(tpr_moy, "%"),
+                  shiny::strong("TPR moyen : "),
+                  if (is.na(tpr_moy)) "—" else paste0(tpr_moy, "%"),
                   shiny::span(
                     class = glue::glue("badge badge-{
+                      if (is.na(tpr_moy)) 'secondary' else
                       if (tpr_moy > 40) 'danger' else
                       if (tpr_moy > 15) 'warning' else 'success'
                     } ml-2"),
@@ -1760,7 +1946,13 @@ mod_epidemio_server <- function(id, df, rv_global) {
 
               shiny::hr(),
               shiny::h4("Alertes de détection"),
-              if (n_alertes > 0) {
+              if (is.na(n_alertes)) {
+                shiny::div(
+                  class = "alert alert-warning",
+                  shiny::icon("circle-question"),
+                  " Alertes non calculables : données manquantes ou insuffisantes (aucune conclusion)."
+                )
+              } else if (n_alertes > 0) {
                 shiny::div(
                   class = "alert alert-danger",
                   shiny::icon("exclamation-triangle"),
@@ -1780,11 +1972,11 @@ mod_epidemio_server <- function(id, df, rv_global) {
                       shiny::hr(),
               shiny::h4("Recommandations OMS"),
               shiny::tags$ol(
-                if (tpr_moy > 40)
+                if (!is.na(tpr_moy) && tpr_moy > 40)
                   shiny::tags$li("Renforcer immédiatement la distribution de MII et la pulvérisation intradomiciliaire."),
                 if (!is.na(rt_val) && rt_val > 1)
                   shiny::tags$li("Mettre en œuvre une réponse d'urgence (stocks ACT, équipes d'intervention rapide)."),
-                if (n_far_al > 0)
+                if (isTRUE(n_far_al > 0))
                   shiny::tags$li("Déclarer une alerte épidémique dans les districts concernés."),
                 shiny::tags$li("Maintenir la surveillance sentinelle hebdomadaire."),
                 shiny::tags$li("Vérifier la complétude du système de notification (objectif OMS : ≥ 80%).")

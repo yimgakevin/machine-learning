@@ -4,6 +4,50 @@
 # Malaria AI Decision System
 # =============================================================================
 
+#' Somme d'une colonne en propageant l'absence totale de valeur
+#'
+#' Retourne NA_integer_ si la colonne est absente, vide ou entièrement NA :
+#' une absence de saisie ne doit jamais être présentée comme un effectif nul.
+#' @noRd
+.somme_renseignee <- function(x) {
+  if (is.null(x) || length(x) == 0 || all(is.na(x))) return(NA_integer_)
+  as.integer(sum(x, na.rm = TRUE))
+}
+
+#' Binaire positif (1/0/NA) depuis un résultat de test textuel
+#' @noRd
+.binaire_positif_test <- function(x) {
+  if (is.null(x)) return(NULL)
+  s <- tolower(trimws(as.character(x)))
+  out <- rep(NA_integer_, length(s))
+  vide <- is.na(s) | s == ""
+  pos <- !vide & grepl("positif|positive|^pos$|^p$|^1$", s)
+  neg <- !vide & grepl("n[eé]gatif|negative|^neg$|^n$|^0$|^absent$|^non$", s)
+  out[pos] <- 1L
+  out[neg] <- 0L
+  out
+}
+
+#' Binaire 1/0/NA depuis un texte (NA et vide restent NA)
+#' @noRd
+.binaire_grepl <- function(x, pattern) {
+  if (is.null(x)) return(NULL)
+  s <- trimws(as.character(x))
+  out <- rep(NA_integer_, length(s))
+  ok <- !is.na(s) & s != ""
+  out[ok] <- as.integer(grepl(pattern, s[ok], ignore.case = TRUE))
+  out
+}
+
+#' Médiane tolérante aux colonnes absentes ou entièrement vides
+#' @noRd
+.mediane_renseignee <- function(x) {
+  if (is.null(x)) return(NA_real_)
+  x <- suppressWarnings(as.numeric(x))
+  if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+  stats::median(x, na.rm = TRUE)
+}
+
 #' Détecte le niveau de données (individuel vs agrégé)
 #'
 #' Différent de detecter_type_donnees() dans data_dictionary.R
@@ -123,37 +167,44 @@ harmoniser_colonnes <- function(df_raw) {
   }
 
   # ── Indicateurs binaires dérivés ─────────────────────────────────────────
-  # Cas positif (TDR ou goutte épaisse)
+  # Cas positif (TDR ou goutte épaisse). Une valeur manquante reste NA :
+  # seul un test renseigné permet de conclure positif (1) ou négatif (0).
   if ("test_TDR" %in% names(df) || "goutte_epaisse" %in% names(df)) {
-    tdr_pos <- if ("test_TDR" %in% names(df))
-      grepl("positif", df$test_TDR, ignore.case = TRUE) else rep(FALSE, nrow(df))
-    ge_pos  <- if ("goutte_epaisse" %in% names(df))
-      grepl("positif", df$goutte_epaisse, ignore.case = TRUE) else rep(FALSE, nrow(df))
-    df$cas_positif <- as.integer(tdr_pos | ge_pos)
+    a_tdr <- "test_TDR" %in% names(df)
+    a_ge  <- "goutte_epaisse" %in% names(df)
+    tdr_pos <- if (a_tdr) .binaire_positif_test(df$test_TDR) else rep(NA_integer_, nrow(df))
+    ge_pos  <- if (a_ge)  .binaire_positif_test(df$goutte_epaisse) else rep(NA_integer_, nrow(df))
+    conclu_neg <- (if (a_tdr) !is.na(tdr_pos) else TRUE) &
+                  (if (a_ge)  !is.na(ge_pos)  else TRUE)
+    df$cas_positif <- dplyr::case_when(
+      tdr_pos %in% 1L | ge_pos %in% 1L ~ 1L,
+      conclu_neg                       ~ 0L,
+      TRUE                             ~ NA_integer_
+    )
   }
 
-  # Décès binaire
+  # Décès binaire (NA si évolution non renseignée)
   if ("evolution_clinique" %in% names(df) && !"deces_bin" %in% names(df)) {
-    df$deces_bin <- as.integer(
-      grepl("d[eé]c[eè]s", df$evolution_clinique, ignore.case = TRUE)
+    df$deces_bin <- .binaire_grepl(
+      df$evolution_clinique, "d[eé]c[eè]s|d[eé]c[eé]d|death"
     )
   }
 
-  # Guérison binaire
+  # Guérison binaire (NA si évolution non renseignée)
   if ("evolution_clinique" %in% names(df) && !"guerison_bin" %in% names(df)) {
-    df$guerison_bin <- as.integer(
-      grepl("gu[eé]rison", df$evolution_clinique, ignore.case = TRUE)
-    )
+    df$guerison_bin <- .binaire_grepl(df$evolution_clinique, "gu[eé]rison")
   }
 
-  # Hospitalisation binaire
+  # Hospitalisation binaire (NA si colonne non renseignée)
   if ("hospitalisation_paludisme" %in% names(df) && !"hospitalisation_bin" %in% names(df)) {
-    df$hospitalisation_bin <- as.integer(
-      grepl("oui", df$hospitalisation_paludisme, ignore.case = TRUE)
+    df$hospitalisation_bin <- .binaire_grepl(
+      df$hospitalisation_paludisme, "\\boui\\b|^yes$|^true$|^1$"
     )
   }
 
   # ── valide ───────────────────────────────────────────────────────────────
+  # Indicateur technique d'import (colonne valide de cas_paludisme, défaut
+  # TRUE côté schéma DuckDB) : ce n'est pas une variable clinique observée.
   if (!"valide" %in% names(df)) {
     df$valide <- TRUE
   }
@@ -189,49 +240,73 @@ agreger_par_district_date <- function(df, freq = "month") {
     names(df)
   )
 
+  # Colonnes sources disponibles (calculs conditionnels sans valeur inventée)
+  a_lat  <- "latitude"  %in% names(df)
+  a_lon  <- "longitude" %in% names(df)
+  a_pop  <- "poids_individu" %in% names(df)
+  a_pos  <- "cas_positif" %in% names(df)
+  a_dec  <- "deces_bin" %in% names(df)
+  a_gue  <- "guerison_bin" %in% names(df)
+  a_hosp <- "hospitalisation_bin" %in% names(df)
+  a_sexe <- "sexe" %in% names(df)
+  a_esp  <- "espece_plasmodium" %in% names(df)
+  a_tdr  <- "test_TDR" %in% names(df)
+  a_ge   <- "goutte_epaisse" %in% names(df)
+
+  # Poids individuels : NA si absents ou tous manquants
+  df$.poids <- if (a_pop) {
+    p <- suppressWarnings(as.numeric(df$poids_individu))
+    p[is.na(p) | p < 0] <- NA_real_
+    p
+  } else NA_real_
+
+  # Tests réalisés : lignes avec au moins un résultat de test renseigné.
+  # NA si aucune colonne de test ou aucun résultat renseigné (jamais 0 inventé).
+  df$.test_renseigne <- if (a_tdr || a_ge) {
+    r_tdr <- if (a_tdr) !is.na(df$test_TDR) & nzchar(trimws(as.character(df$test_TDR))) else rep(FALSE, nrow(df))
+    r_ge  <- if (a_ge)  !is.na(df$goutte_epaisse) & nzchar(trimws(as.character(df$goutte_epaisse))) else rep(FALSE, nrow(df))
+    ifelse(r_tdr | r_ge, 1L, NA_integer_)
+  } else NA_integer_
+
   agg <- df |>
     dplyr::group_by(dplyr::across(dplyr::all_of(grp_cols))) |>
     dplyr::summarise(
       # Coordonnées (médiane pour stabilité)
-      latitude  = if ("latitude"  %in% names(df)) stats::median(latitude,  na.rm = TRUE) else NA_real_,
-      longitude = if ("longitude" %in% names(df)) stats::median(longitude, na.rm = TRUE) else NA_real_,
+      latitude  = if (a_lat) .mediane_renseignee(latitude)  else NA_real_,
+      longitude = if (a_lon) .mediane_renseignee(longitude) else NA_real_,
 
-      # Population : nombre d'individus pondérés ou comptage brut
-      population_totale = if ("poids_individu" %in% names(df))
-        as.integer(round(sum(poids_individu, na.rm = TRUE))) else dplyr::n(),
+      # Population : uniquement si des poids individuels sont renseignés
+      # (jamais le nombre de lignes, qui n'est pas une population)
+      population_totale = if (a_pop && any(!is.na(.poids)))
+        as.integer(round(sum(.poids, na.rm = TRUE))) else NA_integer_,
 
       # Cas confirmés
-      cas_confirmes = if ("cas_positif" %in% names(df))
-        sum(cas_positif, na.rm = TRUE) else NA_integer_,
+      cas_confirmes = if (a_pos) .somme_renseignee(cas_positif) else NA_integer_,
 
-      # Total testés
-      cas_testes = dplyr::n(),
+      # Total testés (lignes avec un résultat de test renseigné)
+      cas_testes = .somme_renseignee(.test_renseigne),
 
       # Décès
-      deces = if ("deces_bin" %in% names(df))
-        sum(deces_bin, na.rm = TRUE) else 0L,
+      deces = if (a_dec) .somme_renseignee(deces_bin) else NA_integer_,
 
       # Guérisons
-      guerisons = if ("guerison_bin" %in% names(df))
-        sum(guerison_bin, na.rm = TRUE) else 0L,
+      guerisons = if (a_gue) .somme_renseignee(guerison_bin) else NA_integer_,
 
       # Hospitalisations
-      cas_hospitalises = if ("hospitalisation_bin" %in% names(df))
-        sum(hospitalisation_bin, na.rm = TRUE) else 0L,
+      cas_hospitalises = if (a_hosp) .somme_renseignee(hospitalisation_bin) else NA_integer_,
 
       # Sexe dominant (pour compatibilité)
-      sexe = if ("sexe" %in% names(df)) {
-        tbl <- sort(table(sexe), decreasing = TRUE)
-        if (length(tbl) > 0) names(tbl)[1] else NA_character_
+      sexe = if (a_sexe) {
+        sx <- as.character(sexe)
+        sx <- sx[!is.na(sx) & nzchar(trimws(sx))]
+        if (length(sx) > 0) names(sort(table(sx), decreasing = TRUE))[1] else NA_character_
       } else NA_character_,
 
       # Espèce dominante
-      espece_plasmodium = if ("espece_plasmodium" %in% names(df)) {
-        sp <- na.omit(espece_plasmodium)
-        if (length(sp) > 0) {
-          tbl <- sort(table(sp), decreasing = TRUE)
-          names(tbl)[1]
-        } else NA_character_
+      espece_plasmodium = if (a_esp) {
+        sp <- as.character(espece_plasmodium)
+        sp <- sp[!is.na(sp) & nzchar(trimws(sp))]
+        if (length(sp) > 0) names(sort(table(sp), decreasing = TRUE))[1] else NA_character_
       } else NA_character_,
 
       .groups = "drop"
@@ -245,7 +320,7 @@ agreger_par_district_date <- function(df, freq = "month") {
 
   # Calculer le TPR
   agg$tpr <- ifelse(
-    !is.na(agg$cas_confirmes) & agg$cas_testes > 0,
+    !is.na(agg$cas_confirmes) & !is.na(agg$cas_testes) & agg$cas_testes > 0,
     agg$cas_confirmes / agg$cas_testes,
     NA_real_
   )
@@ -265,7 +340,9 @@ agreger_par_district_date <- function(df, freq = "month") {
   ts <- format(Sys.time(), "%Y%m%d%H%M%S")
   agg$id <- paste0(
     "AGG_",
-    ifelse("district_id" %in% names(agg), agg$district_id, "ALL"),
+    if ("district_id" %in% names(agg)) {
+      ifelse(is.na(agg$district_id), "ALL", agg$district_id)
+    } else "ALL",
     "_",
     format(agg$date, "%Y%m%d"),
     "_", ts, "_", seq_len(nrow(agg))
@@ -308,31 +385,56 @@ agreger_stratifie <- function(df, freq = "month") {
       lubridate::floor_date(df$date, "month")
     )
 
+    a_lat  <- "latitude"  %in% names(df)
+    a_lon  <- "longitude" %in% names(df)
+    a_pop  <- "poids_individu" %in% names(df)
+    a_pos  <- "cas_positif" %in% names(df)
+    a_dec  <- "deces_bin" %in% names(df)
+    a_gue  <- "guerison_bin" %in% names(df)
+    a_hosp <- "hospitalisation_bin" %in% names(df)
+    a_tdr  <- "test_TDR" %in% names(df)
+    a_ge   <- "goutte_epaisse" %in% names(df)
+
+    df$.poids <- if (a_pop) {
+      p <- suppressWarnings(as.numeric(df$poids_individu))
+      p[is.na(p) | p < 0] <- NA_real_
+      p
+    } else NA_real_
+    df$.test_renseigne <- if (a_tdr || a_ge) {
+      r_tdr <- if (a_tdr) !is.na(df$test_TDR) & nzchar(trimws(as.character(df$test_TDR))) else rep(FALSE, nrow(df))
+      r_ge  <- if (a_ge)  !is.na(df$goutte_epaisse) & nzchar(trimws(as.character(df$goutte_epaisse))) else rep(FALSE, nrow(df))
+      ifelse(r_tdr | r_ge, 1L, NA_integer_)
+    } else NA_integer_
+
     agg_age <- df |>
       dplyr::group_by(date_agg, dplyr::across(dplyr::all_of(grp_cols))) |>
       dplyr::summarise(
-        latitude         = stats::median(latitude, na.rm = TRUE),
-        longitude        = stats::median(longitude, na.rm = TRUE),
-        population_totale = dplyr::n(),
-        cas_confirmes    = if ("cas_positif" %in% names(df)) sum(cas_positif, na.rm = TRUE) else NA_integer_,
-        cas_testes       = dplyr::n(),
-        deces            = if ("deces_bin" %in% names(df)) sum(deces_bin, na.rm = TRUE) else 0L,
-        guerisons        = if ("guerison_bin" %in% names(df)) sum(guerison_bin, na.rm = TRUE) else 0L,
-        cas_hospitalises = if ("hospitalisation_bin" %in% names(df)) sum(hospitalisation_bin, na.rm = TRUE) else 0L,
+        latitude         = if (a_lat) .mediane_renseignee(latitude)  else NA_real_,
+        longitude        = if (a_lon) .mediane_renseignee(longitude) else NA_real_,
+        population_totale = if (a_pop && any(!is.na(.poids)))
+          as.integer(round(sum(.poids, na.rm = TRUE))) else NA_integer_,
+        cas_confirmes    = if (a_pos) .somme_renseignee(cas_positif) else NA_integer_,
+        cas_testes       = .somme_renseignee(.test_renseigne),
+        deces            = if (a_dec) .somme_renseignee(deces_bin) else NA_integer_,
+        guerisons        = if (a_gue) .somme_renseignee(guerison_bin) else NA_integer_,
+        cas_hospitalises = if (a_hosp) .somme_renseignee(hospitalisation_bin) else NA_integer_,
         sexe             = "Tous",
         espece_plasmodium = NA_character_,
         .groups = "drop"
       ) |>
       dplyr::rename(date = date_agg) |>
       dplyr::mutate(
-        tpr = ifelse(cas_testes > 0, cas_confirmes / cas_testes, NA_real_),
+        tpr = ifelse(!is.na(cas_testes) & cas_testes > 0,
+                     cas_confirmes / cas_testes, NA_real_),
         incidence_pour_1000 = ifelse(
-          population_totale > 0, cas_confirmes / population_totale * 1000, NA_real_
+          !is.na(population_totale) & population_totale > 0,
+          cas_confirmes / population_totale * 1000, NA_real_
         ),
         valide = TRUE,
         source = "csv_individuel_stratifie",
         id = paste0("AGG_STRAT_",
-          ifelse("district_id" %in% names(df), district_id, "ALL"),
+          if ("district_id" %in% names(df))
+            ifelse(is.na(district_id), "ALL", district_id) else "ALL",
           "_", age_groupe, "_", format(date, "%Y%m%d"))
       )
   }
@@ -390,11 +492,18 @@ extraire_ref_districts <- function(df) {
   df |>
     dplyr::group_by(district_id, district_nom) |>
     dplyr::summarise(
-      region_nom        = if ("region_nom" %in% names(df)) dplyr::first(na.omit(region_nom)) else NA_character_,
-      latitude          = if ("latitude" %in% names(df)) stats::median(latitude, na.rm = TRUE) else NA_real_,
-      longitude         = if ("longitude" %in% names(df)) stats::median(longitude, na.rm = TRUE) else NA_real_,
-      population_totale = if ("poids_individu" %in% names(df))
-        as.integer(round(sum(poids_individu, na.rm = TRUE))) else dplyr::n(),
+      region_nom = if ("region_nom" %in% names(df)) {
+        r <- as.character(region_nom)
+        r <- r[!is.na(r) & nzchar(trimws(r))]
+        if (length(r) > 0) r[1] else NA_character_
+      } else NA_character_,
+      latitude  = if ("latitude"  %in% names(df)) .mediane_renseignee(latitude)  else NA_real_,
+      longitude = if ("longitude" %in% names(df)) .mediane_renseignee(longitude) else NA_real_,
+      population_totale = if ("poids_individu" %in% names(df)) {
+        p <- suppressWarnings(as.numeric(poids_individu))
+        p[p < 0] <- NA_real_
+        if (all(is.na(p))) NA_integer_ else as.integer(round(sum(p, na.rm = TRUE)))
+      } else NA_integer_,
       .groups = "drop"
     )
 }

@@ -122,25 +122,68 @@ mod_hotspots_server <- function(id, df, con) {
     shiny::observeEvent(input$btn_detect, sans_erreur(function() {
       if (isTRUE(hs_running())) return()
       d <- df()
-      shiny::req(nrow(d) > 0)
 
-      min_pts <- input$min_points
-      methode <- input$methode_cluster
-      dist_seuil <- input$distance_seuil
-      var_an <- input$var_analyse
+      alerte <- function(msg) {
+        shinyWidgets::sendSweetAlert(session, title = "Hotspots — prérequis manquants",
+          text = msg, type = "warning")
+      }
+      if (!is.data.frame(d) || nrow(d) == 0) return(alerte("Aucune donnée chargée."))
+
+      cols_base <- c("district_id", "district_nom", "latitude", "longitude")
+      manq <- setdiff(cols_base, names(d))
+      if (length(manq)) {
+        return(alerte(paste0("Colonnes requises manquantes : ",
+                             paste(manq, collapse = ", "), ".")))
+      }
+      var_an <- input$var_analyse %||% "cas_confirmes"
+      if (!var_an %in% names(d)) {
+        return(alerte(paste0("Variable d'analyse absente des données : ", var_an, ".")))
+      }
+      min_pts <- input$min_points %||% 5
+      methode <- input$methode_cluster %||% "dbscan"
+      dist_seuil <- input$distance_seuil %||% 20
+
+      # Coordonnées numériques exploitables uniquement
+      d$latitude  <- suppressWarnings(as.numeric(d$latitude))
+      d$longitude <- suppressWarnings(as.numeric(d$longitude))
+      d <- d[!is.na(d$latitude) & !is.na(d$longitude), , drop = FALSE]
+      if (nrow(d) == 0) {
+        return(alerte("Aucune coordinate latitude/longitude exploitable."))
+      }
+
+      # Valeurs numériques par ligne (NA conservé si colonne absente/vide)
+      d$.cas <- if ("cas_confirmes" %in% names(d))
+        suppressWarnings(as.numeric(d$cas_confirmes)) else rep(NA_real_, nrow(d))
+      d$.tpr <- if ("tpr" %in% names(d))
+        suppressWarnings(as.numeric(d$tpr)) else rep(NA_real_, nrow(d))
+      d$.dec <- if ("deces" %in% names(d))
+        suppressWarnings(as.numeric(d$deces)) else rep(NA_real_, nrow(d))
 
       # Agréger par district (léger — reste dans le thread principal)
       df_districts <- d |>
         dplyr::group_by(district_id, district_nom, latitude, longitude) |>
         dplyr::summarise(
-          cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
-          tpr = mean(tpr, na.rm = TRUE),
-          deces = sum(deces, na.rm = TRUE),
+          cas_confirmes = if (all(is.na(.cas))) NA_real_ else sum(.cas, na.rm = TRUE),
+          tpr           = if (all(is.na(.tpr))) NA_real_ else mean(.tpr, na.rm = TRUE),
+          deces         = if (all(is.na(.dec))) NA_real_ else sum(.dec, na.rm = TRUE),
           .groups = "drop"
         ) |>
         dplyr::filter(!is.na(latitude), !is.na(longitude))
 
-      shiny::req(nrow(df_districts) >= min_pts)
+      if (!var_an %in% names(df_districts) || all(is.na(df_districts[[var_an]]))) {
+        return(alerte(paste0("La variable d'analyse « ", var_an,
+                             " » n'est pas renseignée dans les données.")))
+      }
+      if (nrow(df_districts) < min_pts) {
+        return(alerte(paste0(
+          "Pas assez de districts géolocalisés (", nrow(df_districts),
+          ") pour un minimum de ", min_pts, " points par cluster.")))
+      }
+      if (identical(methode, "moran") && any(is.na(df_districts[[var_an]]))) {
+        return(alerte(paste0(
+          "Le Moran local exige une valeur renseignée pour chaque district (",
+          var_an, ").")))
+      }
 
       hs_running(TRUE)
       clusters_result(NULL)
@@ -149,7 +192,7 @@ mod_hotspots_server <- function(id, df, con) {
         tryCatch({
           switch(methode,
             "dbscan" = run_dbscan(df_districts, dist_seuil, min_pts, var_an),
-            "kmeans" = run_kmeans(df_districts, 4, var_an),
+            "kmeans" = run_kmeans(df_districts, min(4L, nrow(df_districts)), var_an),
             "moran" = run_moran(df_districts, var_an),
             list(erreur = "Méthode non implémentée")
           )
@@ -167,6 +210,8 @@ mod_hotspots_server <- function(id, df, con) {
           onRejected = promises_sans_risque(function(e) {
             hs_running(FALSE)
             logger::log_error("[HOTSPOTS] worker : {conditionMessage(e)}")
+            shinyWidgets::sendSweetAlert(session, title = "Hotspots — calcul impossible",
+              text = conditionMessage(e), type = "error")
           })
         )
     }, session, titre = "Détection des hotspots impossible",
@@ -175,35 +220,55 @@ mod_hotspots_server <- function(id, df, con) {
     # Carte des hotspots
     output$carte_hotspots <- leaflet::renderLeaflet({
       res <- clusters_result()
-      shiny::req(!is.null(res$data))
-      
+      if (is.null(res)) {
+        return(shiny::validate(shiny::need(FALSE,
+          "Cliquez sur « Détecter les hotspots » pour lancer l'analyse.")))
+      }
+      shiny::validate(shiny::need(
+        is.null(res$erreur),
+        paste("Analyse de clustering impossible :", res$erreur %||% "erreur inconnue")
+      ))
+      shiny::validate(shiny::need(
+        !is.null(res$data) && !is.null(res$clusters) && length(res$clusters) == nrow(res$data),
+        "Aucun cluster calculé pour ces données."
+      ))
+
       d <- res$data
-      
-      # Couleurs par cluster
-      if (!is.null(res$clusters)) {
-        d$cluster <- res$clusters
+      d$cluster <- as.integer(res$clusters)
+      var_an <- input$var_analyse %||% "cas_confirmes"
+      shiny::validate(shiny::need(
+        var_an %in% names(d),
+        paste0("Variable d'analyse absente des résultats : ", var_an, ".")
+      ))
+      d$.var_plot <- suppressWarnings(as.numeric(d[[var_an]]))
+      d$.var_label <- ifelse(is.na(d$.var_plot), "N/D", format(round(d$.var_plot, 2)))
+
+      # Couleurs par cluster (aucun cluster 0 inventé : 0 = bruit DBSCAN/Moran)
+      palettes <- c("#e74c3c", "#e67e22", "#f1c40f", "#1C9950", "#2980b9", "#8e44ad")
+      niveaux <- sort(unique(d$cluster))
+      if (0L %in% niveaux) {
         pal <- leaflet::colorFactor(
-          palette = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#1C9950", "#2980b9"),
-          domain = unique(d$cluster)
+          palette = c("#95a5a6", palettes),
+          domain = niveaux
         )
       } else {
-        d$cluster <- 0
-        pal <- leaflet::colorNumeric(
-          palette = "YlOrRd",
-          domain = d[[input$var_analyse]]
-        )
+        pal <- leaflet::colorFactor(palette = palettes, domain = niveaux)
       }
-      
+
       leaflet::leaflet(d) |>
         leaflet::addProviderTiles(leaflet::providers$CartoDB.Positron) |>
         leaflet::addCircleMarkers(
           lng = ~longitude,
           lat = ~latitude,
-          radius = ~scales::rescale(.data[[input$var_analyse]], to = c(5, 20)),
+          radius = ~ifelse(is.na(.var_plot), 5,
+                           scales::rescale(.var_plot, to = c(5, 20))),
           color = ~pal(cluster),
           fillColor = ~pal(cluster),
           fillOpacity = 0.8,
-          popup = ~glue::glue("<b>{echapper_html(district_nom)}</b><br>Cluster: {echapper_html(cluster)}")
+          popup = ~glue::glue(paste0(
+            "<b>{echapper_html(district_nom)}</b><br>",
+            "Cluster : {echapper_html(cluster)}<br>",
+            var_an, " : {echapper_html(.var_label)}"))
         ) |>
         leaflet::addLegend(
           position = "bottomright",
@@ -216,8 +281,16 @@ mod_hotspots_server <- function(id, df, con) {
     # Graphique de répartition
     output$plot_repartition <- plotly::renderPlotly({
       res <- clusters_result()
-      shiny::req(!is.null(res$clusters))
-      
+      if (is.null(res)) {
+        return(shiny::validate(shiny::need(FALSE,
+          "Cliquez sur « Détecter les hotspots » pour lancer l'analyse.")))
+      }
+      shiny::validate(shiny::need(
+        is.null(res$erreur),
+        paste("Analyse de clustering impossible :", res$erreur %||% "erreur inconnue")
+      ))
+      shiny::validate(shiny::need(!is.null(res$clusters), "Aucun cluster calculé."))
+
       df_clusters <- data.frame(
         Cluster = as.factor(res$clusters)
       ) |>
@@ -228,7 +301,7 @@ mod_hotspots_server <- function(id, df, con) {
         labels = ~Cluster,
         values = ~n,
         type = "pie",
-        marker = list(colors = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#1C9950"))
+        marker = list(colors = c("#95a5a6", "#e74c3c", "#e67e22", "#f1c40f", "#1C9950", "#2980b9"))
       ) |> plotly::layout(
         title = "Répartition des districts par cluster"
       )
@@ -237,18 +310,29 @@ mod_hotspots_server <- function(id, df, con) {
     # Tableau des clusters
     output$table_clusters <- DT::renderDT({
       res <- clusters_result()
-      shiny::req(!is.null(res$data), !is.null(res$clusters))
-      
+      shiny::validate(shiny::need(!is.null(res), "Aucune analyse de clustering lancée."))
+      shiny::validate(shiny::need(
+        is.null(res$erreur),
+        paste("Analyse de clustering impossible :", res$erreur %||% "erreur inconnue")
+      ))
+      shiny::validate(shiny::need(
+        !is.null(res$data) && !is.null(res$clusters),
+        "Aucun cluster calculé pour ces données."
+      ))
+
       d <- res$data
-      d$cluster <- res$clusters
-      
+      d$cluster <- as.integer(res$clusters)
+
       d |>
         dplyr::group_by(Cluster = cluster) |>
         dplyr::summarise(
           `N districts` = dplyr::n(),
-          `Cas totaux` = sum(cas_confirmes, na.rm = TRUE),
-          `TPR moyen` = round(mean(tpr, na.rm = TRUE) * 100, 2),
-          `Décès` = sum(deces, na.rm = TRUE),
+          `Cas totaux` = if (all(is.na(cas_confirmes))) NA_real_ else
+            sum(cas_confirmes, na.rm = TRUE),
+          `TPR moyen` = if (all(is.na(tpr))) NA_real_ else
+            round(mean(tpr, na.rm = TRUE) * 100, 2),
+          `Décès` = if (all(is.na(deces))) NA_real_ else
+            sum(deces, na.rm = TRUE),
           .groups = "drop"
         ) |>
         DT::datatable(options = list(pageLength = 10))
@@ -257,7 +341,18 @@ mod_hotspots_server <- function(id, df, con) {
     # Interprétation
     output$interpretation <- shiny::renderUI({
       res <- clusters_result()
-      shiny::req(!is.null(res$clusters))
+      if (is.null(res)) {
+        return(shiny::div(class = "alert alert-info",
+          shiny::icon("info-circle"),
+          " Configurez les paramètres puis cliquez sur « Détecter les hotspots »."))
+      }
+      if (!is.null(res$erreur)) {
+        return(shiny::div(class = "alert alert-warning",
+          shiny::icon("triangle-exclamation"), " Analyse impossible : ", res$erreur))
+      }
+      if (is.null(res$clusters)) {
+        return(shiny::div(class = "alert alert-info", "Aucun cluster calculé."))
+      }
       
       n_clusters <- length(unique(res$clusters[res$clusters > 0]))
       n_hotspots <- sum(res$clusters > 0)
@@ -306,22 +401,28 @@ run_dbscan <- function(df, eps_km, min_pts, var) {
 
 run_kmeans <- function(df, k, var) {
   coords <- df |> dplyr::select(longitude, latitude)
-  
-  km <- kmeans(coords, centers = k)
+  # Impossible de créer plus de clusters que de districts
+  k_eff <- max(1L, min(as.integer(k), nrow(coords)))
+  km <- stats::kmeans(coords, centers = k_eff)
   
   list(
     clusters = km$cluster,
     centers = km$centers,
-    n_clusters = k
+    n_clusters = length(unique(km$cluster))
   )
 }
 
 run_moran <- function(df, var) {
   # Nécessite spdep
   coords <- as.matrix(df |> dplyr::select(longitude, latitude))
+  n <- nrow(coords)
+  if (n < 3) stop("Au moins 3 districts sont nécessaires pour le Moran local.")
+  if (any(is.na(df[[var]]))) {
+    stop(paste0("La variable ", var, " contient des valeurs manquantes : Moran local impossible."))
+  }
   
-  # Matrice de poids spatiaux
-  nb <- spdep::knearneigh(coords, k = 4)
+  # Matrice de poids spatiaux (k borné au nombre de voisins disponibles)
+  nb <- spdep::knearneigh(coords, k = min(4L, n - 1L))
   nb <- spdep::knn2nb(nb)
   listw <- spdep::nb2listw(nb, style = "W")
   

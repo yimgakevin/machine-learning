@@ -167,10 +167,13 @@ mod_stats_descriptives_server <- function(id, df, df_individuel = NULL) {
           color = "secondary"
         )),
         shiny::column(2, bs4Dash::bs4ValueBox(
-          value = ifelse(norm_test$normal, "Normale", "Non normale"),
-          subtitle = paste0("p = ", round(norm_test$p_value, 3)),
+          value = if (is.na(norm_test$normal)) "N/D"
+                  else if (isTRUE(norm_test$normal)) "Normale" else "Non normale",
+          subtitle = if (is.na(norm_test$p_value)) "p = N/D"
+                     else paste0("p = ", round(norm_test$p_value, 3)),
           icon = shiny::icon("chart-area"),
-          color = ifelse(norm_test$normal, "success", "danger")
+          color = if (is.na(norm_test$normal)) "secondary"
+                  else if (isTRUE(norm_test$normal)) "success" else "danger"
         ))
       )
     })
@@ -182,6 +185,10 @@ mod_stats_descriptives_server <- function(id, df, df_individuel = NULL) {
       shiny::req(var)
       
       x <- d[[var]]
+      shiny::validate(shiny::need(
+        !is.null(x) && any(!is.na(x)),
+        "Variable non renseignée sur ces données : distribution non calculable."
+      ))
       
       plotly::plot_ly(
         x = ~x,
