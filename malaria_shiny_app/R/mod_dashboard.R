@@ -442,15 +442,27 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
               x <- if (!is.null(k$var) && nzchar(k$var %||% "") && k$var %in% names(d)) {
                 d[[k$var]]
               } else NULL
+              xs <- if (!is.null(x) && is.numeric(x)) suppressWarnings(as.numeric(x)) else NULL
+              a_des_valeurs <- !is.null(xs) && any(!is.na(xs))
               switch(k$type,
                 "Compter Lignes" = scales::comma(nrow(d)),
-                "Compter Uniques" = if (!is.null(x)) scales::comma(length(unique(stats::na.omit(x)))) else "—",
-                "Somme" = if (!is.null(x) && is.numeric(x)) scales::comma(sum(x, na.rm = TRUE)) else "—",
-                "Moyenne" = if (!is.null(x) && is.numeric(x)) round(mean(x, na.rm = TRUE), 2) else "—",
-                "Médiane" = if (!is.null(x) && is.numeric(x)) round(stats::median(x, na.rm = TRUE), 2) else "—",
-                "Min" = if (!is.null(x) && is.numeric(x)) round(min(x, na.rm = TRUE), 2) else "—",
-                "Max" = if (!is.null(x) && is.numeric(x)) round(max(x, na.rm = TRUE), 2) else "—",
-                "Écart-type" = if (!is.null(x) && is.numeric(x)) round(stats::sd(x, na.rm = TRUE), 2) else "—",
+                "Compter Uniques" = if (!is.null(x) && any(!is.na(x)))
+                  scales::comma(length(unique(stats::na.omit(x)))) else "—",
+                "Somme" = if (a_des_valeurs) scales::comma(sum(xs, na.rm = TRUE)) else "—",
+                "Moyenne" = if (a_des_valeurs)
+                  round(mean(xs, na.rm = TRUE), 2) else "—",
+                "Médiane" = if (a_des_valeurs)
+                  round(stats::median(xs, na.rm = TRUE), 2) else "—",
+                "Min" = if (a_des_valeurs)
+                  round(min(xs, na.rm = TRUE), 2) else "—",
+                "Max" = if (a_des_valeurs)
+                  round(max(xs, na.rm = TRUE), 2) else "—",
+                "Écart-type" = {
+                  if (!a_des_valeurs || sum(!is.na(xs)) < 2) "—" else {
+                    v <- stats::sd(xs, na.rm = TRUE)
+                    if (is.na(v)) "—" else round(v, 2)
+                  }
+                },
                 "—")
             }, error = function(e) "—")
             shiny::div(class = "pbi-kpi-value", val)
@@ -479,7 +491,15 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
       d <- df_filtered()
       vx <- input$chart1_x
       vy <- input$chart1_y
-      shiny::req(nrow(d) > 0, vx %in% names(d), vy)
+      shiny::validate(shiny::need(nrow(d) > 0, "Aucune donnée pour les filtres sélectionnés."))
+      shiny::validate(shiny::need(
+        !is.null(vx) && vx %in% names(d),
+        "Choisissez une variable catégorielle pour l'axe X."
+      ))
+      shiny::validate(shiny::need(
+        !is.null(vy) && nzchar(vy),
+        "Choisissez une mesure pour l'axe Y."
+      ))
 
       if (vy == "Compter occurrences") {
         g <- d |>
@@ -494,7 +514,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
           ggplot2::labs(x = vx, y = "Occurrences") +
           ggplot2::theme_minimal()
       } else {
-        shiny::req(vy %in% names(d))
+        shiny::validate(shiny::need(vy %in% names(d), "Variable Y absente des données."))
         p <- ggplot2::ggplot(d, ggplot2::aes(
           x = .data[[vx]], y = .data[[vy]]
         )) +
@@ -518,12 +538,17 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     output$pie_plot <- plotly::renderPlotly({
       d <- df_filtered()
       v <- input$pie_cat
-      shiny::req(nrow(d) > 0, v %in% names(d))
+      shiny::validate(shiny::need(nrow(d) > 0, "Aucune donnée pour les filtres sélectionnés."))
+      shiny::validate(shiny::need(
+        !is.null(v) && v %in% names(d),
+        "Choisissez une dimension catégorielle."
+      ))
       g <- d |>
         dplyr::count(.data[[v]]) |>
         tidyr::drop_na() |>
         dplyr::arrange(dplyr::desc(n)) |>
         head(15)
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucune valeur renseignée pour cette dimension."))
       plotly::plot_ly(
         g, labels = ~.data[[v]], values = ~n, type = "pie",
         hole = 0.4, textinfo = "label+percent"
@@ -559,21 +584,34 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
 
     output$time_plot <- plotly::renderPlotly({
       d <- df_filtered()
-      shiny::req(nrow(d) > 0)
+      shiny::validate(shiny::need(nrow(d) > 0, "Aucune donnée pour les filtres sélectionnés."))
       date_col <- input$ts_date
-      shiny::req(date_col, date_col %in% names(d))
+      shiny::validate(shiny::need(
+        !is.null(date_col) && nzchar(date_col) && date_col %in% names(d),
+        "Aucune colonne date exploitable sélectionnée."
+      ))
 
       d$dt <- tryCatch(as.Date(d[[date_col]]), error = function(e) {
         as.Date(d[[date_col]], origin = "1970-01-01")
       })
-      shiny::req(!all(is.na(d$dt)))
+      shiny::validate(shiny::need(
+        any(!is.na(d$dt)),
+        "Dates non renseignées dans la colonne choisie."
+      ))
 
       agg <- input$ts_agg %||% "month"
       d$periode <- as.character(lubridate::floor_date(d$dt, unit = agg))
 
       vy <- input$ts_y
       vg <- input$ts_group
-      shiny::req(vy, vg)
+      shiny::validate(shiny::need(
+        !is.null(vy) && nzchar(vy),
+        "Choisissez une mesure."
+      ))
+      shiny::validate(shiny::need(
+        !is.null(vg) && nzchar(vg),
+        "Choisissez une option de séparation."
+      ))
 
       if (vg == "Aucune") {
         if (vy == "Comptage") {
@@ -587,10 +625,13 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
             ggplot2::labs(y = "Nombre d'observations") +
             ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
         } else {
-          shiny::req(vy %in% names(d))
+          shiny::validate(shiny::need(vy %in% names(d), "Variable Y absente des données."))
           g <- d |>
             dplyr::group_by(periode) |>
-            dplyr::summarise(y = mean(.data[[vy]], na.rm = TRUE), .groups = "drop") |>
+            dplyr::summarise(y = {
+              v <- suppressWarnings(as.numeric(.data[[vy]]))
+              if (all(is.na(v))) NA_real_ else mean(v, na.rm = TRUE)
+            }, .groups = "drop") |>
             tidyr::drop_na()
           p <- ggplot2::ggplot(g, ggplot2::aes(x = periode, y = y, group = 1)) +
             ggplot2::geom_line(linewidth = 0.8) +
@@ -600,7 +641,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
             ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
         }
       } else {
-        shiny::req(vg %in% names(d))
+        shiny::validate(shiny::need(vg %in% names(d), "Variable de séparation absente des données."))
         if (vy == "Comptage") {
           g <- d |>
             dplyr::count(periode, .data[[vg]]) |>
@@ -614,10 +655,13 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
             ggplot2::labs(y = "Nombre d'observations") +
             ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
         } else {
-          shiny::req(vy %in% names(d))
+          shiny::validate(shiny::need(vy %in% names(d), "Variable Y absente des données."))
           g <- d |>
             dplyr::group_by(periode, .data[[vg]]) |>
-            dplyr::summarise(y = mean(.data[[vy]], na.rm = TRUE), .groups = "drop") |>
+            dplyr::summarise(y = {
+              v <- suppressWarnings(as.numeric(.data[[vy]]))
+              if (all(is.na(v))) NA_real_ else mean(v, na.rm = TRUE)
+            }, .groups = "drop") |>
             tidyr::drop_na()
           p <- ggplot2::ggplot(g, ggplot2::aes(
             x = periode, y = y,
@@ -635,7 +679,10 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     # ── TABLE DES DONNÉES FILTRÉES ──────────────────────────────────────────
     output$table_exploration <- DT::renderDT({
       d <- df_filtered()
-      shiny::req(nrow(d) > 0)
+      shiny::validate(shiny::need(
+        nrow(d) > 0,
+        "Aucune donnée pour les filtres sélectionnés."
+      ))
       DT::datatable(
         d,
         options = list(

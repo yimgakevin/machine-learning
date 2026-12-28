@@ -6,6 +6,24 @@
 # =============================================================================
 
 # ---------------------------------------------------------------------------
+# Helpers NA-safe : colonne absente ou entièrement vide => NA (jamais 0)
+# ---------------------------------------------------------------------------
+
+.oms_somme <- function(x) {
+  if (is.null(x) || length(x) == 0) return(NA_real_)
+  x <- suppressWarnings(as.numeric(x))
+  if (all(is.na(x))) return(NA_real_)
+  sum(x, na.rm = TRUE)
+}
+
+.oms_moyenne <- function(x) {
+  if (is.null(x) || length(x) == 0) return(NA_real_)
+  x <- suppressWarnings(as.numeric(x))
+  if (all(is.na(x))) return(NA_real_)
+  mean(x, na.rm = TRUE)
+}
+
+# ---------------------------------------------------------------------------
 # RÉFÉRENTIEL DES INDICATEURS OMS WMR 2023
 # ---------------------------------------------------------------------------
 
@@ -15,56 +33,77 @@ INDICATEURS_OMS <- list(
        nom = "Incidence paludisme (pour 1 000 habitants à risque)",
        cible_2025 = "≥ 40% réduction vs 2015",
        cible_2030 = "≥ 90% réduction vs 2015",
-       calc = function(d, pop)
-         sum(d$cas_confirmes, na.rm=T) / pop * 1000),
+       calc = function(d, pop) {
+         if (is.na(pop) || pop <= 0) return(NA_real_)
+         cas <- .oms_somme(d$cas_confirmes)
+         if (is.na(cas)) return(NA_real_)
+         cas / pop * 1000
+       }),
 
   list(id = "A2",  domaine = "Transmission",
        nom = "Taux de positivité des tests (TPR) — Global",
        cible_2025 = "< 15%", cible_2030 = "< 5%",
-       calc = function(d, pop)
-         mean(d$tpr, na.rm=T) * 100),
+       calc = function(d, pop) {
+         m <- .oms_moyenne(d$tpr)
+         if (is.na(m)) return(NA_real_)
+         m * 100
+       }),
 
   list(id = "A3",  domaine = "Transmission",
        nom = "TPR enfants < 5 ans",
        cible_2025 = "< 15%", cible_2030 = "< 5%",
        calc = function(d, pop) {
+         if (!"age_groupe" %in% names(d)) return(NA_real_)
          dc <- d |> dplyr::filter(age_groupe == "0-4")
          if (nrow(dc) == 0) return(NA_real_)
-         mean(dc$tpr, na.rm=T) * 100
+         m <- .oms_moyenne(dc$tpr)
+         if (is.na(m)) return(NA_real_)
+         m * 100
        }),
 
   list(id = "A4",  domaine = "Transmission",
        nom = "Taux d'incidence chez l'enfant < 5 ans (/1 000)",
        cible_2025 = "≥ 40% réduction", cible_2030 = "≥ 90% réduction",
        calc = function(d, pop) {
+         if (!"age_groupe" %in% names(d)) return(NA_real_)
          dc <- d |> dplyr::filter(age_groupe == "0-4")
-         if (nrow(dc) == 0 || pop == 0) return(NA_real_)
-         sum(dc$cas_confirmes, na.rm=T) / (pop * 0.18) * 1000
+         if (nrow(dc) == 0 || is.na(pop) || pop <= 0) return(NA_real_)
+         cas <- .oms_somme(dc$cas_confirmes)
+         if (is.na(cas)) return(NA_real_)
+         cas / (pop * 0.18) * 1000
        }),
 
   # ── B. Mortalité ─────────────────────────────────────────────────────────
   list(id = "B1",  domaine = "Mortalité",
        nom = "Mortalité paludisme (pour 100 000 habitants)",
        cible_2025 = "≥ 40% réduction", cible_2030 = "≥ 90% réduction",
-       calc = function(d, pop)
-         sum(d$deces, na.rm=T) / pop * 100000),
+       calc = function(d, pop) {
+         if (is.na(pop) || pop <= 0) return(NA_real_)
+         dec <- .oms_somme(d$deces)
+         if (is.na(dec)) return(NA_real_)
+         dec / pop * 100000
+       }),
 
   list(id = "B2",  domaine = "Mortalité",
        nom = "Létalité (CFR) — tous cas",
        cible_2025 = "< 0.5%", cible_2030 = "< 0.3%",
        calc = function(d, pop) {
-         cas <- sum(d$cas_confirmes, na.rm=T)
-         if (cas == 0) return(NA_real_)
-         sum(d$deces, na.rm=T) / cas * 100
+         cas <- .oms_somme(d$cas_confirmes)
+         dec <- .oms_somme(d$deces)
+         if (is.na(cas) || is.na(dec) || cas == 0) return(NA_real_)
+         dec / cas * 100
        }),
 
   list(id = "B3",  domaine = "Mortalité",
        nom = "Mortalité enfant < 5 ans (/100 000)",
        cible_2025 = "≥ 40% réduction", cible_2030 = "≥ 90% réduction",
        calc = function(d, pop) {
+         if (!"age_groupe" %in% names(d)) return(NA_real_)
          dc <- d |> dplyr::filter(age_groupe == "0-4")
-         if (nrow(dc) == 0 || pop == 0) return(NA_real_)
-         sum(dc$deces, na.rm=T) / (pop * 0.18) * 100000
+         if (nrow(dc) == 0 || is.na(pop) || pop <= 0) return(NA_real_)
+         dec <- .oms_somme(dc$deces)
+         if (is.na(dec)) return(NA_real_)
+         dec / (pop * 0.18) * 100000
        }),
 
   list(id = "B4",  domaine = "Mortalité",
@@ -98,9 +137,9 @@ INDICATEURS_OMS <- list(
        nom = "% cas testés avant traitement",
        cible_2025 = "≥ 90%", cible_2030 = "≥ 95%",
        calc = function(d, pop) {
-         cas_tr <- sum(d$cas_testes, na.rm=T)
-         cas_c  <- sum(d$cas_confirmes, na.rm=T)
-         if (cas_c == 0) return(NA_real_)
+         cas_tr <- .oms_somme(d$cas_testes)
+         cas_c  <- .oms_somme(d$cas_confirmes)
+         if (is.na(cas_tr) || is.na(cas_c) || cas_c == 0) return(NA_real_)
          min(cas_tr / cas_c * 100, 100)
        }),
 
@@ -124,10 +163,16 @@ INDICATEURS_OMS <- list(
        nom = "Complétude des rapports (% FOSA ayant déclaré)",
        cible_2025 = "≥ 80%", cible_2030 = "≥ 90%",
        calc = function(d, pop) {
-         n_dist  <- dplyr::n_distinct(d$district_id[!is.na(d$district_id)])
-         n_rep   <- dplyr::n_distinct(
-           d$district_id[d$cas_testes > 0 | d$cas_confirmes > 0])
+         if (!"district_id" %in% names(d)) return(NA_real_)
+         n_dist <- dplyr::n_distinct(d$district_id[!is.na(d$district_id)])
          if (n_dist == 0) return(NA_real_)
+         ct <- if ("cas_testes" %in% names(d))
+           suppressWarnings(as.numeric(d$cas_testes)) else rep(NA_real_, nrow(d))
+         cc <- if ("cas_confirmes" %in% names(d))
+           suppressWarnings(as.numeric(d$cas_confirmes)) else rep(NA_real_, nrow(d))
+         if (all(is.na(ct)) && all(is.na(cc))) return(NA_real_)
+         positif <- (!is.na(ct) & ct > 0) | (!is.na(cc) & cc > 0)
+         n_rep <- dplyr::n_distinct(d$district_id[positif & !is.na(d$district_id)])
          n_rep / n_dist * 100
        }),
 
@@ -164,31 +209,38 @@ INDICATEURS_OMS <- list(
        nom = "Nombre absolu de cas confirmés",
        cible_2025 = "Réduction", cible_2030 = "Élimination progressive",
        calc = function(d, pop)
-         sum(d$cas_confirmes, na.rm=T)),
+         .oms_somme(d$cas_confirmes)),
 
   list(id = "G2",  domaine = "Impact",
        nom = "Nombre absolu de décès",
        cible_2025 = "Réduction", cible_2030 = "< 10 / 100 000",
        calc = function(d, pop)
-         sum(d$deces, na.rm=T)),
+         .oms_somme(d$deces)),
 
   list(id = "G3",  domaine = "Impact",
        nom = "Taux d'hospitalisation pour paludisme (/1 000)",
        cible_2025 = "Réduction", cible_2030 = "Réduction",
-       calc = function(d, pop)
-         sum(d$cas_hospitalises, na.rm=T) / pop * 1000),
+       calc = function(d, pop) {
+         if (is.na(pop) || pop <= 0) return(NA_real_)
+         hop <- .oms_somme(d$cas_hospitalises)
+         if (is.na(hop)) return(NA_real_)
+         hop / pop * 1000
+       }),
 
   list(id = "G4",  domaine = "Impact",
        nom = "Tendance annuelle de l'incidence (%)",
        cible_2025 = "Négatif", cible_2030 = "Négatif",
        calc = function(d, pop) {
+         if (!"cas_confirmes" %in% names(d)) return(NA_real_)
          d_ann <- d |>
            dplyr::mutate(annee = lubridate::year(date)) |>
            dplyr::group_by(annee) |>
-           dplyr::summarise(cas = sum(cas_confirmes, na.rm=T), .groups = "drop") |>
+           dplyr::summarise(cas = .oms_somme(cas_confirmes), .groups = "drop") |>
            dplyr::arrange(annee)
          if (nrow(d_ann) < 2) return(NA_real_)
          n <- nrow(d_ann)
+         if (is.na(d_ann$cas[1]) || is.na(d_ann$cas[n]) || d_ann$cas[1] == 0)
+           return(NA_real_)
          round((d_ann$cas[n] - d_ann$cas[1]) / d_ann$cas[1] * 100, 1)
        })
 )
@@ -197,20 +249,24 @@ INDICATEURS_OMS <- list(
 #' @param df Tibble de cas
 #' @return data.frame avec tous les indicateurs
 calculer_indicateurs_oms <- function(df) {
-  pop <- sum(unique(df[, c("district_id", "population_totale")])$population_totale,
-             na.rm = TRUE)
-  if (pop == 0) pop <- NA_real_
+  pop <- if (all(c("district_id", "population_totale") %in% names(df))) {
+    p <- suppressWarnings(as.numeric(
+      unique(df[, c("district_id", "population_totale")])$population_totale))
+    if (all(is.na(p))) NA_real_ else sum(p, na.rm = TRUE)
+  } else NA_real_
+  if (!is.na(pop) && pop <= 0) pop <- NA_real_
 
   dplyr::bind_rows(lapply(INDICATEURS_OMS, function(ind) {
     valeur <- tryCatch(ind$calc(df, pop), error = function(e) NA_real_)
+    ok <- length(valeur) == 1 && is.finite(valeur)
     tibble::tibble(
       ID        = ind$id,
       Domaine   = ind$domaine,
       Indicateur = ind$nom,
-      Valeur    = if (!is.na(valeur)) round(valeur, 2) else NA_real_,
+      Valeur    = if (ok) round(valeur, 2) else NA_real_,
       Cible_2025 = ind$cible_2025,
       Cible_2030 = ind$cible_2030,
-      Disponible = !is.na(valeur)
+      Disponible = ok
     )
   }))
 }
@@ -431,25 +487,35 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
       ind <- indicateurs()
       d   <- df_annee()
       shiny::req(nrow(d) > 0)
-      incid <- sum(d$cas_confirmes, na.rm = TRUE)
+      tpr_m <- .oms_moyenne(if ("tpr" %in% names(d)) d$tpr else NULL)
+      tpr_pct <- if (is.na(tpr_m)) NA_real_ else round(tpr_m * 100, 1)
       bs4Dash::bs4ValueBox(
-        value    = paste0(round(mean(d$tpr, na.rm = TRUE)*100, 1), "%"),
+        value    = if (is.na(tpr_pct)) "N/D" else paste0(tpr_pct, "%"),
         subtitle = "TPR (cible 2025 < 15%)",
         icon     = shiny::icon("vial"),
-        color    = if (mean(d$tpr, na.rm=T)*100 < 15) "success" else "danger"
+        color    = if (is.na(tpr_pct)) "secondary"
+                   else if (tpr_pct < 15) "success" else "danger"
       )
     })
 
     output$vb_cibles_30 <- bs4Dash::renderbs4ValueBox({
       d  <- df_annee()
       shiny::req(nrow(d) > 0)
-      pop <- sum(unique(dplyr::select(d, district_id, population_totale))$population_totale, na.rm = TRUE)
-      inc <- if (pop > 0) round(sum(d$cas_confirmes, na.rm=T) / pop * 1000, 1) else NA_real_
+      pop <- NA_real_
+      if (all(c("district_id", "population_totale") %in% names(d))) {
+        p <- suppressWarnings(as.numeric(
+          unique(dplyr::select(d, district_id, population_totale))$population_totale))
+        if (any(!is.na(p))) pop <- sum(p, na.rm = TRUE)
+      }
+      cas <- .oms_somme(if ("cas_confirmes" %in% names(d)) d$cas_confirmes else NULL)
+      inc <- if (!is.na(pop) && pop > 0 && !is.na(cas))
+        round(cas / pop * 1000, 1) else NA_real_
       bs4Dash::bs4ValueBox(
         value    = if (!is.na(inc)) paste0(inc, " ‰") else "N/D",
         subtitle = "Incidence (/1 000 hab.)",
         icon     = shiny::icon("viruses"),
-        color    = if (!is.na(inc) && inc < 5) "success" else "warning"
+        color    = if (is.na(inc)) "secondary"
+                   else if (inc < 5) "success" else "warning"
       )
     })
 
@@ -550,17 +616,31 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
     output$plot_trend <- plotly::renderPlotly({
       d <- df()
       shiny::req(nrow(d) > 0)
+      shiny::validate(shiny::need(
+        any(c("cas_confirmes", "deces", "tpr") %in% names(d)),
+        "Aucune variable épidémiologique (cas confirmés, décès, TPR) dans les données."
+      ))
 
       trend <- d |>
         dplyr::mutate(annee = lubridate::year(date)) |>
         dplyr::group_by(annee) |>
         dplyr::summarise(
-          incidence  = sum(cas_confirmes, na.rm = TRUE),
-          mortalite  = sum(deces,         na.rm = TRUE),
-          tpr_moy    = mean(tpr,           na.rm = TRUE) * 100,
+          incidence  = if ("cas_confirmes" %in% names(d))
+            .oms_somme(cas_confirmes) else NA_real_,
+          mortalite  = if ("deces" %in% names(d))
+            .oms_somme(deces) else NA_real_,
+          tpr_moy    = if ("tpr" %in% names(d)) {
+            m <- .oms_moyenne(tpr); if (is.na(m)) NA_real_ else m * 100
+          } else NA_real_,
           .groups    = "drop"
         ) |>
         dplyr::arrange(annee)
+
+      shiny::validate(shiny::need(
+        any(!is.na(trend$incidence)) || any(!is.na(trend$mortalite)) ||
+          any(!is.na(trend$tpr_moy)),
+        "Variables épidémiologiques entièrement vides : tendances non calculables."
+      ))
 
       plotly::plot_ly(trend, x = ~annee) |>
         plotly::add_lines(y = ~incidence,
@@ -599,23 +679,29 @@ mod_indicateurs_oms_server <- function(id, df, rv_global) {
         d_a <- d |> dplyr::filter(lubridate::year(date) == a)
         list(
           annee = a,
-          cas   = sum(d_a$cas_confirmes, na.rm = TRUE),
-          deces = sum(d_a$deces,         na.rm = TRUE)
+          cas   = .oms_somme(if ("cas_confirmes" %in% names(d_a)) d_a$cas_confirmes else NULL),
+          deces = .oms_somme(if ("deces" %in% names(d_a)) d_a$deces else NULL)
         )
       })
       prog_df <- dplyr::bind_rows(prog)
 
       if (nrow(prog_df) == 0) return(plotly::plot_ly())
+      shiny::validate(shiny::need(
+        any(!is.na(prog_df$cas)) || any(!is.na(prog_df$deces)),
+        "Cas confirmés et décès non renseignés : progression non calculable."
+      ))
 
       base_cas   <- prog_df$cas[1]
       base_deces <- prog_df$deces[1]
 
       prog_df <- prog_df |>
         dplyr::mutate(
-          pct_cas   = if (base_cas > 0)
-                        (1 - cas   / base_cas)   * 100 else NA_real_,
-          pct_deces = if (base_deces > 0)
-                        (1 - deces / base_deces) * 100 else NA_real_
+          pct_cas   = dplyr::if_else(!is.na(base_cas) & base_cas > 0 &
+                                       !is.na(cas),
+                                     (1 - cas / base_cas) * 100, NA_real_),
+          pct_deces = dplyr::if_else(!is.na(base_deces) & base_deces > 0 &
+                                       !is.na(deces),
+                                     (1 - deces / base_deces) * 100, NA_real_)
         )
 
       plotly::plot_ly(prog_df, x = ~annee) |>

@@ -151,6 +151,11 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
           shiny::tags$code("install.packages('INLA', repos = c(getOption('repos'), INLA='https://inla.r-inla-download.org/R/stable'))")
         ))
       }
+      prereq <- prerequis_manquants()
+      if (!is.null(prereq)) {
+        return(shiny::div(class = "alert alert-warning",
+          shiny::icon("triangle-exclamation"), " ", prereq))
+      }
       r <- res_inla()
       if (is.null(r)) {
         return(shiny::div(class = "alert alert-info", shiny::icon("info-circle"),
@@ -162,36 +167,95 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
         "temps de calcul : ", round(r$duree, 1), " s.")
     })
 
-    # ── Préparation des données spatiales ───────────────────────────────────
+    # ── Préparation des données spatiales ──────────────────────────────────
+    # Retourne un tibble vide si les colonnes indispensables manquent (le
+    # message explicite est porté par prerequis_manquants()). Aucune
+    # exposition, aucun attendu E ni SIR n'est inventé.
     donnees_spatiales <- shiny::reactive({
       d <- df()
-      shiny::req(is.data.frame(d), nrow(d) > 0)
-      shiny::req(all(c("district_id", "cas_confirmes") %in% names(d)))
+      if (!is.data.frame(d) || nrow(d) == 0) return(tibble::tibble())
+      if (!all(c("district_id", "cas_confirmes", "latitude", "longitude") %in% names(d)))
+        return(tibble::tibble())
 
-      pop <- if ("population_totale" %in% names(d)) d$population_totale else NA_real_
-      tests <- if ("cas_testes" %in% names(d)) d$cas_testes else NA_real_
+      d$.district_nom <- if ("district_nom" %in% names(d))
+        as.character(d$district_nom) else as.character(d$district_id)
+      d$.lat <- suppressWarnings(as.numeric(d$latitude))
+      d$.lon <- suppressWarnings(as.numeric(d$longitude))
+      d$.O   <- suppressWarnings(as.numeric(d$cas_confirmes))
+      d$.pop <- if ("population_totale" %in% names(d))
+        suppressWarnings(as.numeric(d$population_totale)) else rep(NA_real_, nrow(d))
+      d$.tests <- if ("cas_testes" %in% names(d))
+        suppressWarnings(as.numeric(d$cas_testes)) else rep(NA_real_, nrow(d))
 
       agg <- d |>
         dplyr::group_by(district_id) |>
         dplyr::summarise(
-          district_nom  = dplyr::first(district_nom %||% district_id),
-          latitude      = suppressWarnings(mean(latitude, na.rm = TRUE)),
-          longitude     = suppressWarnings(mean(longitude, na.rm = TRUE)),
-          O             = sum(cas_confirmes, na.rm = TRUE),
-          N             = suppressWarnings(sum(tests, na.rm = TRUE)),
-          population    = suppressWarnings(sum(pop, na.rm = TRUE)),
+          district_nom = {
+            nm <- .district_nom[!is.na(.district_nom) & nzchar(trimws(.district_nom))]
+            if (length(nm)) nm[1] else as.character(dplyr::first(district_id))
+          },
+          latitude   = if (all(is.na(.lat))) NA_real_ else mean(.lat, na.rm = TRUE),
+          longitude  = if (all(is.na(.lon))) NA_real_ else mean(.lon, na.rm = TRUE),
+          O          = if (all(is.na(.O))) NA_real_ else sum(.O, na.rm = TRUE),
+          N          = if (all(is.na(.tests))) NA_real_ else sum(.tests, na.rm = TRUE),
+          population = if (all(is.na(.pop))) NA_real_ else sum(.pop, na.rm = TRUE),
           .groups = "drop"
         ) |>
-        dplyr::filter(!is.na(latitude), !is.na(longitude), O > 0 | !is.na(O))
+        dplyr::filter(!is.na(latitude), !is.na(longitude), !is.na(O))
 
-      # Standardisation : risque de référence = taux global
-      taux_global <- sum(agg$O, na.rm = TRUE) / max(sum(agg$population, na.rm = TRUE), 1)
-      agg$E <- ifelse(is.na(agg$population) | agg$population <= 0,
-                      mean(agg$O, na.rm = TRUE),
-                      agg$population * taux_global)
-      agg$E[is.na(agg$E) | agg$E <= 0] <- max(mean(agg$O, na.rm = TRUE), 0.5)
-      agg$SIR <- agg$O / agg$E
+      # Standardisation : risque de référence = taux global observé / population
+      # observée. Sans population renseignée, E et SIR restent NA (jamais
+      # remplacés par mean(O) ou 0.5).
+      agg$E   <- NA_real_
+      agg$SIR <- NA_real_
+      if (nrow(agg) > 0) {
+        pop_tot <- sum(agg$population, na.rm = TRUE)
+        o_tot   <- sum(agg$O, na.rm = TRUE)
+        if (is.finite(pop_tot) && pop_tot > 0 && is.finite(o_tot) && o_tot > 0) {
+          taux_global <- o_tot / pop_tot
+          ok_e <- !is.na(agg$population) & agg$population > 0
+          agg$E[ok_e] <- agg$population[ok_e] * taux_global
+          agg$SIR <- ifelse(!is.na(agg$E) & agg$E > 0, agg$O / agg$E, NA_real_)
+        }
+      }
       agg
+    })
+
+    # ── Prérequis explicites par type d'analyse ────────────────────────────
+    prerequis_manquants <- shiny::reactive({
+      d <- df()
+      if (!is.data.frame(d) || nrow(d) == 0) return("Aucune donnée chargée.")
+      if (!all(c("district_id", "cas_confirmes") %in% names(d)))
+        return("Colonnes requises manquantes : district_id, cas_confirmes.")
+      if (!all(c("latitude", "longitude") %in% names(d)))
+        return("Coordonnées géographiques requises absentes : latitude, longitude.")
+      agg <- donnees_spatiales()
+      if (nrow(agg) == 0)
+        return("Aucun district avec latitude, longitude et cas_confirmes renseignés.")
+      if (nrow(agg) < 3)
+        return("Au moins 3 districts géolocalisés avec cas_confirmes renseignés sont nécessaires.")
+      if (sum(agg$O, na.rm = TRUE) <= 0)
+        return("Aucun cas confirmé (cas_confirmes = 0) : modélisation du risque impossible.")
+      type <- input$type_analyse %||% "poisson_bym"
+      if (type == "binom_bym") {
+        if (!"cas_testes" %in% names(d))
+          return("Modèle binomial : colonne cas_testes requise.")
+        if (any(is.na(agg$N)))
+          return("Modèle binomial : cas_testes doit être renseigné pour chaque district.")
+        if (any(agg$N <= 0) || any(agg$N < agg$O))
+          return("Modèle binomial : cas_testes doit être > 0 et >= cas_confirmes pour chaque district.")
+      } else if (type == "spatiotemporel") {
+        if (!"date" %in% names(d))
+          return("Modèle spatio-temporel : colonne date requise.")
+        if (!"population_totale" %in% names(d) || all(is.na(d$population_totale)))
+          return("Modèle spatio-temporel : population_totale renseignée requise pour l'exposition attendue.")
+      } else {
+        if (!"population_totale" %in% names(d) ||
+            any(is.na(agg$population)) || any(agg$population <= 0))
+          return(paste0("Population requise (population_totale > 0) pour chaque district : ",
+                        "SIR et exposition attendue E non calculables sans population."))
+      }
+      NULL
     })
 
     # ── Graphe de voisinage (kNN sur centroïdes) ────────────────────────────
@@ -222,7 +286,12 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
     shiny::observeEvent(input$btn_run, sans_erreur(function() {
       if (!inla_dispo()) return()
       agg <- donnees_spatiales()
-      shiny::req(agg, nrow(agg) > 2)
+      msg <- prerequis_manquants()
+      if (!is.null(msg)) {
+        shinyWidgets::sendSweetAlert(session, title = "Prérequis manquants",
+          text = msg, type = "warning")
+        return()
+      }
       if (isTRUE(inla_running())) return()
 
       graph <- graphe_spatial()
@@ -238,23 +307,46 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
           } else if (type == "spatiotemporel") {
             # Format long : district × année
             d <- d_full
-            if (!all(c("date", "cas_confirmes") %in% names(d))) {
-              return(list(erreur = "Données temporelles requises (colonne date)"))
+            if (!all(c("date", "cas_confirmes", "population_totale") %in% names(d))) {
+              return(list(erreur = paste0(
+                "Données requises manquantes : date, cas_confirmes, population_totale.")))
             }
-            d$annee <- as.integer(format(as.Date(d$date), "%Y"))
+            d$.date <- as.Date(d$date)
+            d$.annee <- as.integer(format(d$.date, "%Y"))
+            d$.O <- suppressWarnings(as.numeric(d$cas_confirmes))
+            d$.pop <- suppressWarnings(as.numeric(d$population_totale))
             long <- d |>
+              dplyr::filter(!is.na(.annee), !is.na(.O)) |>
               dplyr::group_by(district_id, annee) |>
               dplyr::summarise(
-                O  = sum(cas_confirmes, na.rm = TRUE),
-                N  = if ("cas_testes" %in% names(d)) sum(cas_testes, na.rm = TRUE) else NA_real_,
-                .groups = "drop")
+                O = sum(.O, na.rm = TRUE),
+                # Population du district pour l'année (jamais la somme des
+                # lignes ni une moyenne de cas)
+                pop = {
+                  p <- .pop[!is.na(.pop) & .pop > 0]
+                  if (length(p)) max(p) else NA_real_
+                },
+                .groups = "drop"
+              )
             long$district <- match(long$district_id, agg$district_id)
             long <- long[!is.na(long$district), ]
+            if (nrow(long) == 0) {
+              return(list(erreur = "Aucune observation district × année exploitable."))
+            }
+            if (any(is.na(long$pop)) || sum(long$pop) <= 0) {
+              return(list(erreur = paste0(
+                "Population renseignée (population_totale > 0) requise pour chaque ",
+                "district et chaque année (exposition attendue).")))
+            }
+            if (sum(long$O) <= 0) {
+              return(list(erreur = "Aucun cas confirmé : modèle spatio-temporel impossible."))
+            }
+            long$E <- long$pop * (sum(long$O) / sum(long$pop))
             form <- O ~ 1 +
               f(district, model = "bym", graph = graph) +
               f(annee, model = "ar1")
             INLA::inla(form, family = "poisson", data = long,
-                       E = mean(long$O, na.rm = TRUE),
+                       E = long$E,
                        control.predictor = list(compute = TRUE, link = 1),
                        control.compute = list(waic = TRUE, dic = TRUE),
                        verbose = FALSE)
@@ -263,13 +355,26 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
             effet <- switch(sub("poisson_", "", type),
               "bym" = "bym", "car" = "besag", "iid" = "iid", "bym")
             if (fam == "binomial") {
-              agg$pos <- pmax(0, round(agg$O))
-              agg$tot <- pmax(agg$N, agg$pos + 1)
+              if ("N" %in% names(agg) && any(is.na(agg$N)))
+                return(list(erreur = "Modèle binomial : cas_testes renseigné requis pour chaque district."))
+              agg$pos <- agg$O
+              agg$tot <- agg$N
+              if (any(agg$tot <= 0) || any(agg$pos > agg$tot) || any(agg$pos < 0)) {
+                # Aucun nombre d'essais n'est fabriqué (plus de pmax(N, pos+1))
+                return(list(erreur = paste0(
+                  "Modèle binomial : cas_testes doit être > 0 et >= cas_confirmes ",
+                  "pour chaque district.")))
+              }
               form <- cbind(pos, tot - pos) ~ 1 + f(district, model = effet, graph = graph)
               INLA::inla(form, family = "binomial", data = agg,
                          control.compute = list(waic = TRUE, dic = TRUE),
                          control.predictor = list(compute = TRUE))
             } else {
+              if (any(is.na(agg$E)) || any(agg$E <= 0)) {
+                return(list(erreur = paste0(
+                  "Exposition attendue E non calculable : population_totale > 0 ",
+                  "requise pour chaque district.")))
+              }
               agg$district <- seq_len(nrow(agg))
               form <- O ~ 1 + f(district, model = effet, graph = graph)
               INLA::inla(form, family = "poisson", data = agg, E = agg$E,
@@ -333,7 +438,13 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
     shiny::observeEvent(input$btn_mesh, sans_erreur(function() {
       if (!inla_dispo()) return()
       agg <- donnees_spatiales()
-      shiny::req(agg, nrow(agg) > 2)
+      if (nrow(agg) < 3) {
+        shinyWidgets::sendSweetAlert(session, title = "Mesh impossible",
+          text = paste0("Au moins 3 districts géolocalisés avec latitude, longitude ",
+                        "et cas_confirmes renseignés sont nécessaires."),
+          type = "warning")
+        return()
+      }
       m <- tryCatch(
         fmesher::fm_mesh_2d(
           loc      = as.matrix(agg[, c("longitude", "latitude")]),
@@ -359,7 +470,13 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
       shiny::req(m)
       if (isTRUE(spde_running())) return()
       agg <- donnees_spatiales()
-      shiny::req(agg)
+      if (nrow(agg) < 3 || any(is.na(agg$E)) || any(agg$E <= 0)) {
+        shinyWidgets::sendSweetAlert(session, title = "SPDE impossible",
+          text = paste0("Au moins 3 districts géolocalisés avec cas_confirmes renseignés ",
+                        "et population_totale > 0 (exposition attendue E) sont requis."),
+          type = "warning")
+        return()
+      }
 
       spde_running(TRUE)
       future_promise_isole({
@@ -416,7 +533,11 @@ mod_carto_inla_server <- function(id, df, con = NULL, rv_global = NULL) {
     output$plot_mesh <- shiny::renderPlot({
       m <- mesh_obj()
       shiny::req(inla_dispo())
-      agg <- shiny::req(donnees_spatiales())
+      agg <- donnees_spatiales()
+      shiny::validate(shiny::need(
+        nrow(agg) > 0,
+        "Aucun district géolocalisé avec cas_confirmes renseigné."
+      ))
       op <- graphics::par(mar = c(3, 3, 2, 1))
       on.exit(graphics::par(op), add = TRUE)
       if (!is.null(m)) {

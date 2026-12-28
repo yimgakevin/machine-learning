@@ -160,6 +160,16 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    # Formatage sûr des KPI : une valeur absente s'affiche « N/D », jamais 0
+    fmt_kpi_num <- function(x) {
+      if (is.null(x) || length(x) != 1 || is.na(x) || !is.numeric(x)) return("N/D")
+      formatC(round(as.numeric(x)), format = "f", big.mark = " ", digits = 0)
+    }
+    fmt_kpi_pct <- function(x) {
+      if (is.null(x) || length(x) != 1 || is.na(x) || !is.numeric(x)) return("N/D")
+      paste0(x, "%")
+    }
+
     # Placeholder initial : le handler réel est réassigné au clic sur
     # « Préparer le rapport ». Sans lui, Shiny 1.13 laisse la sortie
     # « statut » dans un état .recalculating permanent.
@@ -222,16 +232,20 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         dplyr::filter(date >= date_debut_prec, date <= date_fin_prec)
 
       calc <- function(dd) {
-        if (nrow(dd) == 0)
-          return(list(cas = 0, deces = 0, hop = 0, tpr = NA_real_))
-        list(
-          cas = sum(dd$cas_confirmes, na.rm = TRUE),
-          deces = sum(dd$deces, na.rm = TRUE),
-          hop = sum(dd$cas_hospitalises, na.rm = TRUE),
-          tpr = if (sum(dd$cas_testes, na.rm = TRUE) > 0)
-            round(sum(dd$cas_confirmes, na.rm = TRUE) /
-                    sum(dd$cas_testes, na.rm = TRUE) * 100, 1) else NA_real_
-        )
+        somme_col <- function(nm) {
+          if (!nm %in% names(dd)) return(NA_real_)
+          v <- suppressWarnings(as.numeric(dd[[nm]]))
+          if (length(v) == 0) return(0)         # période sans ligne : 0 enregistrement
+          if (all(is.na(v))) return(NA_real_)   # colonne vide : pas de 0 inventé
+          sum(v, na.rm = TRUE)
+        }
+        cas <- somme_col("cas_confirmes")
+        dec <- somme_col("deces")
+        hop <- somme_col("cas_hospitalises")
+        testes <- somme_col("cas_testes")
+        tpr <- if (!is.na(cas) && !is.na(testes) && testes > 0)
+          round(cas / testes * 100, 1) else NA_real_
+        list(cas = cas, deces = dec, hop = hop, tpr = tpr)
       }
       cur_s <- calc(cur)
       prec_s <- calc(prec)
@@ -273,8 +287,9 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
           semaine = lubridate::week(date)
         ) |>
         dplyr::group_by(annee, semaine) |>
-        dplyr::summarise(cas = sum(cas_confirmes, na.rm = TRUE),
-                         .groups = "drop")
+        dplyr::summarise(
+          cas = if (all(is.na(cas_confirmes))) NA_real_ else sum(cas_confirmes, na.rm = TRUE),
+          .groups = "drop")
     })
 
     output$plot_inter_annees <- plotly::renderPlotly({
@@ -412,15 +427,31 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       v_dist <- input$col_district
       
       shiny::req(v_cas, v_dec, v_tpr, v_dist)
-      
+
+      val_num <- function(v) {
+        if (!v %in% names(d)) return(NA_real_)
+        x <- suppressWarnings(as.numeric(d[[v]]))
+        if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+        sum(x, na.rm = TRUE)
+      }
+      cas_v <- val_num(v_cas)
+      dec_v <- val_num(v_dec)
+      tpr_raw <- suppressWarnings(as.numeric(d[[v_tpr]]))
+      tpr_v <- if (length(tpr_raw) > 0 && any(!is.na(tpr_raw)))
+        round(mean(tpr_raw, na.rm = TRUE) * 100, 1) else NA_real_
+      hosp_v <- if ("cas_hospitalises" %in% names(d)) val_num("cas_hospitalises") else NA_real_
+      cfr_v <- if (!is.na(cas_v) && !is.na(dec_v) && cas_v > 0)
+        round(dec_v / cas_v * 100, 2) else NA_real_
+      al0 <- tryCatch(alertes(), error = function(e) NULL)
+
       list(
-        cas      = sum(d[[v_cas]], na.rm = TRUE),
-        deces    = sum(d[[v_dec]], na.rm = TRUE),
-        hosp     = if("cas_hospitalises" %in% names(d)) sum(d$cas_hospitalises, na.rm = TRUE) else 0,
-        tpr      = round(mean(d[[v_tpr]], na.rm = TRUE) * 100, 1),
-        cfr      = round(sum(d[[v_dec]], na.rm=TRUE) / pmax(sum(d[[v_cas]], na.rm=TRUE), 1) * 100, 2),
-        districts = dplyr::n_distinct(d[[v_dist]]),
-        n_alertes = if (!is.null(alertes()) && nrow(alertes()) > 0) nrow(alertes()) else 0L
+        cas       = cas_v,
+        deces     = dec_v,
+        hosp      = hosp_v,
+        tpr       = tpr_v,
+        cfr       = cfr_v,
+        districts = dplyr::n_distinct(d[[v_dist]], na.rm = TRUE),
+        n_alertes = if (is.data.frame(al0)) nrow(al0) else NA_integer_
       )
     })
 
@@ -454,12 +485,12 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         if ("kpi" %in% input$sections && !is.null(kp)) shiny::tagList(
           shiny::h4(shiny::icon("chart-bar"), " Indicateurs clés"),
           shiny::fluidRow(
-            .kpi_box("Cas confirmés",  scales::comma(kp$cas),      "blue"),
-            .kpi_box("Décès",          scales::comma(kp$deces),    "red"),
-            .kpi_box("TPR moyen",      paste0(kp$tpr, "%"),        "orange"),
-            .kpi_box("CFR",            paste0(kp$cfr, "%"),        "purple"),
-            .kpi_box("Districts",      kp$districts,               "teal"),
-            .kpi_box("Alertes actives",kp$n_alertes,               "darkred")
+            .kpi_box("Cas confirmés",  fmt_kpi_num(kp$cas),      "blue"),
+            .kpi_box("Décès",          fmt_kpi_num(kp$deces),    "red"),
+            .kpi_box("TPR moyen",      fmt_kpi_pct(kp$tpr),      "orange"),
+            .kpi_box("CFR",            fmt_kpi_pct(kp$cfr),      "purple"),
+            .kpi_box("Districts",      fmt_kpi_num(kp$districts), "teal"),
+            .kpi_box("Alertes actives",fmt_kpi_num(kp$n_alertes), "darkred")
           ),
           shiny::hr()
         ),
@@ -471,9 +502,9 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
           if (!is.null(kp)) shiny::p(
             style = "background:#f8f9fa; padding:12px; border-left:4px solid #3498db; border-radius:4px;",
             glue::glue(
-              "Durant la période, {scales::comma(kp$cas)} cas de paludisme ont été confirmés ",
-              "dans {kp$districts} district(s), avec un TPR moyen de {kp$tpr}%. ",
-              "{kp$n_alertes} alerte(s) ont été émises."
+              "Durant la période, {fmt_kpi_num(kp$cas)} cas de paludisme ont été confirmés ",
+              "dans {fmt_kpi_num(kp$districts)} district(s), avec un TPR moyen de {fmt_kpi_pct(kp$tpr)}. ",
+              "{fmt_kpi_num(kp$n_alertes)} alerte(s) ont été émises."
             )
           ),
           shiny::hr()
@@ -528,9 +559,12 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       shiny::req(!is.na(date_col))
       
       d$dt <- as.Date(d[[date_col]], origin="1970-01-01")
+      d$.cas_plot <- suppressWarnings(as.numeric(d[[v_cas]]))
       d |>
         dplyr::group_by(dt) |>
-        dplyr::summarise(cas = sum(.data[[v_cas]], na.rm = TRUE), .groups = "drop") |>
+        dplyr::summarise(
+          cas = if (all(is.na(.cas_plot))) NA_real_ else sum(.cas_plot, na.rm = TRUE),
+          .groups = "drop") |>
         ggplot2::ggplot(ggplot2::aes(x = dt, y = cas)) +
         ggplot2::geom_line(color = "#2980b9", linewidth = 1) +
         ggplot2::geom_area(fill = "#2980b9", alpha = 0.15) +
@@ -547,12 +581,22 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       v_dist <- input$col_district
       shiny::req(!is.null(d), nrow(d) > 0, v_dist, v_cas, v_tpr, v_dec)
       
+      sum_na <- function(x) {
+        x <- suppressWarnings(as.numeric(x))
+        if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+        sum(x, na.rm = TRUE)
+      }
+      mean_na <- function(x) {
+        x <- suppressWarnings(as.numeric(x))
+        if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+        mean(x, na.rm = TRUE)
+      }
       d |>
         dplyr::group_by(district = .data[[v_dist]]) |>
         dplyr::summarise(
-          Cas    = sum(.data[[v_cas]], na.rm = TRUE),
-          `TPR%` = round(mean(.data[[v_tpr]], na.rm = TRUE) * 100, 1),
-          Deces  = sum(.data[[v_dec]], na.rm = TRUE),
+          Cas    = sum_na(.data[[v_cas]]),
+          `TPR%` = round(mean_na(.data[[v_tpr]]) * 100, 1),
+          Deces  = sum_na(.data[[v_dec]]),
           .groups = "drop"
         ) |>
         dplyr::arrange(dplyr::desc(Cas)) |>
@@ -720,8 +764,9 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     gsub("&", "&amp;", gsub("<", "&lt;", gsub(">", "&gt;", x, fixed = TRUE),
          fixed = TRUE), fixed = TRUE)
   }
-  fmt_date <- function(x) if (length(x) == 1 && !is.na(x)) format(x, "%d/%m/%Y") else "—"
-  fmt_num <- function(x) if (length(x) == 1 && !is.na(x)) scales::comma(x) else "—"
+  fmt_date <- function(x) if (length(x) == 1 && !is.na(x)) format(x, "%d/%m/%Y") else "-"
+  fmt_num <- function(x) if (length(x) == 1 && !is.na(x)) scales::comma(x) else "-"
+  fmt_pct <- function(x) if (length(x) == 1 && !is.na(x)) paste0(x, "%") else "N/D"
 
   col_cas  <- input$col_cas %||% "cas_confirmes"
   col_dec  <- input$col_deces %||% "deces"
@@ -750,7 +795,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       bloc <- c(bloc, paste0(
         "<p>Durant la période, ", fmt_num(kp$cas),
         " cas confirmés ont été notifiés dans ", fmt_num(kp$districts),
-        " district(s), avec un TPR moyen de ", kp$tpr, "% et ", fmt_num(kp$n_alertes),
+        " district(s), avec un TPR moyen de ", fmt_pct(kp$tpr), " et ", fmt_num(kp$n_alertes),
         " alerte(s).</p><ul>"))
       for (ct in rapport_interpretation_auto(kp, d, al, col_cas, col_dec,
                                              input$col_tpr %||% "tpr", col_dist))
@@ -764,7 +809,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       "<tr><td>", esc(c("Cas confirmés", "Décès", "Hospitalisés", "TPR moyen (%)",
                         "Létalité (CFR %)", "Districts touchés", "Alertes actives")),
       "</td><td>", esc(c(fmt_num(kp$cas), fmt_num(kp$deces), fmt_num(kp$hosp),
-                         paste0(kp$tpr, "%"), paste0(kp$cfr, "%"),
+                         fmt_pct(kp$tpr), fmt_pct(kp$cfr),
                          fmt_num(kp$districts), fmt_num(kp$n_alertes))),
       "</td></tr>")
     bloc <- c(bloc, "<h2>Indicateurs clés</h2>",
@@ -774,15 +819,22 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
 
   if (has("districts") && is.data.frame(d) && nrow(d) > 0 &&
       col_dist %in% names(d) && col_cas %in% names(d)) {
+    sum_safe <- function(x) {
+      x <- suppressWarnings(as.numeric(x))
+      if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+      sum(x, na.rm = TRUE)
+    }
     top <- d |>
       dplyr::group_by(.data[[col_dist]]) |>
-      dplyr::summarise(Cas = sum(.data[[col_cas]], na.rm = TRUE),
+      dplyr::summarise(Cas = sum_safe(.data[[col_cas]]),
                        Deces = if (col_dec %in% names(d))
-                         sum(.data[[col_dec]], na.rm = TRUE) else NA_real_,
+                         sum_safe(.data[[col_dec]]) else NA_real_,
                        .groups = "drop") |>
       dplyr::arrange(dplyr::desc(Cas)) |> head(10)
-    lignes <- paste0("<tr><td>", esc(top[[1]]), "</td><td>", fmt_num(top$Cas),
-                     "</td><td>", fmt_num(top$Deces), "</td></tr>")
+    lignes <- paste0("<tr><td>", esc(top[[1]]), "</td><td>",
+                     vapply(top$Cas, fmt_num, character(1)),
+                     "</td><td>",
+                     vapply(top$Deces, fmt_num, character(1)), "</td></tr>")
     bloc <- c(bloc, "<h2>Analyse par district (Top 10)</h2>",
       "<table><tr><th>District</th><th>Cas confirmés</th><th>Décès</th></tr>",
       lignes, "</table>")

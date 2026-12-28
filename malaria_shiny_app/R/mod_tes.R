@@ -596,9 +596,16 @@ mod_tes_server <- function(id, df, con) {
       shiny::req(nrow(patients()) > 0)
       v <- visites()
       j3 <- v[v$jour_etude %in% 3L & v$present %in% TRUE, , drop = FALSE]
-      n_pos <- sum((!is.na(j3$parasitemie) & j3$parasitemie > 0) |
-                     j3$tdr_positif %in% TRUE, na.rm = TRUE)
-      kpi_box(n_pos, "Parasitémie J3 positive",
+      para_dispo <- "parasitemie" %in% names(j3) && any(!is.na(j3$parasitemie))
+      tdr_dispo <- "tdr_positif" %in% names(j3) && any(!is.na(j3$tdr_positif))
+      n_pos <- if (!para_dispo && !tdr_dispo) {
+        NA_integer_
+      } else {
+        p_pos <- if (para_dispo) !is.na(j3$parasitemie) & j3$parasitemie > 0 else rep(FALSE, nrow(j3))
+        t_pos <- if (tdr_dispo) j3$tdr_positif %in% TRUE else rep(FALSE, nrow(j3))
+        as.integer(sum(p_pos | t_pos))
+      }
+      kpi_box(if (is.na(n_pos)) "N/D" else n_pos, "Parasitémie J3 positive",
               icon = shiny::icon("microscope"), color = "warning")
     })
 
@@ -985,8 +992,10 @@ mod_tes_server <- function(id, df, con) {
           shiny::tags$small(class = "text-muted",
             paste0("Analysés total : ", nrow(evaluable), "/",
                    n_rand, " (",
-                   if (n_rand > 0) round(nrow(evaluable) / n_rand * 100, 1) else 0,
-                   "%) — période courante")))
+                   if (n_rand > 0)
+                     paste0(round(nrow(evaluable) / n_rand * 100, 1), "%")
+                   else "N/D",
+                   ") — période courante")))
       )
       blocs
     })

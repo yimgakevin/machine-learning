@@ -11,6 +11,18 @@
 # carte INLA (rv_global$inla_results), données cas_paludisme.
 # =============================================================================
 
+# =============================================================================
+# Helpers NA-safe : colonne absente ou entièrement vide → NA (jamais 0)
+# =============================================================================
+.map_num <- function(d, col) {
+  if (is.null(d) || !col %in% names(d)) return(rep(NA_real_, if (is.null(d)) 0L else nrow(d)))
+  suppressWarnings(as.numeric(d[[col]]))
+}
+.map_somme <- function(x) {
+  if (is.null(x) || length(x) == 0 || all(is.na(x))) return(NA_real_)
+  sum(x, na.rm = TRUE)
+}
+
 #' UI du sous-module Decisionnel
 #' @param id Namespace Shiny
 #' @export
@@ -226,20 +238,33 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
     districts_courants <- shiny::reactive({
       d <- df()
       shiny::req(is.data.frame(d), nrow(d) > 0)
-      if (!all(c("latitude", "longitude") %in% names(d))) return(NULL)
-      u <- d[!is.na(d$latitude) & !is.na(d$longitude), ]
-      # 1 ligne par district (centroïde + valeurs cumulables recalculées plus bas)
+      if (!all(c("latitude", "longitude", "district_id") %in% names(d))) return(NULL)
+      lat <- suppressWarnings(as.numeric(d$latitude))
+      lon <- suppressWarnings(as.numeric(d$longitude))
+      ok <- !is.na(lat) & !is.na(lon)
+      if (!any(ok)) return(NULL)
+      u <- d[ok, , drop = FALSE]
+      u$.lat <- lat[ok]
+      u$.lon <- lon[ok]
+      u$.O <- .map_num(u, "cas_confirmes")
+      u$.T <- .map_num(u, "cas_testes")
+      u$.D <- .map_num(u, "deces")
+      u$.P <- .map_num(u, "population_totale")
+      has_nom <- "district_nom" %in% names(u)
+      has_reg <- "region_nom" %in% names(u)
+      # 1 ligne par district (centroïde + sommes NA-safe : NA si colonne vide)
       agg <- u |>
         dplyr::group_by(district_id) |>
         dplyr::summarise(
-          district_nom = dplyr::first(district_nom %||% district_id),
-          region_nom   = dplyr::first(region_nom %||% ""),
-          latitude     = mean(latitude, na.rm = TRUE),
-          longitude    = mean(longitude, na.rm = TRUE),
-          O            = sum(cas_confirmes, na.rm = TRUE),
-          T            = if ("cas_testes" %in% names(d)) sum(cas_testes, na.rm = TRUE) else NA_real_,
-          D            = if ("deces" %in% names(d)) sum(deces, na.rm = TRUE) else NA_real_,
-          P            = if ("population_totale" %in% names(d)) sum(population_totale, na.rm = TRUE) else 0,
+          district_nom = if (has_nom) as.character(dplyr::first(district_nom)) else
+            as.character(dplyr::first(district_id)),
+          region_nom   = if (has_reg) as.character(dplyr::first(region_nom)) else NA_character_,
+          latitude     = mean(.lat),
+          longitude    = mean(.lon),
+          O            = .map_somme(.O),
+          T            = .map_somme(.T),
+          D            = .map_somme(.D),
+          P            = .map_somme(.P),
           .groups = "drop")
       agg
     })
@@ -267,29 +292,39 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       m <- mapping_unites()
       shiny::req(m, nrow(m) > 0)
       d <- df()
-      d$cle_pos <- paste(round(d$longitude, 2), round(d$latitude, 2))
-      pos2dist <- unique(d[, c("cle_pos", "district_id")])
       d2 <- merge(d, m[, c("district_id", "unite", "nom")],
                   by = "district_id", all.x = TRUE)
       d2 <- d2[!is.na(d2$unite), , drop = FALSE]
       shiny::req(nrow(d2) > 0)
 
-      # période
-      dt <- as.Date(d2$date)
-      res <- input$resolution %||% "year"
-      d2$periode <- format(lubridate::floor_date(dt, unit = res), "%Y-%m")
-      if (identical(res, "year")) d2$periode <- format(dt, "%Y")
-      periode <- input$periode_a %||% tail(sort(unique(d2$periode)), 1)
-      dd <- d2[d2$periode == periode, , drop = FALSE]
+      # période (si la colonne date est absente ou vide : toutes les lignes)
+      periode <- NULL
+      if ("date" %in% names(d2)) {
+        dt <- suppressWarnings(as.Date(d2$date))
+        res <- input$resolution %||% "year"
+        d2$periode <- ifelse(is.na(dt), NA_character_,
+          if (identical(res, "year")) format(dt, "%Y") else
+            format(lubridate::floor_date(dt, unit = res), "%Y-%m"))
+        if (any(!is.na(d2$periode))) {
+          periode <- input$periode_a %||% tail(sort(unique(d2$periode[!is.na(d2$periode)])), 1)
+        }
+      }
+      dd <- if (!is.null(periode)) {
+        d2[!is.na(d2$periode) & d2$periode == periode, , drop = FALSE]
+      } else d2
       if (nrow(dd) == 0) dd <- d2  # repli : toutes périodes
 
+      dd$.O <- .map_num(dd, "cas_confirmes")
+      dd$.T <- .map_num(dd, "cas_testes")
+      dd$.D <- .map_num(dd, "deces")
+      dd$.P <- .map_num(dd, "population_totale")
       dd |>
         dplyr::group_by(unite, nom) |>
         dplyr::summarise(
-          cas_confirmes      = sum(cas_confirmes, na.rm = TRUE),
-          cas_testes         = if ("cas_testes" %in% names(dd)) sum(cas_testes, na.rm = TRUE) else NA_real_,
-          deces              = if ("deces" %in% names(dd)) sum(deces, na.rm = TRUE) else NA_real_,
-          population_totale  = if ("population_totale" %in% names(dd)) sum(population_totale, na.rm = TRUE) else NA_real_,
+          cas_confirmes      = .map_somme(.O),
+          cas_testes         = .map_somme(.T),
+          deces              = .map_somme(.D),
+          population_totale  = .map_somme(.P),
           .groups = "drop")
     })
 
@@ -315,8 +350,12 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
                    by.x = "nom", by.y = "district_nom", all.x = TRUE)
         unites <- j |>
           dplyr::group_by(unite, nom) |>
-          dplyr::summarise(valeur = mean(.data[[col_v]], na.rm = TRUE),
-                           .groups = "drop")
+          dplyr::summarise(
+            valeur = {
+              x <- suppressWarnings(as.numeric(.data[[col_v]]))
+              if (all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
+            },
+            .groups = "drop")
         unites$valeur
       } else {
         v <- calculer_kpi(a, kpi)
@@ -329,7 +368,24 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       d <- df()
       shiny::req(nrow(d) > 0)
       disp <- kpis_disponibles(names(d))
-      shiny::req(length(disp) > 0)
+      # Ne proposer que les KPI dont toutes les colonnes requises sont renseignées
+      if (length(disp) > 0) {
+        ok_kpi <- vapply(disp, function(kid) {
+          k <- kpi_meta(kid)
+          req <- k$requis %||% character(0)
+          length(req) > 0 && all(vapply(req, function(cn) {
+            v <- d[[cn]]
+            if (is.null(v)) return(FALSE)
+            if (is.character(v)) any(!is.na(v) & nzchar(trimws(v))) else any(!is.na(v))
+          }, logical(1)))
+        }, logical(1))
+        disp <- disp[ok_kpi]
+      }
+      if (length(disp) == 0) {
+        shinyWidgets::updatePickerInput(session, "kpi", choices = character(0),
+                                        selected = character(0))
+        return()
+      }
       shinyWidgets::updatePickerInput(session, "kpi", choices = disp,
                                       selected = disp[1])
     }, contexte = "[MAP-DEC] KPIs"))
@@ -518,12 +574,14 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
         }
         v <- calculer_kpi(ligne, input$kpi)
         fmt <- kpi_meta(input$kpi)$format %||% function(x) round(x, 2)
+        cas_txt <- if (is.na(ligne$cas_confirmes[1])) "—" else
+          scales::comma(ligne$cas_confirmes[1])
         htmls[i] <- paste0(
           "<b>", echapper_html(sfz$COUNTRY[i]), " — ",
           echapper_html(ligne$nom[1]), "</b><br>",
-          echapper_html(kpi_nom(input$kpi, lang)), " : ",
+          echapper_html(kpi_nom(input$kpi, lang) %||% ""), " : ",
           if (is.na(v)) "<i>Données indisponibles</i>" else echapper_html(fmt(v)),
-          "<br>Cas : ", scales::comma(ligne$cas_confirmes[1]),
+          "<br>Cas : ", cas_txt,
           "<br>Population : ",
           if (!is.na(ligne$population_totale[1]))
             scales::comma(ligne$population_totale[1]) else "—",
@@ -538,7 +596,28 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
 
     # ── Synthèse spatiale automatique ───────────────────────────────────────
     output$synthese <- shiny::renderUI({
-      sfz <- shiny::req(sortie_carte())
+      d <- df()
+      if (!is.data.frame(d) || nrow(d) == 0) {
+        return(shiny::p("Aucune donnée disponible pour la carte décisionnelle."))
+      }
+      manque <- character(0)
+      if (!all(c("latitude", "longitude") %in% names(d)))
+        manque <- c(manque, "coordonnées latitude/longitude")
+      if (!"district_id" %in% names(d))
+        manque <- c(manque, "identifiant de district (district_id)")
+      if (length(manque) > 0) {
+        return(shiny::div(class = "alert alert-warning",
+          shiny::icon("triangle-exclamation"),
+          " Carte non calculable : ", paste(manque, collapse = ", "),
+          " absent(e)s des données."))
+      }
+      sfz <- tryCatch(sortie_carte(), shiny.silent.error = function(e) NULL)
+      if (is.null(sfz)) {
+        return(shiny::p("Carte non calculable : aucun polygone géographique ou aucune période exploitable."))
+      }
+      if (!nrow(sfz) || all(is.na(sfz$valeur))) {
+        return(shiny::p("Pas de données pour cette période."))
+      }
       v <- sfz$valeur[!is.na(sfz$valeur)]
       if (length(v) == 0) {
         return(shiny::p(if (identical(lang_r(), "en")) "No data for this period."
@@ -569,24 +648,31 @@ mod_map_decisionnel_server <- function(id, df, rv_global) {
       d <- df()
       d2 <- merge(d, m[, c("district_id", "unite", "nom")], by = "district_id",
                   all.x = TRUE)
-      d2 <- d2[!is.na(d2$unite), ]
-      dt <- as.Date(d2$date)
+      d2 <- d2[!is.na(d2$unite), , drop = FALSE]
+      if (!"date" %in% names(d2)) return(NULL)
+      dt <- suppressWarnings(as.Date(d2$date))
       res <- input$resolution %||% "year"
-      d2$periode <- format(lubridate::floor_date(dt, unit = res), "%Y-%m")
-      if (identical(res, "year")) d2$periode <- format(dt, "%Y")
+      d2$periode <- ifelse(is.na(dt), NA_character_,
+        if (identical(res, "year")) format(dt, "%Y") else
+          format(lubridate::floor_date(dt, unit = res), "%Y-%m"))
       pa <- input$periode_a
       pb <- input$periode_b
       kpi_id <- input$kpi
+      d2$.O <- .map_num(d2, "cas_confirmes")
+      d2$.T <- .map_num(d2, "cas_testes")
+      d2$.D <- .map_num(d2, "deces")
+      d2$.P <- .map_num(d2, "population_totale")
       calc <- function(per) {
-        dd <- d2[d2$periode == per, ]
+        if (is.null(per) || is.na(per)) return(NULL)
+        dd <- d2[!is.na(d2$periode) & d2$periode == per, , drop = FALSE]
         if (nrow(dd) == 0) return(NULL)
         u <- dd |>
           dplyr::group_by(unite, nom) |>
           dplyr::summarise(
-            cas_confirmes = sum(cas_confirmes, na.rm = TRUE),
-            cas_testes = if ("cas_testes" %in% names(dd)) sum(cas_testes, na.rm = TRUE) else NA_real_,
-            deces = if ("deces" %in% names(dd)) sum(deces, na.rm = TRUE) else NA_real_,
-            population_totale = if ("population_totale" %in% names(dd)) sum(population_totale, na.rm = TRUE) else NA_real_,
+            cas_confirmes = .map_somme(.O),
+            cas_testes = .map_somme(.T),
+            deces = .map_somme(.D),
+            population_totale = .map_somme(.P),
             .groups = "drop")
         calc_kpi_ret <- calculer_kpi(u, kpi_id)
         data.frame(unite = u$unite, nom = u$nom, valeur = calc_kpi_ret)

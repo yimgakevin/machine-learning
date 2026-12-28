@@ -67,13 +67,17 @@ dash_issues_server <- function(id, data) {
       col_guer <- dash_col(d, c("guerison_parasitologique_j28"))
       col_delai <- dash_col(d, c("delai_suivi_jours"))
 
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-           dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
-      deces <- if ("deces_bin" %in% names(d)) d$deces_bin %in% 1 else
-        dash_deces(d[[col_issue]])
-      hosp <- if ("hospitalisation_bin" %in% names(d)) d$hospitalisation_bin %in% 1 else
-        dash_oui(d[[dash_col(d, c("hospitalisation_paludisme"))]])
+      pos <- dash_est_positif(d)
+      n <- nrow(d)
+      col_hosp <- dash_col(d, c("hospitalisation_paludisme"))
+      deces <- if ("deces_bin" %in% names(d)) {
+        v <- suppressWarnings(as.numeric(d$deces_bin))
+        ifelse(is.na(v), NA, v == 1)
+      } else if (!is.null(col_issue)) dash_deces(d[[col_issue]]) else rep(NA, n)
+      hosp <- if ("hospitalisation_bin" %in% names(d)) {
+        v <- suppressWarnings(as.numeric(d$hospitalisation_bin))
+        ifelse(is.na(v), NA, v == 1)
+      } else if (!is.null(col_hosp)) dash_oui(d[[col_hosp]]) else rep(NA, n)
 
       list(d = d, col_issue = col_issue, col_suivi = col_suivi,
            col_guer = col_guer, col_delai = col_delai,
@@ -83,31 +87,39 @@ dash_issues_server <- function(id, data) {
     output$kpi_issues <- shiny::renderUI({
       e <- etat()
       d <- e$d
-      n_guer <- if (!is.null(e$col_guer)) sum(dash_oui(d[[e$col_guer]]), na.rm = TRUE) else NA_integer_
-      n_guer_den <- if (!is.null(e$col_guer)) sum(!is.na(d[[e$col_guer]]) & e$pos, na.rm = TRUE) else NA_integer_
-      letalite <- if (sum(e$pos, na.rm = TRUE) > 0) {
-        100 * sum(e$deces, na.rm = TRUE) / sum(e$pos, na.rm = TRUE)
+      n_guer <- if (!is.null(e$col_guer))
+        dash_somme(dash_oui(d[[e$col_guer]])) else NA_integer_
+      n_guer_den <- if (!is.null(e$col_guer)) {
+        gv <- as.character(d[[e$col_guer]])
+        renseigne <- !is.na(gv) & nzchar(trimws(gv)) & !is.na(e$pos)
+        if (!any(renseigne)) NA_integer_ else
+          as.integer(sum(renseigne & e$pos, na.rm = TRUE))
+      } else NA_integer_
+      n_pos <- dash_somme(e$pos)
+      n_deces <- dash_somme(e$deces)
+      n_hosp <- dash_somme(e$hosp)
+      letalite <- if (!is.na(n_pos) && n_pos > 0 && !is.na(n_deces)) {
+        100 * n_deces / n_pos
       } else NA_real_
       shiny::fluidRow(
         shiny::column(3, dash_kpi_card(
-          dash_fmt(sum(e$deces, na.rm = TRUE)), "Décès", "heart-pulse", "danger",
+          dash_fmt(n_deces), "Décès", "heart-pulse", "danger",
           definition = "Issues « Décès » dans la période (binaire dérivé ou texte)."
         )),
         shiny::column(3, dash_kpi_card(
-          if (!is.na(letalite) && sum(e$pos, na.rm = TRUE) > 0)
-            paste0(round(letalite, 2), "%") else "—",
+          if (!is.na(letalite)) paste0(round(letalite, 2), "%") else "—",
           "Létalité (cas confirmés)", "skull", "danger",
           definition = "Décès / cas confirmés. Calculable uniquement si les deux sont définis."
         )),
         shiny::column(3, dash_kpi_card(
-          dash_fmt(sum(e$hosp, na.rm = TRUE)), "Hospitalisations", "bed", "info",
+          dash_fmt(n_hosp), "Hospitalisations", "bed", "info",
           definition = "Hospitalisations enregistrées (binaire dérivé)."
         )),
         shiny::column(3, dash_kpi_card(
-          if (!is.na(n_guer_den) && n_guer_den > 0)
+          if (!is.na(n_guer_den) && n_guer_den > 0 && !is.na(n_guer))
             paste0(round(100 * n_guer / n_guer_den, 1), "%") else "—",
           "Guérison parasitologique J28", "magnifying-glass-chart", "success",
-          complement = if (!is.na(n_guer_den) && n_guer_den > 0)
+          complement = if (!is.na(n_guer_den) && n_guer_den > 0 && !is.na(n_guer))
             paste0(n_guer, " / ", n_guer_den, " cas confirmés suivis") else NULL,
           definition = "Guérisons / cas confirmés avec résultat J28 renseigné."
         ))
@@ -116,12 +128,16 @@ dash_issues_server <- function(id, data) {
 
     output$issue_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_issue)
+      shiny::validate(shiny::need(
+        !is.null(e$col_issue),
+        "Colonne issue clinique (evolution_clinique) absente des données."
+      ))
       d <- e$d
       g <- data.frame(issue = as.character(d[[e$col_issue]])) |>
-        tidyr::drop_na() |>
+        dplyr::filter(!is.na(issue), nzchar(trimws(issue))) |>
         dplyr::count(issue) |>
         dplyr::arrange(dplyr::desc(n))
+      if (nrow(g) == 0) return(dash_vide_plotly("Issues cliniques non renseignées"))
       couleurs <- setNames(
         c(PAL_POS, PAL_INFO, PAL_WARN, PAL_NEG, PAL_GREY),
         c("Guérison", "Amélioration", "Aggravation", "Décès", "Autre")
@@ -136,12 +152,15 @@ dash_issues_server <- function(id, data) {
 
     output$suivi_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_suivi)
+      shiny::validate(shiny::need(
+        !is.null(e$col_suivi),
+        "Colonne de statut de suivi absente des données."
+      ))
       d <- e$d
       g <- data.frame(suivi = as.character(d[[e$col_suivi]])) |>
-        tidyr::drop_na() |>
+        dplyr::filter(!is.na(suivi), nzchar(trimws(suivi))) |>
         dplyr::count(suivi)
-      if (nrow(g) == 0) return(dash_vide("Statut de suivi non renseigné"))
+      if (nrow(g) == 0) return(dash_vide_plotly("Statut de suivi non renseigné"))
       plotly::plot_ly(g, labels = ~suivi, values = ~n, type = "pie", hole = 0.45,
                       textinfo = "label+value+percent") |>
         plotly::layout(showlegend = FALSE,
@@ -150,16 +169,19 @@ dash_issues_server <- function(id, data) {
 
     output$guerison_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_guer)
+      shiny::validate(shiny::need(
+        !is.null(e$col_guer),
+        "Colonne de guérison parasitologique J28 absente des données."
+      ))
       d <- e$d
       guer <- dash_oui(as.character(d[[e$col_guer]]))
       renseigne <- !is.na(as.character(d[[e$col_guer]])) &
-        as.character(d[[e$col_guer]]) != ""
+        nzchar(trimws(as.character(d[[e$col_guer]])))
       g <- data.frame(
         resultat = dplyr::if_else(guer, "Guéri", "Non guéri"),
         renseigne = renseigne
       ) |> dplyr::filter(renseigne) |> dplyr::count(resultat)
-      if (nrow(g) == 0) return(dash_vide("Résultats J28 non renseignés"))
+      if (nrow(g) == 0) return(dash_vide_plotly("Résultats J28 non renseignés"))
       plotly::plot_ly(g, labels = ~resultat, values = ~n, type = "pie",
                       hole = 0.5, textinfo = "label+value+percent",
                       marker = list(colors = c(PAL_POS, PAL_NEG))) |>
@@ -169,11 +191,14 @@ dash_issues_server <- function(id, data) {
 
     output$delai_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_delai)
+      shiny::validate(shiny::need(
+        !is.null(e$col_delai),
+        "Colonne de délai de suivi absente des données."
+      ))
       d <- e$d
       delai <- suppressWarnings(as.numeric(d[[e$col_delai]]))
       delai <- delai[!is.na(delai) & delai >= 0]
-      if (length(delai) == 0) return(dash_vide("Durées de suivi non renseignées"))
+      if (length(delai) == 0) return(dash_vide_plotly("Durées de suivi non renseignées"))
       g <- data.frame(delai = delai) |>
         dplyr::mutate(tranche = cut(delai, breaks = c(0, 14, 28, 42, Inf),
                                     labels = c("≤ 14 j", "15–28 j",
@@ -191,25 +216,41 @@ dash_issues_server <- function(id, data) {
       e <- etat()
       d <- e$d
       col_d <- dash_col(d, c("district_nom", "district_sanitaire", "district"))
-      shiny::req(col_d)
+      shiny::validate(shiny::need(
+        !is.null(col_d),
+        "Aucune colonne de district : stratification non calculable."
+      ))
+      n <- nrow(d)
       issue <- if (!is.null(e$col_issue)) as.character(d[[e$col_issue]]) else
-        rep(NA, nrow(d))
+        rep(NA_character_, n)
+      issue_ok <- !is.na(issue) & nzchar(trimws(issue))
+      guer <- if (!is.null(e$col_issue) && any(issue_ok))
+        ifelse(issue_ok, grepl("gu[ée]r", issue, ignore.case = TRUE), NA) else
+        rep(NA, n)
+      aggrav <- if (!is.null(e$col_issue) && any(issue_ok))
+        ifelse(issue_ok, grepl("aggrav", issue, ignore.case = TRUE), NA) else
+        rep(NA, n)
       g <- data.frame(
         District = as.character(d[[col_d]]),
         Consultations = 1,
         Confirmes = as.numeric(e$pos),
         Hospitalisations = as.numeric(e$hosp),
         Deces = as.numeric(e$deces),
-        Guerisons = as.numeric(!is.na(issue) & grepl("gu[ée]r", issue, ignore.case = TRUE)),
-        Aggravations = as.numeric(!is.na(issue) & grepl("aggrav", issue, ignore.case = TRUE))
+        Guerisons = as.numeric(guer),
+        Aggravations = as.numeric(aggrav)
       ) |>
+        dplyr::filter(!is.na(District), nzchar(trimws(District))) |>
         dplyr::group_by(District) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
-                         .groups = "drop") |>
+        dplyr::summarise(dplyr::across(
+          dplyr::everything(),
+          ~ if (all(is.na(.x))) NA_real_ else sum(.x, na.rm = TRUE)
+        ), .groups = "drop") |>
         dplyr::mutate(
-          `Létalité %` = ifelse(Confirmes > 0, round(100 * Deces / Confirmes, 2), NA)
+          `Létalité %` = ifelse(!is.na(Confirmes) & Confirmes > 0 & !is.na(Deces),
+                                round(100 * Deces / Confirmes, 2), NA_real_)
         ) |>
         dplyr::arrange(dplyr::desc(Confirmes))
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucun district renseigné."))
       DT::datatable(
         g, rownames = FALSE,
         colnames = c("District", "Consultations", "Cas confirmés", "Hospitalisations",

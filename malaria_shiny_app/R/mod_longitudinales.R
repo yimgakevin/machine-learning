@@ -615,9 +615,9 @@ mod_longitudinales_server <- function(id, df = NULL) {
           n_visites = input$n_visites %||% 6L
         )
         shinyWidgets::sendSweetAlert(session, title = "Chargé",
-          text = paste0((input$n_sujets %||% 200L), " sujets × ",
+          text = paste0((input$n_sujets %||% 200L), " sujets simulés × ",
                         (input$n_visites %||% 6L),
-                        " visites = ", nrow(rv$data), " lignes."),
+                        " visites = ", nrow(rv$data), " lignes simulées."),
           type = "success")
       } else if (identical(input$source_data, "fichier")) {
         if (is.null(rv$depose)) {
@@ -683,32 +683,42 @@ mod_longitudinales_server <- function(id, df = NULL) {
     # ── KPIs ─────────────────────────────────────────────────────────────
     output$kpi_n_sujets <- shiny::renderUI({
       d <- rv$data
-      n <- if (!is.null(d) && "sujet_id" %in% names(d))
-        dplyr::n_distinct(d$sujet_id) else if (!is.null(d)) nrow(d) else 0
+      id_col <- if (!is.null(d))
+        intersect(c("sujet_id", "id_sujet", "patient_id", "id"), names(d))[1]
+      n <- if (!is.null(d) && !is.na(id_col)) {
+        v <- d[[id_col]]
+        if (all(is.na(v))) "—" else dplyr::n_distinct(v, na.rm = TRUE)
+      } else "—"
       kpi_box(n, "Sujets", icon = shiny::icon("users"),
                            color = "success", width = 12)
     })
     output$kpi_n_visites <- shiny::renderUI({
       d <- rv$data
-      n <- if (!is.null(d) && "visite_num" %in% names(d))
-        max(d$visite_num, na.rm = TRUE) else 0
+      v <- if (!is.null(d) && "visite_num" %in% names(d))
+        suppressWarnings(as.numeric(d$visite_num)) else NULL
+      n <- if (!is.null(v) && any(!is.na(v))) max(v, na.rm = TRUE) else "—"
       kpi_box(n, "Visites (max)", icon = shiny::icon("calendar-check"),
                            color = "info", width = 12)
     })
     output$kpi_n_events <- shiny::renderUI({
       d <- rv$data; v <- input$var_event
-      n <- if (!is.null(d) && !is.null(v) && v %in% names(d))
-        sum(d[[v]] == 1, na.rm = TRUE) else 0
+      n <- if (!is.null(d) && !is.null(v) && v %in% names(d)) {
+        x <- suppressWarnings(as.numeric(d[[v]]))
+        if (all(is.na(x))) "—" else sum(x == 1, na.rm = TRUE)
+      } else "—"
       kpi_box(n, "\u00c9v\u00e9nements", icon = shiny::icon("virus"),
                            color = "danger", width = 12)
     })
     output$kpi_retention <- shiny::renderUI({
       d <- rv$data; v <- input$var_present
-      pct <- if (!is.null(d) && !is.null(v) && v %in% names(d))
-        round(100 * mean(d[[v]] == 1, na.rm = TRUE), 1) else 0
-      kpi_box(paste0(pct, "%"), "Présence aux visites",
+      pct <- if (!is.null(d) && !is.null(v) && v %in% names(d)) {
+        x <- suppressWarnings(as.numeric(d[[v]]))
+        if (all(is.na(x))) NA_real_ else round(100 * mean(x == 1, na.rm = TRUE), 1)
+      } else NA_real_
+      kpi_box(if (is.na(pct)) "—" else paste0(pct, "%"), "Présence aux visites",
                            icon = shiny::icon("user-check"),
-                           color = if (pct >= 90) "success" else "warning",
+                           color = if (is.na(pct)) "secondary" else
+                             if (pct >= 90) "success" else "warning",
                            width = 12)
     })
 
@@ -725,8 +735,12 @@ mod_longitudinales_server <- function(id, df = NULL) {
       if (!nzchar(vg) || !vg %in% names(base))
         vg <- intersect(c("groupe", "bras"), names(base))[1]
       groupes <- if (!is.na(vg)) unique(na.omit(as.character(base[[vg]]))) else character(0)
-      fmt_num <- function(x) paste0(round(mean(x, na.rm = TRUE), 2), " ± ",
-                                    round(stats::sd(x, na.rm = TRUE), 2))
+      fmt_num <- function(x) {
+        x <- suppressWarnings(as.numeric(x))
+        if (length(x) == 0 || all(is.na(x))) return("—")
+        paste0(round(mean(x, na.rm = TRUE), 2), " ± ",
+               round(stats::sd(x, na.rm = TRUE), 2))
+      }
       fmt_cat <- function(x) {
         xx <- as.character(x); xx <- xx[!is.na(xx)]
         if (!length(xx)) return("—")
@@ -792,8 +806,11 @@ mod_longitudinales_server <- function(id, df = NULL) {
       fact <- if (grepl("ann", un)) 365 else 30
 
       calcul_taux <- function(dd) {
-        n_ev <- sum(dd[[ve]] == 1, na.rm = TRUE)
-        pt   <- sum(dd[[vt]], na.rm = TRUE) / fact
+        ev <- suppressWarnings(as.numeric(dd[[ve]]))
+        tp <- suppressWarnings(as.numeric(dd[[vt]]))
+        if (all(is.na(ev)) || all(is.na(tp))) return(NULL)
+        n_ev <- sum(ev == 1, na.rm = TRUE)
+        pt   <- sum(tp, na.rm = TRUE) / fact
         if (pt <= 0) return(NULL)
         res  <- calculate_incidence_rate_poisson(n_ev, pt, unite = un)
         data.frame(n_events = n_ev, person_time = round(pt,1),
@@ -813,7 +830,7 @@ mod_longitudinales_server <- function(id, df = NULL) {
         y_col  <- "groupe"
       }
       shiny::validate(shiny::need(!is.null(df_res) && nrow(df_res) > 0,
-        "Temps de suivi nul : taux d'incidence incalculable pour ces variables."))
+        "Événements ou temps de suivi non renseignés : taux d'incidence incalculable pour ces variables."))
       list(df_res = df_res, un = un)
     })
 

@@ -133,6 +133,11 @@ mod_anomalies_server <- function(id, df) {
         notify_warn("Choisissez d'abord une variable numérique à analyser.")
         return(NULL)
       }
+      if (!is.numeric(d[[var]]) || all(is.na(d[[var]]))) {
+        notify_warn(paste0("La variable « ", var,
+          " » est absente ou entièrement vide : détection d'anomalies impossible."))
+        return(NULL)
+      }
       methode <- input$methode %||% "iqr"
       seuil <- input$seuil %||% 3
       
@@ -156,13 +161,15 @@ mod_anomalies_server <- function(id, df) {
         dplyr::filter(!is.na(date_agg)) |>
         dplyr::group_by(date = date_agg) |>
         dplyr::summarise(
-          valeur = sum(.data[[var]], na.rm = TRUE),
+          valeur = if (all(is.na(.data[[var]]))) NA_real_
+                   else sum(.data[[var]], na.rm = TRUE),
           .groups = "drop"
         ) |>
+        dplyr::filter(!is.na(valeur)) |>
         dplyr::arrange(date)
       
       if (nrow(df_agg) == 0) {
-        notify_warn("Aucune date exploitable dans les données importées.")
+        notify_warn("Aucune date exploitable avec une valeur renseignée.")
         return(NULL)
       }
       # Gardes de taille selon la méthode
@@ -210,7 +217,7 @@ mod_anomalies_server <- function(id, df) {
         seuil = seuil,
         n_anomalies = sum(anomalies),
         pct_anomalies = if (length(anomalies) > 0)
-          sum(anomalies) / length(anomalies) * 100 else 0
+          sum(anomalies) / length(anomalies) * 100 else NA_real_
       )
     })
     
@@ -289,7 +296,9 @@ mod_anomalies_server <- function(id, df) {
           shiny::strong("Anomalies détectées : "), res$n_anomalies
         ),
         shiny::p(
-          shiny::strong("Proportion : "), round(res$pct_anomalies, 2), "%"
+          shiny::strong("Proportion : "),
+          if (is.na(res$pct_anomalies)) "—"
+          else paste0(round(res$pct_anomalies, 2), "%")
         ),
         shiny::hr(),
         shiny::p(

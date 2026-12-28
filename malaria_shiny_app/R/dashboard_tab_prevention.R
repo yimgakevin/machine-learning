@@ -71,9 +71,7 @@ dash_prevention_server <- function(id, data) {
       col_irs <- dash_col(d, c("pulverisation_IRS", "pulverisation_irs"))
       col_tpig <- dash_col(d, c("traitement_preventif_intermittent", "tpig"))
 
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-           dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
+      pos <- dash_est_positif(d)
 
       list(d = d, col_mii = col_mii, col_nm = col_nm, col_irs = col_irs,
            col_tpig = col_tpig, pos = pos)
@@ -82,40 +80,47 @@ dash_prevention_server <- function(id, data) {
     output$kpi_prev <- shiny::renderUI({
       e <- etat()
       d <- e$d
-      mii_toujours <- if (!is.null(e$col_mii)) {
-        sum(tolower(as.character(d[[e$col_mii]])) == "toujours", na.rm = TRUE)
+      v_mii <- if (!is.null(e$col_mii)) tolower(trimws(as.character(d[[e$col_mii]]))) else NULL
+      mii_toujours <- if (!is.null(v_mii)) dash_somme(v_mii == "toujours") else NA_integer_
+      mii_utilisateurs <- if (!is.null(v_mii)) {
+        dash_somme(ifelse(is.na(v_mii), NA, v_mii %in% c("toujours", "parfois")))
       } else NA_integer_
-      mii_utilisateurs <- if (!is.null(e$col_mii)) {
-        sum(tolower(as.character(d[[e$col_mii]])) %in% c("toujours", "parfois"), na.rm = TRUE)
-      } else NA_integer_
-      n_mii <- if (!is.null(e$col_mii)) sum(!is.na(d[[e$col_mii]])) else 0
+      n_mii <- dash_n_renseigne(d[[e$col_mii]])
+
+      v_irs <- if (!is.null(e$col_irs)) d[[e$col_irs]] else NULL
+      n_irs <- dash_n_renseigne(v_irs)
+      oui_irs <- dash_somme(dash_oui(v_irs))
+      pct_irs <- if (!is.na(oui_irs) && !is.na(n_irs) && n_irs > 0)
+        paste0(round(100 * oui_irs / n_irs, 1), "%") else "—"
+
+      v_tpig <- if (!is.null(e$col_tpig)) d[[e$col_tpig]] else NULL
+      n_tpig <- dash_n_renseigne(v_tpig)
+      oui_tpig <- dash_somme(dash_oui(v_tpig))
+      pct_tpig <- if (!is.na(oui_tpig) && !is.na(n_tpig) && n_tpig > 0)
+        paste0(round(100 * oui_tpig / n_tpig, 1), "%") else "—"
 
       shiny::fluidRow(
         shiny::column(3, dash_kpi_card(
-          if (is.na(mii_toujours)) "—" else paste0(
-            if (n_mii > 0) round(100 * mii_toujours / n_mii, 1) else "—", "%"),
+          if (is.na(mii_toujours) || is.na(n_mii) || n_mii == 0) "—" else
+            paste0(round(100 * mii_toujours / n_mii, 1), "%"),
           "Utilisation systématique des MII", "shield-virus", "success",
-          complement = paste0(mii_toujours, " / ", dash_fmt(n_mii), " répondants"),
+          complement = if (!is.na(mii_toujours) && !is.na(n_mii))
+            paste0(mii_toujours, " / ", dash_fmt(n_mii), " répondants") else
+            "Non renseigné",
           definition = "« Toujours » / répondants à la question d'utilisation. "
         )),
         shiny::column(3, dash_kpi_card(
-          if (is.na(mii_utilisateurs) || n_mii == 0) "—" else paste0(
-            round(100 * mii_utilisateurs / n_mii, 1), "%"),
+          if (is.na(mii_utilisateurs) || is.na(n_mii) || n_mii == 0) "—" else
+            paste0(round(100 * mii_utilisateurs / n_mii, 1), "%"),
           "Utilisateurs (toujours ou parfois)", "shield", "info",
           definition = "Distinction possession / utilisation : seule l'utilisation est renseignée ici."
         )),
         shiny::column(3, dash_kpi_card(
-          if (!is.null(e$col_irs)) paste0(
-            round(100 * sum(dash_oui(d[[e$col_irs]]), na.rm = TRUE) /
-              max(1, sum(!is.na(d[[e$col_irs]]))), 1), "%") else "—",
-          "Couverture IRS", "house", "warning",
+          pct_irs, "Couverture IRS", "house", "warning",
           definition = "Pulvérisation intradomiciliaire déclarée (Oui) / ménages renseignés."
         )),
         shiny::column(3, dash_kpi_card(
-          if (!is.null(e$col_tpig)) paste0(
-            round(100 * sum(dash_oui(d[[e$col_tpig]]), na.rm = TRUE) /
-              max(1, sum(!is.na(d[[e$col_tpig]]))), 1), "%") else "—",
-          "TPIg (femmes enceintes)", "baby-carriage", "secondary",
+          pct_tpig, "TPIg (femmes enceintes)", "baby-carriage", "secondary",
           definition = "Traitement préventif intermittent chez la femme enceinte, si renseigné."
         ))
       )
@@ -123,10 +128,15 @@ dash_prevention_server <- function(id, data) {
 
     output$mii_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_mii)
+      shiny::validate(shiny::need(
+        !is.null(e$col_mii),
+        "Colonne utilisation des MII absente des données."
+      ))
       d <- e$d
-      g <- data.frame(mii = as.character(d[[e$col_mii]])) |>
-        tidyr::drop_na() |>
+      v <- as.character(d[[e$col_mii]])
+      v <- v[!is.na(v) & nzchar(trimws(v))]
+      if (length(v) == 0) return(dash_vide_plotly("Utilisation des MII non renseignée"))
+      g <- data.frame(mii = v) |>
         dplyr::count(mii) |>
         dplyr::mutate(pct = round(100 * n / sum(n), 1))
       plotly::plot_ly(g, x = ~mii, y = ~n, type = "bar",
@@ -140,11 +150,17 @@ dash_prevention_server <- function(id, data) {
 
     output$mousti_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_nm)
+      shiny::validate(shiny::need(
+        !is.null(e$col_nm),
+        "Nombre de moustiquaires non renseigné dans les données."
+      ))
       d <- e$d
       nm <- suppressWarnings(as.numeric(d[[e$col_nm]]))
       nm <- nm[!is.na(nm)]
-      shiny::req(length(nm) > 0)
+      shiny::validate(shiny::need(
+        length(nm) > 0,
+        "Nombre de moustiquaires non renseigné dans les données."
+      ))
       g <- data.frame(nm = nm) |>
         dplyr::mutate(nb = cut(nm, breaks = c(-Inf, 0, 1, 2, 3, Inf),
                                labels = c("0", "1", "2", "3", "4+"))) |>
@@ -160,11 +176,14 @@ dash_prevention_server <- function(id, data) {
 
     output$irs_plot <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_irs)
+      shiny::validate(shiny::need(
+        !is.null(e$col_irs),
+        "Colonne de pulvérisation intradomiciliaire (IRS) absente des données."
+      ))
       d <- e$d
       v <- as.character(d[[e$col_irs]])
-      v <- v[!is.na(v)]
-      if (length(v) == 0) return(dash_vide("IRS non renseignée"))
+      v <- v[!is.na(v) & nzchar(trimws(v))]
+      if (length(v) == 0) return(dash_vide_plotly("IRS non renseignée"))
       g <- data.frame(irs = v) |> dplyr::count(irs)
       plotly::plot_ly(g, labels = ~irs, values = ~n, type = "pie", hole = 0.45,
                       textinfo = "label+percent",
@@ -176,18 +195,21 @@ dash_prevention_server <- function(id, data) {
     output$grossesse_tab <- DT::renderDT({
       e <- etat()
       d <- e$d
-      shiny::req("grossesse" %in% names(d))
+      shiny::validate(shiny::need(
+        "grossesse" %in% names(d),
+        "Colonne grossesse absente : prévention chez la femme enceinte non calculable."
+      ))
       enceintes <- dash_oui(d$grossesse)
-      n_enc <- sum(enceintes, na.rm = TRUE)
-      pos_enc <- sum(e$pos & enceintes, na.rm = TRUE)
+      n_enc <- dash_somme(enceintes)
+      pos_enc <- dash_somme(e$pos & enceintes)
       tpig_enc <- if (!is.null(e$col_tpig)) {
-        sum(dash_oui(d[[e$col_tpig]]) & enceintes, na.rm = TRUE)
+        dash_somme(dash_oui(d[[e$col_tpig]]) & enceintes)
       } else NA_integer_
       g <- data.frame(
         Indicateur = c("Femmes enceintes", "Cas confirmés chez femmes enceintes",
                        "TPIg reçu (si renseigné)"),
-        Valeur = c(n_enc, pos_enc,
-                   if (is.na(tpig_enc)) "Non calculable" else tpig_enc)
+        Valeur = c(dash_fmt(n_enc), dash_fmt(pos_enc),
+                   if (is.na(tpig_enc)) "Non calculable" else dash_fmt(tpig_enc))
       )
       DT::datatable(
         g, rownames = FALSE,
@@ -198,27 +220,36 @@ dash_prevention_server <- function(id, data) {
 
     output$mii_paludisme <- plotly::renderPlotly({
       e <- etat()
-      shiny::req(e$col_mii)
+      shiny::validate(shiny::need(
+        !is.null(e$col_mii),
+        "Colonne utilisation des MII absente des données."
+      ))
       d <- e$d
       g <- data.frame(
         mii = as.character(d[[e$col_mii]]),
-        pos = as.numeric(e$pos)
+        pos = e$pos
       ) |>
-        tidyr::drop_na(mii) |>
+        dplyr::filter(!is.na(mii), nzchar(trimws(mii))) |>
         dplyr::group_by(mii) |>
         dplyr::summarise(
-          Confirmes = sum(pos, na.rm = TRUE),
+          Confirmes = dash_somme(pos),
+          Testes = as.integer(sum(!is.na(pos))),
           Consultations = dplyr::n(),
           .groups = "drop"
         ) |>
-        dplyr::mutate(TPR = ifelse(Consultations > 0,
-                     round(100 * Confirmes / Consultations, 1), NA))
+        dplyr::mutate(
+          Negatifs = Testes - Confirmes,
+          `Non testés` = Consultations - Testes,
+          TPR = ifelse(Testes > 0, round(100 * Confirmes / Testes, 1), NA_real_)
+        )
+      shiny::validate(shiny::need(nrow(g) > 0, "Utilisation des MII non renseignée."))
       plotly::plot_ly(g, x = ~mii) |>
         plotly::add_bars(y = ~Confirmes, name = "Cas confirmés",
                          marker = list(color = PAL_NEG)) |>
-        plotly::add_bars(y = ~Consultations - Confirmes,
-                         name = "Non confirmés", marker = list(color = "#d5dbdb"),
-                         base = ~Confirmes) |>
+        plotly::add_bars(y = ~Negatifs, name = "Testés négatifs",
+                         marker = list(color = "#aab7b8")) |>
+        plotly::add_bars(y = ~`Non testés`, name = "Non testés",
+                         marker = list(color = "#e5e8e8")) |>
         plotly::layout(
           barmode = "stack",
           xaxis = list(title = "Utilisation des MII"),

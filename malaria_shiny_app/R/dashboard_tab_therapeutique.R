@@ -76,56 +76,72 @@ dash_therapeutique_server <- function(id, data) {
       col_d <- dash_col(d, c("district_nom", "district_sanitaire", "district"))
       col_grave <- dash_col(d, c("classification_oms"))
 
-      pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-        (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-           dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
+      pos <- dash_est_positif(d)
+      n <- nrow(d)
       grave <- if (!is.null(col_grave)) {
-        grepl("grave", as.character(d[[col_grave]]), ignore.case = TRUE)
-      } else rep(FALSE, nrow(d))
-      hosp <- if ("hospitalisation_bin" %in% names(d)) d$hospitalisation_bin %in% 1 else
-        dash_oui(d[[dash_col(d, c("hospitalisation_paludisme"))]])
+        x <- as.character(d[[col_grave]])
+        ifelse(is.na(x) | !nzchar(trimws(x)), NA,
+               grepl("grave", x, ignore.case = TRUE))
+      } else rep(NA, n)
+      hosp <- if ("hospitalisation_bin" %in% names(d)) {
+        v <- suppressWarnings(as.numeric(d$hospitalisation_bin))
+        ifelse(is.na(v), NA, v == 1)
+      } else {
+        v <- dash_oui(d[[dash_col(d, c("hospitalisation_paludisme"))]])
+        if (length(v) == 0) rep(NA, n) else v
+      }
 
-      trt <- tolower(as.character(d[[col_trt]]))
-      trt[is.na(trt)] <- ""
+      trt <- if (!is.null(col_trt)) tolower(trimws(as.character(d[[col_trt]]))) else
+        rep(NA_character_, n)
+      trt[!is.na(trt) & !nzchar(trt)] <- NA_character_
 
       # conformité : ACT pour cas simple confirmé ; IV grave pour cas grave
-      conforme <- NA
-      cas_simples <- pos & !grave & nzchar(trt)
-      cas_graves_trt <- grave & nzchar(trt)
-      conforme <- rep(NA, nrow(d))
+      conforme <- rep(NA, n)
+      cas_simples <- (pos %in% TRUE) & (grave %in% FALSE) & !is.na(trt)
+      cas_graves_trt <- (grave %in% TRUE) & !is.na(trt)
       conforme[cas_simples] <- trt[cas_simples] %in% ACT
       conforme[cas_graves_trt] <- trt[cas_graves_trt] %in% IV_GRAVE
 
+      n_evaluables <- if (all(is.na(conforme))) NA_integer_ else
+        as.integer(sum(!is.na(conforme)))
+      n_conformes <- if (all(is.na(conforme))) NA_integer_ else
+        as.integer(sum(conforme %in% TRUE))
+
       list(d = d, col_trt = col_trt, col_d = col_d, pos = pos, grave = grave,
            hosp = hosp, trt = trt, conforme = conforme,
-           n_conformes = sum(which(!is.na(conforme)) %in% which(conforme)),
-           n_evaluables = sum(!is.na(conforme)))
+           n_conformes = n_conformes,
+           n_evaluables = n_evaluables)
     })
 
     output$kpi_trt <- shiny::renderUI({
       e <- etat()
-      pct_conf <- if (e$n_evaluables > 0) round(100 * e$n_conformes / e$n_evaluables, 1) else NA_real_
+      pct_conf <- if (!is.na(e$n_evaluables) && e$n_evaluables > 0 &&
+                      !is.na(e$n_conformes))
+        round(100 * e$n_conformes / e$n_evaluables, 1) else NA_real_
+      n_traites <- if (!is.null(e$col_trt) && any(!is.na(e$trt)))
+        as.integer(sum(!is.na(e$trt))) else NA_integer_
+      med_duree <- if ("hospitalisation_duree_jours" %in% names(e$d))
+        dash_mediane(e$d$hospitalisation_duree_jours) else NA_real_
       shiny::fluidRow(
         shiny::column(3, dash_kpi_card(
-          dash_fmt(sum(nzchar(e$trt))), "Patients traités", "capsules", "primary",
-          complement = paste0("sur ", dash_fmt(nrow(e$d)), " consultations"),
+          dash_fmt(n_traites), "Patients traités", "capsules", "primary",
+          complement = if (is.na(n_traites)) "Traitement non renseigné" else
+            paste0("sur ", dash_fmt(nrow(e$d)), " consultations"),
           definition = "Traitements renseignés (toutes causes)."
         )),
         shiny::column(3, dash_kpi_card(
           if (is.na(pct_conf)) "—" else paste0(pct_conf, "%"),
           "Conformité au protocole", "clipboard-check", "success",
-          complement = paste0(e$n_conformes, " / ", e$n_evaluables, " évaluables"),
+          complement = if (is.na(pct_conf)) "Aucun cas évaluable" else
+            paste0(e$n_conformes, " / ", e$n_evaluables, " évaluables"),
           definition = "ACT pour cas simple confirmé ; Artésunate IV pour cas grave."
         )),
         shiny::column(3, dash_kpi_card(
-          dash_fmt(sum(e$hosp, na.rm = TRUE)), "Hospitalisations", "bed", "info",
+          dash_fmt(dash_somme(e$hosp)), "Hospitalisations", "bed", "info",
           definition = "Hospitalisations liées au paludisme (binaire dérivé)."
         )),
         shiny::column(3, dash_kpi_card(
-          if ("hospitalisation_duree_jours" %in% names(e$d) &&
-              sum(!is.na(e$d$hospitalisation_duree_jours)) > 0) {
-            paste0(stats::median(e$d$hospitalisation_duree_jours, na.rm = TRUE), " j")
-          } else "—",
+          if (!is.na(med_duree)) paste0(med_duree, " j") else "—",
           "Durée médiane de séjour", "calendar-day", "secondary",
           definition = "Durée d'hospitalisation médiane (si renseignée)."
         ))
@@ -134,8 +150,15 @@ dash_therapeutique_server <- function(id, data) {
 
     output$trt_plot <- plotly::renderPlotly({
       e <- etat()
-      trt <- e$trt[nzchar(e$trt)]
-      shiny::req(length(trt) > 0)
+      shiny::validate(shiny::need(
+        !is.null(e$col_trt),
+        "Colonne de traitement reçu absente des données."
+      ))
+      trt <- e$trt[!is.na(e$trt) & nzchar(e$trt)]
+      shiny::validate(shiny::need(
+        length(trt) > 0,
+        "Traitements non renseignés dans les données."
+      ))
       g <- data.frame(trt = trt) |>
         dplyr::count(trt) |>
         dplyr::arrange(dplyr::desc(n))
@@ -151,7 +174,7 @@ dash_therapeutique_server <- function(id, data) {
     output$conformite_plot <- plotly::renderPlotly({
       e <- etat()
       conf <- e$conforme[!is.na(e$conforme)]
-      if (length(conf) == 0) return(dash_vide("Aucun cas évaluable pour la conformité"))
+      if (length(conf) == 0) return(dash_vide_plotly("Aucun cas évaluable pour la conformité"))
       g <- data.frame(
         Conformite = c("Conforme", "Non conforme"),
         n = c(sum(conf %in% TRUE, na.rm = TRUE),
@@ -168,11 +191,11 @@ dash_therapeutique_server <- function(id, data) {
       e <- etat()
       d <- e$d
       if (!"hospitalisation_duree_jours" %in% names(d)) {
-        return(dash_vide("Durée d'hospitalisation non disponible"))
+        return(dash_vide_plotly("Durée d'hospitalisation non disponible"))
       }
       duree <- suppressWarnings(as.numeric(d$hospitalisation_duree_jours))
       duree <- duree[!is.na(duree) & duree >= 0]
-      if (length(duree) == 0) return(dash_vide("Durées non renseignées"))
+      if (length(duree) == 0) return(dash_vide_plotly("Durées non renseignées"))
       g <- data.frame(duree = duree) |>
         dplyr::mutate(tranche = cut(duree, breaks = c(0, 1, 3, 5, 7, Inf),
                                     labels = c("1 j", "2–3 j", "4–5 j",
@@ -189,10 +212,10 @@ dash_therapeutique_server <- function(id, data) {
     output$voie_plot <- plotly::renderPlotly({
       e <- etat()
       col_v <- dash_col(e$d, c("voie_administration"))
-      if (is.null(col_v)) return(dash_vide("Voie d'administration non disponible"))
+      if (is.null(col_v)) return(dash_vide_plotly("Voie d'administration non disponible"))
       v <- as.character(e$d[[col_v]])
       v <- v[!is.na(v) & nzchar(v)]
-      if (length(v) == 0) return(dash_vide("Voie d'administration non renseignée"))
+      if (length(v) == 0) return(dash_vide_plotly("Voie d'administration non renseignée"))
       g <- data.frame(voie = v) |> dplyr::count(voie) |> dplyr::arrange(dplyr::desc(n))
       plotly::plot_ly(g, labels = ~voie, values = ~n, type = "pie", hole = 0.45,
                       textinfo = "label+percent") |>
@@ -204,21 +227,35 @@ dash_therapeutique_server <- function(id, data) {
       e <- etat()
       d <- e$d
       col_d <- e$col_d
-      shiny::req(col_d)
+      shiny::validate(shiny::need(
+        !is.null(col_d),
+        "Aucune colonne de district : tableau par district non calculable."
+      ))
+      n <- nrow(d)
       conf <- e$conforme
+      traites <- if (is.null(e$col_trt) || all(is.na(e$trt))) {
+        rep(NA_real_, n)
+      } else as.numeric(!is.na(e$trt) & nzchar(e$trt))
+      evaluables <- if (all(is.na(conf))) rep(NA_real_, n) else
+        as.numeric(!is.na(conf))
       g <- data.frame(
         District = as.character(d[[col_d]]),
         Consultations = 1,
-        Traites = as.numeric(nzchar(e$trt)),
-        Evaluables = as.numeric(!is.na(conf)),
-        Conformes = as.numeric(ifelse(is.na(conf), 0, conf)),
+        Traites = traites,
+        Evaluables = evaluables,
+        Conformes = as.numeric(conf),
         Hospitalisations = as.numeric(e$hosp)
       ) |>
+        dplyr::filter(!is.na(District), nzchar(trimws(District))) |>
         dplyr::group_by(District) |>
-        dplyr::summarise(dplyr::across(dplyr::everything(), ~ sum(.x, na.rm = TRUE)),
-                         .groups = "drop") |>
-        dplyr::mutate(`Conformité %` = ifelse(Evaluables > 0,
-                        round(100 * Conformes / Evaluables, 1), NA))
+        dplyr::summarise(dplyr::across(
+          dplyr::everything(),
+          ~ if (all(is.na(.x))) NA_real_ else sum(.x, na.rm = TRUE)
+        ), .groups = "drop") |>
+        dplyr::mutate(`Conformité %` = ifelse(
+          !is.na(Evaluables) & Evaluables > 0 & !is.na(Conformes),
+          round(100 * Conformes / Evaluables, 1), NA_real_))
+      shiny::validate(shiny::need(nrow(g) > 0, "Aucun district renseigné."))
       DT::datatable(
         g, rownames = FALSE,
         colnames = c("District", "Consultations", "Traités", "Évaluables",

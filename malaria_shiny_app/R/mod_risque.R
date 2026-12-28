@@ -143,6 +143,13 @@ mod_risque_server <- function(id, df) {
       if (!"longitude" %in% names(d)) d$longitude <- NA_real_
       if (!"population_totale" %in% names(d)) d$population_totale <- NA_real_
 
+      # Colonnes numériques : coercition sûre (les colonnes texte deviennent NA)
+      for (cc in intersect(c("cas_confirmes", "deces", "tpr",
+                             "population_totale", "latitude", "longitude"),
+                           names(d))) {
+        d[[cc]] <- suppressWarnings(as.numeric(d[[cc]]))
+      }
+
       # Poids des curseurs (valeurs par défaut si entrée pas encore livrée)
       lire_poids <- function(id_, def) {
         v <- input[[id_]] %||% def
@@ -186,46 +193,70 @@ mod_risque_server <- function(id, df) {
             longitude    = dplyr::first(longitude),
             population   = dplyr::first(population_totale),
 
-            # Indicateurs (NA explicite plutôt que NaN si tout est manquant)
+            # Indicateurs (NA explicite si colonne vide/absente — jamais 0)
             tpr_moyen = {
-              m <- mean(tpr, na.rm = TRUE)
-              if (is.nan(m)) NA_real_ else m
+              x <- suppressWarnings(as.numeric(tpr))
+              if (all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
             },
             croissance_moy = {
-              m <- mean(croissance_cas, na.rm = TRUE)
-              if (is.nan(m)) NA_real_ else m
+              x <- suppressWarnings(as.numeric(croissance_cas))
+              if (all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)
             },
-            total_deces = sum(deces, na.rm = TRUE),
-            total_cas   = sum(cas_confirmes, na.rm = TRUE),
+            total_deces = {
+              x <- suppressWarnings(as.numeric(deces))
+              if (all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+            },
+            total_cas   = {
+              x <- suppressWarnings(as.numeric(cas_confirmes))
+              if (all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+            },
 
             .groups = "drop"
           ) |>
           dplyr::mutate(
-            # Garde contre Inf / NaN (division par 0)
-            cfr       = dplyr::if_else(total_cas > 0, total_deces / total_cas, 0),
-            incidence = dplyr::if_else(!is.na(population) & population > 0,
-                                       total_cas / population * 1000, NA_real_),
+            # NA si donnée manquante (pas de 0 inventé)
+            cfr       = dplyr::if_else(
+              !is.na(total_cas) & total_cas > 0 & !is.na(total_deces),
+              total_deces / total_cas, NA_real_),
+            incidence = dplyr::if_else(
+              !is.na(population) & population > 0 & !is.na(total_cas),
+              total_cas / population * 1000, NA_real_),
 
-            # Normaliser chaque indicateur (0-1)
-            tpr_norm        = pmin(dplyr::coalesce(tpr_moyen,       0) / 0.5,   1),
-            croissance_norm = pmin(pmax(dplyr::coalesce(croissance_moy, 0), 0) / 100, 1),
-            mortalite_norm  = pmin(dplyr::coalesce(cfr,              0) / 0.05, 1),
-            incidence_norm  = pmin(dplyr::coalesce(incidence,        0) / 10,   1),
+            # Normaliser chaque indicateur (0-1) — NA conservé
+            tpr_norm        = dplyr::if_else(is.na(tpr_moyen), NA_real_,
+                                             pmin(tpr_moyen / 0.5, 1)),
+            croissance_norm = dplyr::if_else(is.na(croissance_moy), NA_real_,
+                                             pmin(pmax(croissance_moy, 0) / 100, 1)),
+            mortalite_norm  = dplyr::if_else(is.na(cfr), NA_real_,
+                                             pmin(cfr / 0.05, 1)),
+            incidence_norm  = dplyr::if_else(is.na(incidence), NA_real_,
+                                             pmin(incidence / 10, 1)),
 
-            # Score composite
-            score_risque = w_tpr * tpr_norm +
-                           w_croissance * croissance_norm +
-                           w_mortalite * mortalite_norm +
-                           w_incidence * incidence_norm,
+            # Score composite : moyenne pondérée sur les dimensions
+            # disponibles uniquement (aucune dimension manquante = 0)
+            poids_dispo = w_tpr * !is.na(tpr_norm) +
+                          w_croissance * !is.na(croissance_norm) +
+                          w_mortalite * !is.na(mortalite_norm) +
+                          w_incidence * !is.na(incidence_norm),
+            score_risque = dplyr::if_else(
+              poids_dispo > 0,
+              (w_tpr * dplyr::coalesce(tpr_norm, 0) +
+               w_croissance * dplyr::coalesce(croissance_norm, 0) +
+               w_mortalite * dplyr::coalesce(mortalite_norm, 0) +
+               w_incidence * dplyr::coalesce(incidence_norm, 0)) / poids_dispo,
+              NA_real_
+            ),
 
             # Niveau de risque
             niveau_risque = dplyr::case_when(
+              is.na(score_risque) ~ "Non évaluable",
               score_risque >= 0.7 ~ "Critique",
               score_risque >= 0.5 ~ "Élevé",
               score_risque >= 0.3 ~ "Modéré",
               TRUE ~ "Faible"
             ),
-            tpr_pct = round(dplyr::coalesce(tpr_moyen, 0) * 100, 1)
+            tpr_pct = dplyr::if_else(is.na(tpr_moyen), NA_real_,
+                                     round(tpr_moyen * 100, 1))
           ) |>
           dplyr::arrange(dplyr::desc(score_risque)),
         error = function(e) {
@@ -240,9 +271,9 @@ mod_risque_server <- function(id, df) {
       d <- df_scores()
       validate_data(d, "Cliquez sur 'Calculer les scores' pour afficher la carte.",
                     min_n = 1L)
-      d <- d[stats::complete.cases(d$longitude, d$latitude), ]
+      d <- d[stats::complete.cases(d$longitude, d$latitude, d$score_risque), ]
       validate_data(d,
-        "Aucune coordonnée géographique (latitude/longitude) exploitable — carte indisponible, tableau consultable ci-dessous.",
+        "Aucune coordonnée géographique (latitude/longitude) ni score exploitable — carte indisponible, tableau consultable ci-dessous.",
         min_n = 1L)
       
       pal <- leaflet::colorNumeric(
@@ -263,7 +294,7 @@ mod_risque_server <- function(id, df) {
             "<b>{echapper_html(district_nom)}</b><br>",
             "Score: {round(score_risque * 100, 1)}%<br>",
             "Niveau: {echapper_html(niveau_risque)}<br>",
-            "TPR: {tpr_pct}%"
+            "TPR: {ifelse(is.na(tpr_pct), 'N/D', paste0(tpr_pct, '%'))}"
           )
         ) |>
         leaflet::addLegend(
@@ -308,8 +339,10 @@ mod_risque_server <- function(id, df) {
           TPR = tpr_moyen
         ) |>
         dplyr::mutate(
-          `Score (%)` = round(`Score (%)` * 100, 1),
-          TPR = round(TPR * 100, 1)
+          `Score (%)` = ifelse(is.na(`Score (%)`), "N/D",
+                               as.character(round(`Score (%)` * 100, 1))),
+          TPR = ifelse(is.na(TPR), "N/D",
+                       as.character(round(TPR * 100, 1)))
         ) |>
         head(20) |>
         DT::datatable(

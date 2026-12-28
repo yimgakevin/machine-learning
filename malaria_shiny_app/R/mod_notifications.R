@@ -241,29 +241,54 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
     # ── Évaluation automatique des seuils ─────────────────────────────────
     conditions_alerte <- shiny::reactive({
       d <- df()
-      if (nrow(d) == 0) return(list(alerte = FALSE, raisons = character()))
+      if (!is.data.frame(d) || nrow(d) == 0)
+        return(list(alerte = FALSE, raisons = character(),
+                    indisponibles = "Aucune donnée chargée."))
 
       raisons <- character()
-      tpr_act <- mean(d$tpr, na.rm = TRUE) * 100
+      indisponibles <- character()
+      seuil_tpr_val <- input$seuil_tpr %||% 25
+      seuil_dec_val <- input$seuil_deces %||% 5
 
-      if (!is.na(tpr_act) && tpr_act > (input$seuil_tpr %||% 25))
-        raisons <- c(raisons, glue::glue(
-          "TPR = {round(tpr_act,1)}% (seuil : {input$seuil_tpr}%)"))
+      # TPR : uniquement si la colonne existe et contient au moins une valeur
+      if ("tpr" %in% names(d) && any(!is.na(d$tpr))) {
+        tpr_act <- mean(suppressWarnings(as.numeric(d$tpr)), na.rm = TRUE) * 100
+        if (is.finite(tpr_act) && tpr_act > seuil_tpr_val)
+          raisons <- c(raisons, glue::glue(
+            "TPR = {round(tpr_act,1)}% (seuil : {seuil_tpr_val}%)"))
+      } else {
+        indisponibles <- c(indisponibles,
+          "TPR (colonne tpr absente ou vide)")
+      }
 
-      # Décès dernière semaine
-      d_sem <- d |>
-        dplyr::filter(date >= Sys.Date() - 7) |>
-        dplyr::summarise(deces = sum(deces, na.rm = TRUE))
-      if (d_sem$deces > (input$seuil_deces %||% 5))
-        raisons <- c(raisons, glue::glue(
-          "{d_sem$deces} décès cette semaine (seuil : {input$seuil_deces})"))
+      # Décès dernière semaine : exige les colonnes date et deces renseignées
+      if (!all(c("date", "deces") %in% names(d))) {
+        manq <- setdiff(c("date", "deces"), names(d))
+        indisponibles <- c(indisponibles, paste0(
+          "Décès sur 7 jours (", paste(manq, collapse = ", "), " absent)"))
+      } else {
+        dates <- suppressWarnings(as.Date(d$date))
+        dec <- suppressWarnings(as.numeric(d$deces))
+        ok <- !is.na(dates) & !is.na(dec)
+        if (!any(ok)) {
+          indisponibles <- c(indisponibles,
+            "Décès sur 7 jours (date ou deces non renseignés)")
+        } else {
+          n_dec <- sum(dec[ok & dates >= Sys.Date() - 7], na.rm = TRUE)
+          if (n_dec > seuil_dec_val)
+            raisons <- c(raisons, glue::glue(
+              "{n_dec} décès cette semaine (seuil : {seuil_dec_val})"))
+        }
+      }
 
-      list(alerte = length(raisons) > 0, raisons = raisons)
+      list(alerte = length(raisons) > 0, raisons = raisons,
+           indisponibles = indisponibles)
     })
 
     # ── Statut visuel ──────────────────────────────────────────────────────
     output$statut_alertes <- shiny::renderUI({
       cond <- conditions_alerte()
+      indispo <- cond$indisponibles %||% character(0)
       if (cond$alerte) {
         shiny::tagList(
           shiny::div(
@@ -273,13 +298,28 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
             shiny::br(),
             lapply(cond$raisons, function(r)
               shiny::div(shiny::icon("arrow-right"), " ", r))
-          )
+          ),
+          if (length(indispo)) {
+            shiny::div(class = "alert alert-warning",
+              shiny::icon("triangle-exclamation"),
+              shiny::strong(" Indicateurs non évaluables : "),
+              paste(indispo, collapse = " ; "))
+          }
+        )
+      } else if (length(indispo)) {
+        shiny::div(
+          class = "alert alert-warning",
+          shiny::icon("triangle-exclamation"),
+          shiny::strong(" Alerte non évaluable pour : "),
+          paste(indispo, collapse = " ; "),
+          shiny::br(),
+          "Aucune conclusion « sous les seuils » n'est tirée pour ces indicateurs."
         )
       } else {
         shiny::div(
           class = "alert alert-success",
           shiny::icon("check-circle"),
-          " Tous les indicateurs sous les seuils"
+          " Tous les indicateurs mesurables sont sous les seuils"
         )
       }
     })
@@ -296,18 +336,25 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
         return()
       }
 
-      districts_alerts <- d |>
-        dplyr::group_by(district_nom) |>
-        dplyr::summarise(tpr = mean(tpr, na.rm = TRUE), .groups = "drop") |>
-        dplyr::filter(tpr > (input$seuil_tpr %||% 25) / 100) |>
-        dplyr::pull(district_nom)
+      districts_alerts <- if (all(c("district_nom", "tpr") %in% names(d))) {
+        d |>
+          dplyr::group_by(district_nom) |>
+          dplyr::summarise(
+            tpr = if (all(is.na(tpr))) NA_real_ else mean(tpr, na.rm = TRUE),
+            .groups = "drop") |>
+          dplyr::filter(!is.na(tpr) & tpr > (input$seuil_tpr %||% 25) / 100) |>
+          dplyr::pull(district_nom)
+      } else character(0)
+      districts_txt <- if (length(districts_alerts) > 0)
+        paste(head(districts_alerts, 5), collapse = ", ") else
+        "N/D (colonne tpr ou district_nom absente ou aucune valeur au-dessus du seuil)"
 
       titre <- glue::glue(
         "[ALERTE PALUDISME] {format(Sys.Date(), '%d/%m/%Y')}")
       message_txt <- glue::glue(
         "ALERTE PALUDISME — {format(Sys.Date(), '%d/%m/%Y %H:%M')}\n\n",
         "Raisons : {paste(cond$raisons, collapse = '; ')}\n",
-        "Districts : {paste(head(districts_alerts, 5), collapse = ', ')}\n",
+        "Districts : {districts_txt}\n",
         "Source : Malaria AI Decision System"
       )
 
@@ -321,7 +368,8 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
                         port = input$smtp_port %||% 587,
                         user = input$smtp_user %||% "",
                         pass = input$smtp_pass %||% "")
-      tpr_moyen <- if ("tpr" %in% names(d)) mean(d$tpr, na.rm = TRUE) else NA_real_
+      tpr_moyen <- if ("tpr" %in% names(d) && any(!is.na(d$tpr)))
+        mean(suppressWarnings(as.numeric(d$tpr)), na.rm = TRUE) else NA_real_
       seuil_txt <- input$seuil_tpr %||% 25
       numeros_sms <- character(0)
       if (isTRUE(input$notif_sms) && nzchar(input$twilio_sid %||% "") &&
@@ -347,12 +395,17 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
         if (length(dests_email) > 0) {
           ok <- tryCatch({
             if (!requireNamespace("mailR", quietly = TRUE)) {
-              logger::log_info("Email simulé (mailR non installé) vers {paste(dests_email, collapse=',')}")
-              TRUE
+              # Aucun email n'est parti : statut d'échec explicite (jamais « Envoyé »)
+              logger::log_info(paste0(
+                "Email non envoyé (package mailR non installé) vers ",
+                paste(dests_email, collapse = ",")))
+              "Package mailR non installé - email non envoyé"
             } else {
+              tpr_html <- if (is.finite(tpr_moyen))
+                paste0(round(tpr_moyen * 100, 1), "%") else "N/D"
               indicateurs_html <- paste0(
-                "<tr><td>TPR</td><td>", round(tpr_moyen * 100, 1),
-                "%</td><td>", seuil_txt, "%</td></tr>")
+                "<tr><td>TPR</td><td>", tpr_html,
+                "</td><td>", seuil_txt, "%</td></tr>")
               corps <- construire_corps_alerte(
                 titre, indicateurs_html, districts_alerts,
                 c("Renforcer la distribution MII",
@@ -394,13 +447,36 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
           onFulfilled = promises_sans_risque(function(lignes) {
             shinyjs::enable("btn_envoyer_maintenant")
             if (length(lignes)) {
-              journal(dplyr::bind_rows(journal(), dplyr::bind_rows(lignes)))
+              lignes_df <- dplyr::bind_rows(lignes)
+              journal(dplyr::bind_rows(journal(), lignes_df))
+              n_ok <- sum(grepl("^✓", lignes_df$statut))
+              n_ko <- nrow(lignes_df) - n_ok
+              if (n_ok > 0 && n_ko == 0) {
+                shinyWidgets::sendSweetAlert(
+                  session, "Notifications envoyées",
+                  glue::glue("{n_ok} envoi(s) réussi(s) via les canaux configurés."),
+                  "success"
+                )
+              } else if (n_ok > 0) {
+                shinyWidgets::sendSweetAlert(
+                  session, "Envois partiels",
+                  glue::glue("{n_ok} envoi(s) réussi(s), {n_ko} échec(s). Consultez le journal."),
+                  "warning"
+                )
+              } else {
+                shinyWidgets::sendSweetAlert(
+                  session, "Aucun envoi réussi",
+                  glue::glue("{n_ko} échec(s). Consultez le journal pour le détail."),
+                  "error"
+                )
+              }
+            } else {
+              shinyWidgets::sendSweetAlert(
+                session, "Aucune notification envoyée",
+                "Aucun canal actif n'est configuré (email, SMS ou webhook).",
+                "info"
+              )
             }
-            shinyWidgets::sendSweetAlert(
-              session, "Notifications envoyées",
-              "Les alertes ont été envoyées via les canaux configurés.",
-              "success"
-            )
           }),
           onRejected = promises_sans_risque(function(e) {
             shinyjs::enable("btn_envoyer_maintenant")

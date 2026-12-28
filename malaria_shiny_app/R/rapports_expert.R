@@ -121,15 +121,27 @@ recommandations_oms_dynamiques <- function(kp, df, alertes,
   reco
 }
 
+# Formatage sûr des KPI de rapport : une valeur absente s'affiche « N/D »
+.rapport_fmt_n <- function(x) {
+  if (is.null(x) || length(x) != 1 || is.na(x)) return("N/D")
+  scales::comma(x)
+}
+.rapport_fmt_pct <- function(x) {
+  if (is.null(x) || length(x) != 1 || is.na(x)) return("N/D")
+  paste0(x, "%")
+}
+
 #' KPI table stylée pour Word (flextable avec couleurs OMS)
 #' @export
 flextable_kpi_expert <- function(kp) {
   t <- data.frame(
     Indicateur = c("Cas confirmés", "Décès", "Hospitalisés", "TPR moyen",
                    "Létalité (CFR)", "Districts touchés", "Alertes actives"),
-    Valeur = c(scales::comma(kp$cas), scales::comma(kp$deces),
-               scales::comma(kp$hosp), paste0(kp$tpr, "%"),
-               paste0(kp$cfr, "%"), kp$districts, kp$n_alertes),
+    Valeur = c(.rapport_fmt_n(kp$cas), .rapport_fmt_n(kp$deces),
+               .rapport_fmt_n(kp$hosp), .rapport_fmt_pct(kp$tpr),
+               .rapport_fmt_pct(kp$cfr),
+               if (is.null(kp$districts) || is.na(kp$districts)) "N/D" else as.character(kp$districts),
+               if (is.null(kp$n_alertes) || is.na(kp$n_alertes)) "N/D" else as.character(kp$n_alertes)),
     stringsAsFactors = FALSE)
   ft <- flextable::flextable(t)
   ft <- flextable::color(ft, i = which(t$Indicateur == "TPR moyen" & isTRUE(kp$tpr > 35)),
@@ -178,12 +190,15 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
     doc <- titre_sec("Synthèse exécutive") |>
       officer::body_add_par(input$intro)
     if (!is.null(kp)) {
+      kp_resume <- glue::glue(
+        "Durant la période analysée, {.rapport_fmt_n(kp$cas)} cas confirmés ",
+        "ont été notifiés dans ",
+        "{if (is.null(kp$districts) || is.na(kp$districts)) 'N/D' else kp$districts} district(s), avec ",
+        "{.rapport_fmt_n(kp$deces)} décès (létalité {.rapport_fmt_pct(kp$cfr)}) et un TPR ",
+        "moyen de {.rapport_fmt_pct(kp$tpr)}. ",
+        "{if (is.null(kp$n_alertes) || is.na(kp$n_alertes)) 'N/D' else kp$n_alertes} alerte(s) ont été émises.")
       doc <- doc |>
-        officer::body_add_par(glue::glue(
-          "Durant la période analysée, {scales::comma(kp$cas)} cas confirmés ",
-          "ont été notifiés dans {kp$districts} district(s), avec ",
-          "{scales::comma(kp$deces)} décès (létalité {kp$cfr}%) et un TPR ",
-          "moyen de {kp$tpr}%. {kp$n_alertes} alerte(s) ont été émises."))
+        officer::body_add_par(as.character(kp_resume))
       constats <- rapport_interpretation_auto(kp, d, al, v_cas, v_dec, v_tpr, v_dist)
       for (ct in constats) doc <- officer::body_add_par(doc, paste0("• ", ct))
     }
@@ -201,11 +216,16 @@ generer_word_expert <- function(file, d, al, kp, input, date_debut_fn, date_fin_
   if ("districts" %in% input$sections && is.data.frame(d) && nrow(d) > 0 &&
       v_dist %in% names(d) && v_cas %in% names(d)) {
     doc <- titre_sec("Analyse par district (Top 10)")
+    sum_safe <- function(x) {
+      x <- suppressWarnings(as.numeric(x))
+      if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+      sum(x, na.rm = TRUE)
+    }
     top <- d |>
       dplyr::group_by(.data[[v_dist]]) |>
       dplyr::summarise(
-        cas = sum(.data[[v_cas]], na.rm = TRUE),
-        deces = if (v_dec %in% names(d)) sum(.data[[v_dec]], na.rm = TRUE) else NA_real_,
+        cas = sum_safe(.data[[v_cas]]),
+        deces = if (v_dec %in% names(d)) sum_safe(.data[[v_dec]]) else NA_real_,
         .groups = "drop") |>
       dplyr::arrange(dplyr::desc(cas)) |>
       head(10)
@@ -302,12 +322,14 @@ generer_pptx_expert <- function(file, d, al, kp, input, date_debut_fn,
       officer::ph_with("Indicateurs clés",
         location = officer::ph_location_type(type = "title"))
     lignes_kpi <- if (!is.null(kp)) c(
-      paste0("Cas confirmés : ", scales::comma(kp$cas)),
-      paste0("Décès : ", scales::comma(kp$deces)),
-      paste0("TPR moyen : ", kp$tpr, "%"),
-      paste0("Létalité (CFR) : ", kp$cfr, "%"),
-      paste0("Districts touchés : ", kp$districts),
-      paste0("Alertes actives : ", kp$n_alertes)
+      paste0("Cas confirmés : ", .rapport_fmt_n(kp$cas)),
+      paste0("Décès : ", .rapport_fmt_n(kp$deces)),
+      paste0("TPR moyen : ", .rapport_fmt_pct(kp$tpr)),
+      paste0("Létalité (CFR) : ", .rapport_fmt_pct(kp$cfr)),
+      paste0("Districts touchés : ",
+             if (is.null(kp$districts) || is.na(kp$districts)) "N/D" else kp$districts),
+      paste0("Alertes actives : ",
+             if (is.null(kp$n_alertes) || is.na(kp$n_alertes)) "N/D" else kp$n_alertes)
     ) else "Aucune donnée disponible sur la période."
     doc <- officer::ph_with(doc, lignes_kpi,
       location = officer::ph_location_type(type = "body"))

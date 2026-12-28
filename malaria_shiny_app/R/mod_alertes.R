@@ -101,9 +101,11 @@ mod_alertes_server <- function(id, alertes, df) {
         TRUE ~ v)
     }
     label_niveau <- function(x) dplyr::case_when(
+      is.na(x) | !nzchar(as.character(x)) ~ "Non renseigné",
       x == "modere" ~ "Modéré", x == "eleve" ~ "Élevé",
       x == "critique" ~ "Critique", TRUE ~ as.character(x))
     label_statut <- function(x) dplyr::case_when(
+      is.na(x) | !nzchar(as.character(x)) ~ "Non renseigné",
       x == "nouveau" ~ "Nouveau", x == "encours" ~ "En cours",
       x == "clos" ~ "Clos", TRUE ~ as.character(x))
 
@@ -118,9 +120,9 @@ mod_alertes_server <- function(id, alertes, df) {
       f_niv <- input$filtre_niveau %||% "all"
       f_stat <- input$filtre_statut %||% "all"
       if (!identical(f_niv, "all"))
-        al <- al[al$niveau_norm == f_niv, ]
+        al <- al[!is.na(al$niveau_norm) & al$niveau_norm == f_niv, , drop = FALSE]
       if (!identical(f_stat, "all"))
-        al <- al[al$statut_norm == f_stat, ]
+        al <- al[!is.na(al$statut_norm) & al$statut_norm == f_stat, , drop = FALSE]
       al
     })
 
@@ -144,11 +146,15 @@ mod_alertes_server <- function(id, alertes, df) {
       out$Statut <- label_statut(out$Statut)
       if ("TPR" %in% names(out)) {
         # TPR stocké en proportion (0-1) ou déjà en % selon la source
-        out$TPR <- round(ifelse(!is.na(out$TPR) & abs(out$TPR) <= 1,
-                                out$TPR * 100, out$TPR), 1)
+        out$TPR <- ifelse(
+          is.na(out$TPR), "N/D",
+          as.character(round(ifelse(abs(out$TPR) <= 1,
+                                    out$TPR * 100, out$TPR), 1)))
       }
-      if ("Date" %in% names(out))
-        out$Date <- format(as.Date(out$Date), "%d/%m/%Y")
+      if ("Date" %in% names(out)) {
+        dd <- as.Date(out$Date)
+        out$Date <- ifelse(is.na(dd), "N/D", format(dd, "%d/%m/%Y"))
+      }
       DT::datatable(out, options = list(pageLength = 10),
                     selection = "single", rownames = FALSE) |>
         DT::formatStyle(

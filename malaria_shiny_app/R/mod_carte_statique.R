@@ -142,7 +142,9 @@ mod_carte_statique_server <- function(id, df, con, rv_global = NULL) {
         pos = "Cas confirmés", consult = "Consultations",
         tpr = "TPR (%)", deces = "Décès")
       vals <- as.numeric(sf[[var]])
-      if (all(is.na(vals))) return(dash_vide("Indicateur non disponible pour ce niveau"))
+      shiny::validate(shiny::need(
+        any(!is.na(vals)),
+        "Indicateur non disponible pour ce niveau."))
       # garder les polygones avec valeurs (les vides restent en fond clair)
       sf_plot <- sf[!is.na(vals), , drop = FALSE]
       sf_fond <- sf[is.na(vals), , drop = FALSE]

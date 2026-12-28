@@ -159,15 +159,27 @@ mod_tendances_server <- function(id, df, granularite) {
     # Données préparées avec marqueurs temporels
     df_base <- shiny::reactive({
       d <- df()
-      shiny::req(nrow(d) > 0)
+      shiny::validate(shiny::need(
+        is.data.frame(d) && nrow(d) > 0,
+        "Aucune donnée disponible. Importez un jeu de données."
+      ))
       
       # Si pas de colonne date, chercher une alternative
       date_col <- intersect(c("date", "date_consultation", "date_inclusion"), names(d))[1]
-      shiny::req(!is.na(date_col))
+      shiny::validate(shiny::need(
+        length(date_col) == 1L && !is.na(date_col),
+        "Aucune colonne de date exploitable : tendances non calculables."
+      ))
       
       gran <- tryCatch(granularite(), error = function(e) "month") %||% "month"
       
-      d <- dplyr::mutate(d, .date_tmp = as.Date(.data[[date_col]]))
+      dtv <- suppressWarnings(as.Date(d[[date_col]]))
+      shiny::validate(shiny::need(
+        any(!is.na(dtv)),
+        "Aucune date valide dans les données : tendances non calculables."
+      ))
+      d$.date_tmp <- dtv
+      d <- d[!is.na(d$.date_tmp), , drop = FALSE]
       # Calcul vectorise hors mutate (evite le case_when a condition scalaire,
       # deprecie dans dplyr 1.2)
       d$periode <- switch(
@@ -191,14 +203,19 @@ mod_tendances_server <- function(id, df, granularite) {
       d <- df_base()
       methode <- input$methode_agg %||% "sum"
       
-      agg_func <- if (methode == "sum") sum
-                  else if (methode == "mean") mean
-                  else median
-                  
+      agg_func <- function(x) {
+        if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+        switch(methode,
+          sum    = sum(x, na.rm = TRUE),
+          mean   = mean(x, na.rm = TRUE),
+          median = stats::median(x, na.rm = TRUE)
+        )
+      }
+      
       d |>
         dplyr::group_by(periode, annee, mois, semaine) |>
         dplyr::summarise(
-          dplyr::across(where(is.numeric), ~ agg_func(.x, na.rm = TRUE)),
+          dplyr::across(where(is.numeric), agg_func),
           .groups = "drop"
         ) |>
         dplyr::arrange(periode)
@@ -208,16 +225,27 @@ mod_tendances_server <- function(id, df, granularite) {
     output$plot_tendance <- plotly::renderPlotly({
       d <- df_agg()
       var <- input$var_analyse
-      shiny::req(nrow(d) > 0, var)
+      shiny::validate(
+        shiny::need(nrow(d) > 0, "Aucune donnée agrégée disponible."),
+        shiny::need(is.character(var) && length(var) == 1L &&
+                      var %in% names(d),
+                    "Sélectionnez une variable numérique à analyser."),
+        shiny::need(any(!is.na(d[[var]])),
+                    "Variable entièrement vide : tendance non calculable.")
+      )
       
       # Calcul dynamique selon la sélection
       d$y <- d[[var]]
       
       # Moyenne mobile (7 périodes)
       if (nrow(d) >= 7) {
-        d$ma <- zoo::rollmean(d$y, k = 7, fill = NA, align = "right")
+        d$ma <- zoo::rollapply(
+          d$y, width = 7, fill = NA, align = "right",
+          FUN = function(z) if (all(is.na(z))) NA_real_
+                            else mean(z, na.rm = TRUE)
+        )
       } else {
-        d$ma <- NA
+        d$ma <- rep(NA_real_, nrow(d))
       }
       
       p <- plotly::plot_ly()
@@ -270,14 +298,28 @@ mod_tendances_server <- function(id, df, granularite) {
       var <- input$var_analyse
       type <- input$saison_type
       methode <- input$methode_agg %||% "sum"
+      shiny::validate(
+        shiny::need(is.character(var) && length(var) == 1L &&
+                      var %in% names(d),
+                    "Sélectionnez une variable numérique à analyser."),
+        shiny::need(any(!is.na(d[[var]])),
+                    "Variable entièrement vide : saisonnalité non calculable.")
+      )
       
-      agg_func <- if (methode == "sum") sum else if (methode == "mean") mean else median
+      agg_func <- function(x) {
+        if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+        switch(methode,
+          sum    = sum(x, na.rm = TRUE),
+          mean   = mean(x, na.rm = TRUE),
+          median = stats::median(x, na.rm = TRUE)
+        )
+      }
       
       if (type == "month") {
         df_season <- d |>
           dplyr::group_by(mois = lubridate::month(.date_tmp, label = TRUE, abbr = TRUE)) |>
           dplyr::summarise(
-            valeur = agg_func(.data[[var]], na.rm = TRUE),
+            valeur = agg_func(.data[[var]]),
             .groups = "drop"
           )
         
@@ -287,7 +329,7 @@ mod_tendances_server <- function(id, df, granularite) {
         df_season <- d |>
           dplyr::group_by(semaine = lubridate::isoweek(.date_tmp)) |>
           dplyr::summarise(
-            valeur = agg_func(.data[[var]], na.rm = TRUE),
+            valeur = agg_func(.data[[var]]),
             .groups = "drop"
           )
         
@@ -315,18 +357,32 @@ mod_tendances_server <- function(id, df, granularite) {
       
       var <- input$var_analyse
       methode <- input$methode_agg %||% "sum"
+      shiny::validate(
+        shiny::need(is.character(var) && length(var) == 1L &&
+                      var %in% names(d),
+                    "Sélectionnez une variable numérique à analyser."),
+        shiny::need(any(!is.na(d[[var]])),
+                    "Variable entièrement vide : comparaison annuelle non calculable.")
+      )
       
-      agg_func <- if (methode == "sum") sum else if (methode == "mean") mean else median
+      agg_func <- function(x) {
+        if (length(x) == 0 || all(is.na(x))) return(NA_real_)
+        switch(methode,
+          sum    = sum(x, na.rm = TRUE),
+          mean   = mean(x, na.rm = TRUE),
+          median = stats::median(x, na.rm = TRUE)
+        )
+      }
       
       df_year <- d |>
         dplyr::group_by(annee, mois) |>
-        dplyr::summarise(valeur = agg_func(.data[[var]], na.rm = TRUE), .groups = "drop")
+        dplyr::summarise(valeur = agg_func(.data[[var]]), .groups = "drop")
       
       annees <- unique(df_year$annee)
       
       p <- plotly::plot_ly()
       
-      couleurs <- RColorBrewer::brewer.pal(min(length(annees), 8), "Set1")
+      couleurs <- RColorBrewer::brewer.pal(max(3L, min(length(annees), 8)), "Set1")
       
       for (i in seq_along(annees)) {
         df_annee <- df_year |> dplyr::filter(annee == annees[i])
@@ -352,6 +408,10 @@ mod_tendances_server <- function(id, df, granularite) {
       d <- df_agg()
       shiny::req(nrow(d) > 0)
       var <- input$var_analyse
+      shiny::validate(shiny::need(
+        is.character(var) && length(var) == 1L && var %in% names(d),
+        "Sélectionnez une variable numérique à afficher."
+      ))
       
       d |>
         dplyr::select(periode, annee, mois, semaine, dplyr::all_of(var)) |>

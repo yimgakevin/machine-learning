@@ -86,14 +86,20 @@ dash_qualite_server <- function(id, data) {
       e <- etat()
       d <- e$d
       n_cells <- nrow(d) * length(e$vars)
-      n_manq <- sum(is.na(d[, e$vars, drop = FALSE]))
-      pct_manq <- if (n_cells > 0) round(100 * n_manq / n_cells, 1) else NA
-      dups <- sum(duplicated(d[, c("subject_id", "date")]), na.rm = TRUE)
+      n_manq <- if (length(e$vars) > 0)
+        as.integer(sum(is.na(d[, e$vars, drop = FALSE]))) else NA_integer_
+      pct_manq <- if (!is.na(n_manq) && n_cells > 0)
+        round(100 * n_manq / n_cells, 1) else NA_real_
+      cols_dup <- intersect(c("subject_id", "date"), names(d))
+      dups <- if (length(cols_dup) < 2) NA_integer_ else
+        as.integer(sum(duplicated(d[, cols_dup, drop = FALSE]), na.rm = TRUE))
       shiny::fluidRow(
         shiny::column(3, dash_kpi_card(
-          paste0(if (is.na(pct_manq)) "—" else pct_manq, "%"),
+          if (is.na(pct_manq)) "—" else paste0(pct_manq, "%"),
           "Complétude globale", "clipboard-check", "success",
-          complement = paste0(length(e$vars), " variables clés"),
+          complement = if (length(e$vars) > 0)
+            paste0(length(e$vars), " variables clés") else
+            "Aucune variable clé reconnue",
           definition = "Valeurs renseignées / cellules attendues (variables clés uniquement)."
         )),
         shiny::column(3, dash_kpi_card(
@@ -114,6 +120,10 @@ dash_qualite_server <- function(id, data) {
     output$completude_plot <- plotly::renderPlotly({
       e <- etat()
       d <- e$d
+      shiny::validate(shiny::need(
+        length(e$vars) > 0,
+        "Aucune variable clé reconnue dans les données : complétude non calculable."
+      ))
       g <- data.frame(
         Variable = e$vars,
         Completude = vapply(e$vars, function(v) {
@@ -139,6 +149,10 @@ dash_qualite_server <- function(id, data) {
     output$matrice_manquants <- plotly::renderPlotly({
       e <- etat()
       d <- e$d
+      shiny::validate(shiny::need(
+        length(e$vars) > 0,
+        "Aucune variable clé reconnue dans les données : matrice non calculable."
+      ))
       sample_rows <- head(seq_len(nrow(d)), 200)
       m <- as.data.frame(is.na(d[sample_rows, e$vars, drop = FALSE]))
       mat <- data.frame(
@@ -181,47 +195,58 @@ dash_qualite_server <- function(id, data) {
 
       # incohérence âge ↔ grossesse (grossesse déclarée chez un homme)
       if (all(c("grossesse", "sexe") %in% names(d))) {
-        n <- sum(dash_oui(d$grossesse) & toupper(as.character(d$sexe)) == "M", na.rm = TRUE)
+        g <- dash_oui(d$grossesse)
+        sexe_m <- toupper(trimws(as.character(d$sexe))) == "M"
+        cond <- ifelse(is.na(g) | is.na(d$sexe), NA, g & sexe_m)
+        n <- dash_somme(cond)
         anomalies[[length(anomalies) + 1]] <- data.frame(
           Type = "Grossesse déclarée (homme)", Effectif = n)
       }
       # âge incompatible avec une grossesse (homme ou enfant)
       if (all(c("grossesse", "age") %in% names(d))) {
+        g <- dash_oui(d$grossesse)
         age_num <- suppressWarnings(as.numeric(d$age))
-        n2 <- sum(dash_oui(d$grossesse) & !is.na(age_num) & age_num < 10, na.rm = TRUE)
+        cond <- ifelse(is.na(g) | is.na(age_num), NA, g & age_num < 10)
+        n2 <- dash_somme(cond)
         anomalies[[length(anomalies) + 1]] <- data.frame(
           Type = "Grossesse avec âge < 10 ans", Effectif = n2)
       }
       # espèce plasmodium renseignée sans test positif
       if ("espece_plasmodium" %in% names(d)) {
-        pos <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-          (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-             dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
-        n3 <- sum(!is.na(d$espece_plasmodium) & !pos, na.rm = TRUE)
+        pos <- dash_est_positif(d)
+        esp <- as.character(d$espece_plasmodium)
+        renseigne <- !is.na(esp) & nzchar(trimws(esp))
+        n3 <- if (!any(renseigne) || all(is.na(pos))) NA_integer_ else
+          as.integer(sum(renseigne & !is.na(pos) & !pos))
         anomalies[[length(anomalies) + 1]] <- data.frame(
           Type = "Espèce renseignée sans test positif", Effectif = n3)
       }
       # traitement antipaludique reçu sans test positif
       col_trt <- dash_col(d, c("traitement_recu"))
       if (!is.null(col_trt)) {
-        pos2 <- if ("cas_positif" %in% names(d)) d$cas_positif %in% 1 else
-          (dash_positif(d[[dash_col(d, c("test_TDR", "tdr"))]]) |
-             dash_positif(d[[dash_col(d, c("goutte_epaisse"))]]))
-        trt <- tolower(as.character(d[[col_trt]]))
-        trt[is.na(trt)] <- ""
-        n4 <- sum(!pos2 & trt %in% c("artémether-luméfantrine", "asaq",
-                                      "artésunate_iv", "quinine_iv",
-                                      "dihydroartémisinine-pipéraquine"), na.rm = TRUE)
+        pos2 <- dash_est_positif(d)
+        trt <- tolower(trimws(as.character(d[[col_trt]])))
+        act <- trt %in% c("artémether-luméfantrine", "asaq",
+                          "artésunate_iv", "quinine_iv",
+                          "dihydroartémisinine-pipéraquine")
+        n4 <- if (is.na(dash_n_renseigne(d[[col_trt]])) || all(is.na(pos2)))
+          NA_integer_ else as.integer(sum(act & !is.na(pos2) & !pos2))
         anomalies[[length(anomalies) + 1]] <- data.frame(
           Type = "Traitement antipaludique sans test positif", Effectif = n4)
       }
       # dates invalides (postérieures à aujourd'hui)
-      dt <- suppressWarnings(as.Date(d$date))
-      n5 <- sum(!is.na(dt) & dt > Sys.Date(), na.rm = TRUE)
+      if ("date" %in% names(d)) {
+        dt <- suppressWarnings(as.Date(d$date))
+        n5 <- dash_somme(ifelse(is.na(dt), NA, dt > Sys.Date()))
+      } else n5 <- NA_integer_
       anomalies[[length(anomalies) + 1]] <- data.frame(
         Type = "Dates postérieures à aujourd'hui", Effectif = n5)
 
       g <- dplyr::bind_rows(anomalies)
+      if (nrow(g) == 0) {
+        g <- data.frame(Type = "Aucune anomalie évaluable", Effectif = NA_integer_)
+      }
+      g$Effectif <- ifelse(is.na(g$Effectif), "N/D", as.character(g$Effectif))
       DT::datatable(
         g, rownames = FALSE,
         colnames = c("Anomalie à vérifier", "Effectif"),
@@ -234,16 +259,24 @@ dash_qualite_server <- function(id, data) {
       e <- etat()
       d <- e$d
       col_d <- dash_col(d, c("district_nom", "district_sanitaire", "district"))
-      shiny::req(col_d)
+      shiny::validate(shiny::need(
+        !is.null(col_d),
+        "Aucune colonne de district : complétude par district non calculable."
+      ))
       grp <- d[[col_d]]
       dists <- sort(unique(stats::na.omit(as.character(grp))))
+      dists <- dists[nzchar(trimws(dists))]
+      shiny::validate(shiny::need(
+        length(dists) > 0,
+        "Aucun district renseigné dans les données."
+      ))
       moy <- vapply(dists, function(dd) {
+        if (length(e$vars) == 0) return(NA_real_)
         idx <- as.character(grp) == dd
-        mean(vapply(e$vars, function(v) {
-          idx_v <- idx & !is.na(d[[v]])
+        round(mean(vapply(e$vars, function(v) {
           # complétude = 1 - proportion de manquants parmi les lignes du district
           round(100 * (1 - sum(is.na(d[idx, v])) / max(1, sum(idx))), 1)
-        }, numeric(1)), na.rm = TRUE)
+        }, numeric(1)), na.rm = TRUE), 1)
       }, numeric(1))
       res <- data.frame(
         District = dists,
