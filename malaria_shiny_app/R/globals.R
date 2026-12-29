@@ -57,6 +57,7 @@ if (getRversion() >= "2.15.1") {
       "mod_regression_expert_ui", "mod_regression_expert_server",
       "mod_carte_interactive_ui", "mod_carte_interactive_server",
       "mod_carte_statique_ui", "mod_carte_statique_server",
+      "mod_profil_regional_ui", "mod_profil_regional_server",
       "mod_hotspots_ui", "mod_hotspots_server",
       "mod_stats_descriptives_ui", "mod_stats_descriptives_server",
 

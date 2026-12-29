@@ -46,6 +46,7 @@
         carto_inla         = mod_carto_inla_ui(id),
         multivariee        = mod_multivariee_ui(id),
         map_decisionnel    = mod_map_decisionnel_ui(id),
+        profil_regional    = mod_profil_regional_ui(id),
         agent_ia           = mod_agent_ia_ui(id),
         predictions        = mod_predictions_ui(id),
         ml_predictions     = mod_ml_predictions_ui(id),
@@ -128,6 +129,7 @@
         "import", "dashboard", "manipulation_r", "tendances", "stats",
         "regression", "tests", "carte_interactive", "carte_statique",
         "hotspots", "carto_inla", "multivariee", "map_decisionnel",
+        "profil_regional",
         "agent_ia", "predictions", "ml_predictions", "risque", "anomalies",
         "survie", "cox", "climat", "simulation", "epidemio", "forecast",
         "ts_forecast", "indicateurs_oms", "tes", "tes_kpis", "cas_temoin",
@@ -248,6 +250,9 @@
                 ),
                 if ("carte_interactive" %in% mods) bs4Dash::menuSubItem(
                   "Decisionnel", tabName = "map_decisionnel"
+                ),
+                if ("profil_regional" %in% mods) bs4Dash::menuSubItem(
+                  "Profil régional", tabName = "profil_regional"
                 )
               ))
             ),

@@ -91,6 +91,10 @@ fichiers_utils <- c(
   "data_profiler.R",
   # ── Base de données & config ─────────────────────────────────────────────
   "db_utils.R",
+  "dashboard_fns.R",
+  "utils_carto.R",
+  "profil_regional_fns.R",
+  "profil_regional_figure.R",
   # ── Agent IA ─────────────────────────────────────────────────────────────
   "agent_v4.R",
   # ── Globals (déclarations linter) ────────────────────────────────────────

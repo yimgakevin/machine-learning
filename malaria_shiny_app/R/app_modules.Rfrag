@@ -145,6 +145,10 @@
         mod_map_decisionnel_server("map_decisionnel", df = df,
                                    rv_global = rv_global)
       },
+      profil_regional = function() {
+        mod_profil_regional_server("profil_regional", df = df_carto,
+                                   rv_global = rv_global)
+      },
 
       # IA & Prédictions
       agent_ia = function() {
