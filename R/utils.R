@@ -1194,6 +1194,7 @@ echapper_html <- function(x) {
   tous_les_modules <- c(
     "dashboard", "tendances", "stats", "tests", "regression",
     "cartes", "carte_interactive", "carte_statique", "hotspots",
+    "profil_regional",
     "predictions", "ml_predictions", "risque", "anomalies",
     "survie", "cox", "climat", "simulation",
     "epidemio", "forecast", "ts_forecast", "indicateurs_oms",
@@ -1211,8 +1212,8 @@ echapper_html <- function(x) {
   # Rôles lecture seule : « standard » (inscription libre) et « viewer »
   # (observateur), conformément aux libellés de l'interface.
   modules_lecture <- c("import", "dashboard", "tendances", "stats",
-                       "carte_interactive", "rapports", "notifications",
-                       "accessibilite")
+                       "carte_interactive", "profil_regional", "rapports",
+                       "notifications", "accessibilite")
   droits_lecture <- list(
     modules = modules_lecture,
     can_export = FALSE, can_import = FALSE,

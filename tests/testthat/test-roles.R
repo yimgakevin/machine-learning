@@ -10,7 +10,7 @@ test_that("les rôles complets disposent de tous les modules et droits", {
                                   "viewer", "standard"))
   for (r in c("admin", "analyste", "supervisor")) {
     d <- droits_pour_role(r)
-    expect_length(d$modules, 37L)
+    expect_length(d$modules, 38L)
     expect_true(all(c("dashboard", "import", "admin", "manipulation_r") %in%
                       d$modules))
     expect_true(isTRUE(d$can_export))

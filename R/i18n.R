@@ -25,6 +25,7 @@ I18N_EN <- c(
   "menu.cartographie"      = "Mapping",
   "menu.carte_interactive" = "Interactive map",
   "menu.carte_statique"    = "Static map",
+  "menu.profil_regional"   = "Regional profile",
   "menu.hotspots"          = "Hotspots",
   "menu.agent_ia"          = "AI Assistant",
   "menu.predictions"       = "Predictions",
