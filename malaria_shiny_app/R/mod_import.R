@@ -50,7 +50,6 @@ lire_fichier <- function(path, ext, has_header = TRUE,
       # ── Colonnes ─────────────────────────────────────────────────────────
       "parquet"  = arrow::read_parquet(path),
       "feather"  = arrow::read_feather(path),
-      "orc"      = arrow::read_orc(path),
       # ── Sérialisation R : volontairement non supportée (load()/readRDS()
       # ── exécutent le contenu du fichier) — exporter en CSV/Excel.
       # ── Structuré ────────────────────────────────────────────────────────

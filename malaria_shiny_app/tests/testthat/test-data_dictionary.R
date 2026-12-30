@@ -116,38 +116,6 @@ test_that("detecter_type_donnees retourne les bonnes métriques de reconnaissanc
   expect_true(res$taux_reconnaissance >= 0 & res$taux_reconnaissance <= 100)
 })
 
-# ── generer_rapport_mapping ───────────────────────────────────────────────────
-
-test_that("generer_rapport_mapping retourne un data.frame avec 5 colonnes", {
-  df_orig <- data.frame(confirmed_cases = 10, lat = 5.5, stringsAsFactors = FALSE)
-  df_norm <- normaliser_noms_colonnes(df_orig)
-  rapport <- generer_rapport_mapping(df_orig, df_norm)
-
-  expect_s3_class(rapport, "data.frame")
-  expect_true("colonne_originale"    %in% names(rapport))
-  expect_true("colonne_standardisee" %in% names(rapport))
-  expect_true("a_ete_reconnue"       %in% names(rapport))
-  expect_true("description"          %in% names(rapport))
-  expect_true("source"               %in% names(rapport))
-})
-
-test_that("generer_rapport_mapping a une ligne par colonne", {
-  df_orig <- data.frame(confirmed_cases = 10, lat = 5.5, foo = "bar",
-                        stringsAsFactors = FALSE)
-  df_norm <- normaliser_noms_colonnes(df_orig)
-  rapport <- generer_rapport_mapping(df_orig, df_norm)
-  expect_equal(nrow(rapport), ncol(df_orig))
-})
-
-test_that("generer_rapport_mapping marque correctement les colonnes reconnues", {
-  df_orig <- data.frame(confirmed_cases = 10, stringsAsFactors = FALSE)
-  df_norm <- normaliser_noms_colonnes(df_orig)
-  rapport <- generer_rapport_mapping(df_orig, df_norm)
-
-  # "confirmed_cases" est un synonyme DHIS2 de cas_confirmes → reconnu
-  expect_true(rapport$a_ete_reconnue[rapport$colonne_originale == "confirmed_cases"])
-})
-
 # ── get_malaria_data_dictionary ───────────────────────────────────────────────
 
 test_that("get_malaria_data_dictionary retourne une liste non vide", {

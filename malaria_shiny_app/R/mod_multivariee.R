@@ -1054,7 +1054,7 @@ mod_multivariee_server <- function(id, df) {
       shiny::req(r, r$methode == "heatmap", !is.null(r$data))
       op <- graphics::par(mar = c(5, 5, 3, 2))
       on.exit(graphics::par(op), add = TRUE)
-      graphics::heatmap(
+      stats::heatmap(
         r$data, scale = "column",
         main = paste0("Heatmap — ", r$n_heat, " obs. échantillonnées"),
         cexRow = 0.3, cexCol = 0.7,

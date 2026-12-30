@@ -878,7 +878,3 @@ ml_comparer_modeles <- function(results, type_prob) {
   )
 }
 
-#' Fonction utilitaire pour transparence
-dalpha <- function(couleur, alpha) {
-  adjustcolor(couleur, alpha.f = alpha)
-}

@@ -86,29 +86,7 @@ optimize_db <- function(con) {
     logger::log_warn("optimize_db: {e$message}")
   })
 
-  # Vide le cache applicatif (les KPIs/agrégats sont périmés après import)
-  if (exists("vider_cache", mode = "function")) vider_cache()
-
   invisible(NULL)
-}
-
-
-#' Affiche le plan d'exécution d'une requête (debug perf)
-#'
-#' @param con   Connexion DBI
-#' @param query Requête SQL (character)
-#' @return Data frame du plan (invisible)
-#' @export
-explain_query <- function(con, query) {
-  if (is.null(con) || !DBI::dbIsValid(con)) return(invisible(NULL))
-  plan <- tryCatch(
-    DBI::dbGetQuery(con, paste("EXPLAIN ANALYZE", query)),
-    error = function(e) { logger::log_warn(e$message); NULL }
-  )
-  if (!is.null(plan)) {
-    cat(paste(plan[[1]], collapse = "\n"), "\n")
-  }
-  invisible(plan)
 }
 
 

@@ -234,16 +234,16 @@ mod_risque_server <- function(id, df) {
 
             # Score composite : moyenne pondérée sur les dimensions
             # disponibles uniquement (aucune dimension manquante = 0)
-            poids_dispo = w_tpr * !is.na(tpr_norm) +
-                          w_croissance * !is.na(croissance_norm) +
-                          w_mortalite * !is.na(mortalite_norm) +
-                          w_incidence * !is.na(incidence_norm),
+            poids_dispo = w_tpr * (!is.na(tpr_norm)) +
+                          w_croissance * (!is.na(croissance_norm)) +
+                          w_mortalite * (!is.na(mortalite_norm)) +
+                          w_incidence * (!is.na(incidence_norm)),
             score_risque = dplyr::if_else(
               poids_dispo > 0,
-              (w_tpr * dplyr::coalesce(tpr_norm, 0) +
-               w_croissance * dplyr::coalesce(croissance_norm, 0) +
-               w_mortalite * dplyr::coalesce(mortalite_norm, 0) +
-               w_incidence * dplyr::coalesce(incidence_norm, 0)) / poids_dispo,
+              (dplyr::coalesce(w_tpr * tpr_norm, 0) +
+               dplyr::coalesce(w_croissance * croissance_norm, 0) +
+               dplyr::coalesce(w_mortalite * mortalite_norm, 0) +
+               dplyr::coalesce(w_incidence * incidence_norm, 0)) / poids_dispo,
               NA_real_
             ),
 

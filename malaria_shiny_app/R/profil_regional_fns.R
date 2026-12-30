@@ -182,8 +182,6 @@ profil_nom_pays <- function(x) {
   x
 }
 
-profil_pays_maj <- function(x) toupper(profil_nom_pays(x))
-
 # --- Catalogue d'indicateurs (pertinents pour les études paludisme) ---------
 profil_construire_catalogue <- function(d) {
   vide <- list(
@@ -850,16 +848,6 @@ profil_message_echec <- function(p) {
     agregation_impossible = "Agrégation régionale impossible : aucune région avec des données exploitables.",
     "Préparation de la figure impossible pour ce jeu de données."
   )
-}
-
-# --- Dimensions de la figure -------------------------------------------------
-profil_hauteur_canvas <- function(n_regions) {
-  n <- max(1L, as.integer(n_regions %||% 1L))
-  max(70, n * 13.5 + 6)
-}
-
-profil_hauteur_px <- function(n_regions, base = 620) {
-  round(base * profil_hauteur_canvas(n_regions) / 70)
 }
 
 # --- Chargement GADM & pays disponibles ------------------------------------

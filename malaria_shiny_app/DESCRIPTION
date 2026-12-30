@@ -46,7 +46,6 @@ Imports:
     plotly (>= 4.10.0),
     leaflet (>= 2.2.0),
     leaflet.extras (>= 1.0.0),
-    sf (>= 1.0.0),
     ggplot2 (>= 3.5.0),
     DT (>= 0.31),
     echarts4r (>= 0.4.0),
@@ -60,6 +59,8 @@ Imports:
     gbm (>= 2.1.0),
     nnet (>= 7.3.1),
     gtsummary (>= 1.7.2),
+    broom.helpers (>= 1.20.0),
+    ggstats (>= 0.9.0),
     gt (>= 0.10.0),
     performance (>= 0.10.8),
     see (>= 0.8.1),
@@ -96,7 +97,6 @@ Imports:
     tseries (>= 0.10-55),
     zoo (>= 1.8.0),
     shinyhelper (>= 0.3.2),
-    cachem (>= 1.0.0),
     MASS (>= 7.3.0),
     mgcv (>= 1.9.0),
     shinyAce (>= 0.4.2),
@@ -116,8 +116,7 @@ Imports:
     moments (>= 0.14.1),
     officer (>= 0.7.3),
     readODS (>= 2.3.2),
-    stringi (>= 1.8.7),
-    survival (>= 3.8.6)
+    stringi (>= 1.8.7)
 Suggests: 
     testthat (>= 3.2.0),
     devtools (>= 2.4.0),

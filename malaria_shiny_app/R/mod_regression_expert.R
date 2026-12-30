@@ -116,12 +116,9 @@ mod_regression_expert_server <- function(id, df) {
   shiny::moduleServer(id, function(input, output, session) {
 
     rv <- shiny::reactiveValues(
-      model_final     = NULL,
-      univariante_tab = NULL,
-      multivariante_obj = NULL,
-      status_msg      = NULL,
-      vif_result      = NULL,
-      trained         = FALSE
+      model_final = NULL,
+      status_msg  = NULL,
+      trained     = FALSE
     )
 
     # ── Mises à jour variables ────────────────────────────────────────────────
@@ -156,9 +153,23 @@ mod_regression_expert_server <- function(id, df) {
       d_clean <- d[, c(y, x_list)] |> tidyr::drop_na()
       formula_str <- paste(y, "~", paste(x_list, collapse = " + "))
 
+      rv$status_msg <- NULL
       reg_running(TRUE)
       future_promise_isole({
         tryCatch({
+          if (m_type == "binomial") {
+            yv <- d_clean[[y]]
+            y_ok <- (is.numeric(yv) && all(yv %in% c(0, 1)) &&
+                       length(unique(yv)) == 2) ||
+              (is.factor(yv) && nlevels(droplevels(yv)) == 2)
+            if (!y_ok) {
+              stop(paste(
+                "Pour une r\u00e9gression logistique, Y doit \u00eatre binaire (0/1",
+                "ou facteur \u00e0 2 niveaux) avec deux classes pr\u00e9sentes",
+                "apr\u00e8s retrait des NA."
+              ))
+            }
+          }
           fit <- if (m_type == "negbin") {
             MASS::glm.nb(as.formula(formula_str), data = d_clean)
           } else if (m_type == "glmnet") {
@@ -180,15 +191,19 @@ mod_regression_expert_server <- function(id, df) {
             if (!is.null(res$erreur)) {
               rv$status_msg <- paste("Erreur modèle :", res$erreur)
               rv$model_final <- NULL
+              rv$trained <- FALSE
               return()
             }
             rv$model_final <- res$fit
             rv$trained <- TRUE
+            rv$status_msg <- NULL
           }),
           onRejected = promises_sans_risque(function(e) {
             reg_running(FALSE)
             logger::log_error("[REG] worker modèle : {conditionMessage(e)}")
             rv$status_msg <- paste("Erreur modèle :", conditionMessage(e))
+            rv$model_final <- NULL
+            rv$trained <- FALSE
           })
         )
     }, session, titre = "Calcul du modèle impossible", contexte = "[REG] modèle (async)"))
@@ -199,26 +214,48 @@ mod_regression_expert_server <- function(id, df) {
         "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher le tableau de régression."))
       m <- rv$model_final
       
-      exp_flag <- input$type_modele %in% c("binomial", "poisson", "negbin")
-      label_exp <- if (input$type_modele == "binomial") {
-        "Odds Ratio"
-      } else if (input$type_modele == "gaussian") {
-        "Béta"
+      if (inherits(m, "cv.glmnet")) {
+        cf <- as.matrix(stats::coef(m, s = "lambda.min"))
+        df_coef <- data.frame(
+          Variable = rownames(cf),
+          Coefficient = as.numeric(cf[, 1L]),
+          stringsAsFactors = FALSE
+        )
+        df_coef <- df_coef[
+          df_coef$Coefficient != 0 | df_coef$Variable == "(Intercept)",
+          , drop = FALSE
+        ]
+        gt::gt(df_coef) |>
+          gt::fmt_number(columns = "Coefficient", decimals = 4) |>
+          gt::cols_label(
+            Variable = "Variable",
+            Coefficient = "Coefficient (lambda.min)"
+          )
       } else {
-        "Ratio de taux"
-      }
+        exp_flag <- input$type_modele %in% c("binomial", "poisson", "negbin")
+        label_exp <- if (input$type_modele == "binomial") {
+          "Odds Ratio"
+        } else if (input$type_modele == "gaussian") {
+          "Béta"
+        } else {
+          "Ratio de taux"
+        }
 
-      gtsummary::tbl_regression(
-        m, exponentiate = exp_flag, add_estimate_to_reference_rows = TRUE
-      ) |>
-        gtsummary::add_global_p() |>
-        gtsummary::add_glance_table(include = c("nobs", "aic", "logLik")) |>
-        gtsummary::modify_header(
-          label = "**Variable**",
-          estimate = paste0("**", label_exp, "**")
-        ) |>
-        gtsummary::bold_labels() |>
-        gtsummary::as_gt()
+        tbl <- gtsummary::tbl_regression(
+          m, exponentiate = exp_flag, add_estimate_to_reference_rows = TRUE
+        )
+        # add_global_p (car::Anova) échoue sur un modèle à coefficients aliasés :
+        # on conserve alors le tableau sans p-value globale.
+        tbl <- tryCatch(gtsummary::add_global_p(tbl), error = function(e) tbl)
+        tbl |>
+          gtsummary::add_glance_table(include = c("nobs", "AIC", "logLik")) |>
+          gtsummary::modify_header(
+            label = "**Variable**",
+            estimate = paste0("**", label_exp, "**")
+          ) |>
+          gtsummary::bold_labels() |>
+          gtsummary::as_gt()
+      }
     })
 
     # ── Graphique des Coefficients (Senior) ──────────────────────────────────
@@ -232,7 +269,7 @@ mod_regression_expert_server <- function(id, df) {
           rv$model_final,
           exponentiate = (input$type_modele != "gaussian")
         )
-        gtsummary::plot(res_tbl) +
+        plot(res_tbl) +
           ggplot2::theme_minimal() +
           ggplot2::labs(title = "Impact des facteurs (Coefficients/OR)")
       }
@@ -245,9 +282,8 @@ mod_regression_expert_server <- function(id, df) {
           "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher la courbe ROC."),
         shiny::need(input$type_modele == "binomial",
           "La courbe ROC est disponible uniquement pour une régression logistique (Binaire)."))
-      d <- df()[, c(input$var_y, input$var_x)] |> tidyr::drop_na()
-      probs <- predict(rv$model_final, type = "response")
-      plot_roc_senior(d[[input$var_y]], probs)
+      m <- rv$model_final
+      plot_roc_senior(m$y, stats::fitted(m))
     })
 
     output$plot_reg_calib <- shiny::renderPlot({
@@ -256,9 +292,8 @@ mod_regression_expert_server <- function(id, df) {
           "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher la calibration."),
         shiny::need(input$type_modele == "binomial",
           "La calibration est disponible uniquement pour une régression logistique (Binaire)."))
-      d <- df()[, c(input$var_y, input$var_x)] |> tidyr::drop_na()
-      probs <- predict(rv$model_final, type = "response")
-      plot_calibration_senior(d[[input$var_y]], probs)
+      m <- rv$model_final
+      plot_calibration_senior(m$y, stats::fitted(m))
     })
 
     # ── Rendu Diagnostics (Indispensable pour Expert) ─────────────────────────
@@ -275,17 +310,67 @@ mod_regression_expert_server <- function(id, df) {
     output$table_metrics <- shiny::renderTable({
       shiny::validate(shiny::need(rv$model_final,
         "Lancez l'analyse (bouton « Lancer l'Analyse ») pour afficher les métriques globales."))
-      res <- performance::model_performance(rv$model_final)
-      data.frame(
-        Metrique = names(res),
-        Valeur = as.character(round(unlist(res), 4))
-      )
+      if (inherits(rv$model_final, "cv.glmnet")) {
+        cv <- rv$model_final
+        cf <- as.matrix(stats::coef(cv, s = "lambda.min"))
+        dev_idx <- which.min(abs(cv$lambda - cv$lambda.min))
+        data.frame(
+          Metrique = c(
+            "Lambda (min)", "Lambda (1-SE)",
+            "Coefficients non nuls", "Déviance expliquée"
+          ),
+          Valeur = c(
+            as.character(signif(cv$lambda.min, 4)),
+            as.character(signif(cv$lambda.1se, 4)),
+            as.character(sum(as.numeric(cf) != 0)),
+            as.character(round(cv$glmnet.fit$dev.ratio[dev_idx], 4))
+          )
+        )
+      } else {
+        res <- performance::model_performance(rv$model_final)
+        data.frame(
+          Metrique = names(res),
+          Valeur = as.character(round(unlist(res), 4))
+        )
+      }
     })
 
     # ── Système Expert de Suggestions ─────────────────────────────────────────
     output$expert_status <- shiny::renderUI({
+      if (!is.null(rv$status_msg)) {
+        return(shiny::div(class = "alert alert-danger", rv$status_msg))
+      }
       if (!rv$trained) return(NULL)
-      
+
+      if (identical(input$type_modele, "glmnet")) {
+        return(shiny::div(
+          class = "card card-info",
+          style = "width:100%; margin-bottom:10px;",
+          shiny::div(class = "card-header",
+            shiny::strong(shiny::icon("circle-info"), " Diagnostic Expert")),
+          shiny::div(class = "card-body",
+            "Modèle Elastic Net : les diagnostics de postulats ",
+            "(VIF, surdispersion, normalité) ne s'appliquent pas.")
+        ))
+      }
+
+      # 0. Coefficients aliasés (colinéarité parfaite)
+      alias_msg <- NULL
+      coef_na <- tryCatch({
+        cf <- stats::coef(rv$model_final)
+        nm <- names(cf)
+        if (is.null(nm)) character(0) else nm[is.na(cf)]
+      }, error = function(e) character(0))
+      if (length(coef_na) > 0) {
+        alias_msg <- shiny::div(
+          class = "alert alert-warning",
+          shiny::strong("Colinéarité parfaite détectée !"),
+          shiny::br(), "Coefficients non estimables (aliasés) : ",
+          paste(coef_na, collapse = ", "),
+          ". Retirez ou combinez ces variables."
+        )
+      }
+
       # 1. Vérification Multicolinéarité (VIF)
       vif_msg <- NULL
       if (length(input$var_x) > 1) {
@@ -343,8 +428,8 @@ mod_regression_expert_server <- function(id, df) {
         shiny::div(class = "card-header",
           shiny::strong(shiny::icon("stethoscope"), " Diagnostic Expert")),
         shiny::div(class = "card-body",
-          vif_msg, disp_msg, norm_msg,
-          if (is.null(vif_msg) && is.null(disp_msg) && is.null(norm_msg)) {
+          alias_msg, vif_msg, disp_msg, norm_msg,
+          if (is.null(alias_msg) && is.null(vif_msg) && is.null(disp_msg) && is.null(norm_msg)) {
             shiny::div(
               class = "text-success",
               shiny::icon("check"),

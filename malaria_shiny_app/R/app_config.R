@@ -45,10 +45,3 @@ get_db_path <- function() {
   file.path(getwd(), "data", "malaria.duckdb")
 }
 
-#' Indique si l'application tourne en production
-#'
-#' @return Logique
-#' @export
-is_prod <- function() {
-  isTRUE(get_config("app_prod"))
-}

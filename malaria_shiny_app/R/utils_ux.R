@@ -62,11 +62,3 @@ notify_error <- function(msg, duration = 8) {
     type = "error", duration = duration
   )
 }
-
-#' Opérateur de coalescence NULL
-#'
-#' @param x Valeur à tester
-#' @param y Valeur de remplacement si x est NULL
-#' @return x si non-NULL, sinon y
-#' @export
-`%||%` <- function(x, y) if (is.null(x)) y else x

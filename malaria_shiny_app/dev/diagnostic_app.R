@@ -64,14 +64,14 @@ if (requireNamespace("waiter", quietly = TRUE)) {
 cat("\n3. VÉRIFICATION DES FONCTIONS UTILITAIRES\n")
 cat("------------------------------------------\n")
 
-fonctions_utils <- c("%||%", "notify_ok", "notify_warn", "notify_error", 
-                     "notify_info", "make_waiter", "make_waiter_page")
+fonctions_utils <- c("%||%", "notify_ok", "notify_warn", "notify_error",
+                     "make_waiter")
 
 for (fn in fonctions_utils) {
   if (exists(fn)) {
     cat("  ✓", fn, "\n")
   } else {
-    cat("  ✗", fn, "(NON DÉFINIE - voir utils_notifications.R)\n")
+    cat("  ✗", fn, "(NON DÉFINIE - voir R/utils_ux.R)\n")
   }
 }
 
@@ -174,7 +174,7 @@ if (length(packages_manquants) > 0) {
 }
 
 if (!exists("make_waiter")) {
-  cat("• Sourcez le fichier utils_notifications.R\n")
+  cat("• Sourcez le fichier R/utils_ux.R\n")
 }
 
 cat("• Assurez-vous que tous les modules sont chargés avec source()\n")

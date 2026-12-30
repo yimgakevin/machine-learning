@@ -1,201 +1,0 @@
-
-
-Table des matières
-1. Synthèse exécutive	1
-2. Méthodologie du diagnostic	2
-3. Ce qui fonctionne - inventaire vérifié	2
-4. Anomalies détectées - diagnostic et corrections	4
-4.1 Corrections immédiates (extraits prêts à appliquer)	4
-
-5. Sécurité et contrôle d'accès...............................................................................................................12
-5.1 Points solides (confirmés).........................................................................................................12
-5.2 Faiblesses à corriger avant tout déploiement...........................................................................13
-6. Architecture et dette technique........................................................................................................13
-6.1 Un monolithe de 15 000 lignes.................................................................................................13
-6.2 Onze modules morts (~25 000 lignes).......................................................................................14
-6.3 Blocages de déploiement..........................................................................................................14
-7. Plan d'action priorisé.........................................................................................................................15
-7.1 P0 - Corrections immédiates (effort total ˜ 0,5 à 1 jour)........................................................15
-7.2 P1 - Sécurité et robustesse (semaine 1).................................................................................16
-7.3 P2 - Structure et déploiement (semaines 2-3)........................................................................16
-7.4 P3 - Qualité durable (mois 1-2)...............................................................................................16
-8. Évolutions recommandées (au-delà du corrective)...........................................................................16
-9. Annexes..............................................................................................................................................17
-9.1 Environnement de test de l'audit..............................................................................................17
-9.2 Scénario de reproduction du diagnostic...................................................................................18
-9.3 Registre des preuves (extraits du journal serveur)...................................................................19
-Note : cette table des matières est générée par champs Word. Après ouverture, faites un clic droit sur la table puis " Mettre à jour les champs " pour actualiser la pagination.
-I
-
-1. Synthèse exécutive
-NutriAnalyse Pro v2 est une application Shiny d'envergure remarquable : 110 fichiers R, environ 126 000 lignes de code, 40 onglets fonctionnels, couvrant l'ensemble de la chaîne d'analyse d'une enquête nutritionnelle SMART/SENS - import multi-formats (CSV, Excel, SPSS, Stata, Parquet, KoboToolbox/ODK), calcul des z-scores OMS 2006, prévalences pondérées, mortalité, IYCF, anémie, WASH, sécurité alimentaire, cartographie Leaflet/GADM, analyses inférentielles experts, séries temporelles, chatbot IA (Gemini) et export de rapports.
-Le présent audit a été mené en conditions réelles : l'application a été installée puis lancée sur un serveur Linux (R 4.5.3, environ 60 packages), une connexion administrateur a été effectuée, le jeu de données de démonstration (750 observations, enquête Cameroun) a été chargé, et chacun des 40 onglets a été visité et observé (DOM, messages d'erreur Shiny et journal serveur).
-Verdict global : le socle est solide et l'application est réellement utilisable. 36 onglets sur 40 s'exécutent sans erreur, l'authentification sodium fonctionne, l'import et le mapping automatique OMS sont excellents, et le bilinguisme FR/EN opère. En revanche, 4 onglets plantent sur des bugs de codage identifiables en quelques minutes, le contrôle d'accès par rôle n'est pas appliqué, et la dette structurelle (monolithe de 15 000 lignes, 11 modules morts, renv non portable) freinera la maintenance et le déploiement.
-DimensionÉtatDétailDémarrage de l'applicationFONCTIONNELinux + R 4.5.3, port 4567, ~20 s de démarrage completAuthentification 
-(admin/analyste/lecteur)FONCTIONNEshinyauthr + sodium, comptes activés par empreintes d'environnementBadge utilisateur / bouton 
-DéconnexionCASSÉoutput header_status défini 2 fois : la 2e définition écrase la 1reImport CSV + mapping OMS automatiqueFONCTIONNE750 obs. · 30 colonnes ? 52 variables, indicateurs calculésOnglets sans erreur36 / 40Uni, OMS/PAM, Dashboard exécutif et Audit Trail en erreurContrôle d'accès par rôleNON APPLIQUÉROLE_PERMISSIONS défini mais jamais vérifié (UI ni serveur)Chatbot IA flottantINVISIBLEmasqué pour tous les rôles (u$perms$can_ia = NULL)Portabilité (Linux / shinyapps.io)BLOQUÉErenv ne contient que des binaires Windows ; pas de app.RTableau 1 - Verdict global de l'audit dynamique
-2. Méthodologie du diagnostic
-Le diagnostic a combiné trois approches complémentaires, chacune apportant des preuves indépendantes :
-? Analyse statique - lecture de la structure du projet (app_v2_final.R de 15 012 lignes, 110 modules, renv.lock), recherche de fonctions inexistantes, d'identifiants dupliqués et de code mort ; revue des journaux laissés par le développeur (.Rhistory, scan_log.txt, app_launch_log.txt).
-? Exécution réelle - installation de R 4.5.3 et d'environ 60 packages sur un serveur Linux isolé (les bibliothèques renv Windows du projet ne pouvant pas être utilisées), lancement de l'application par shiny::runApp sur le port 4567, configuration d'un compte administrateur de test par empreinte sodium.
-? Tests dynamiques en navigateur - navigation automatisée : connexion, import du CSV de démonstration, visite systématique des 40 onglets, inspection du DOM, comptage des messages d'erreur Shiny (.shiny-output-error), analyse du journal serveur (options(shiny.error)) et captures d'écran analysées visuellement.
-Le périmètre couvert correspond à l'usage type d'un analyste : données de démonstration chargées, aucun clic sur les boutons d'action avancés (lancement d'analyses spécifiques, connexion aux API externes type DHIS2/ODK/REDCap/Gemini). Les modules base de données externes n'ont été testés que pour leur chargement différé (lazy), pas pour leurs connexions réelles - des identifiants externes étant nécessaires.
-3. Ce qui fonctionne - inventaire vérifié
-Les éléments suivants ont été vérifiés en exécution, pas seulement lus dans le code :
-? Démarrage et stabilité : l'application démarre, écoute sur son port, sert l'UI et maintient la session (plusieurs dizaines de minutes de tests sans crash du processus).
-? Écran de connexion : carte de login stylée, messages d'erreurs, comptes désactivés si aucune empreinte configurée (sécurité par défaut), session admin authentifiée avec succès.
-? Import de données : upload du CSV démo (750 lignes) ; mappeur intelligent détectant les variables SMART (âge, sexe, poids, taille, MUAC, œdème, hémoglobine, FIES, FCS, RCSI) et enrichissant le jeu jusqu'à 52 variables avec indicateurs OMS calculés ; badge d'état dans la barre latérale correct.
-? Bilinguisme FR/EN : bascule instantanée du menu latéral et des libellés après connexion (919 clés de traduction).
-? Cartographie : onglet Cartographie Pro avec carte Leaflet opérationnelle (fond OpenStreetMap), gestionnaire de couches, onglets d'édition, mise en page, multivariables, séries temporelles, analyse spatiale et export.
-? Modules experts : prévalences SMART (Wilson, DEFF, ICC), z-scores OMS 2006, contrôle qualité, mortalité CMR/U5MR, IYCF 2021, anémie SENS, WASH JMP, handicap WG, 
-sécurité alimentaire, inférentiel expert (bootstrap, robuste, TOST, Bayes), temporel expert (7 sous-onglets), clustering, réduction de dimension, rapports exportables - tous rendus sans erreur.
-Famille d'ongletsOngletsStatutTableau de bord / AccueilaccueilOKImport & sourcesimport (fichier, Kobo API, ODK export, dictionnaire 
-OMS)OKExploration & manipulationexplor, dplyr, biv, descomsOKGraphiques - univariéeuniERREUR 
-(stats_complete)Statistiquesinfer, rdim, clustOKNutrition & santéqualite, prevalence, secu_alim, mortalite, iycf, anemie, paludisme, wash, menage, handicap, zscore11/12 OK - oms en erreurIndicateurs OMS/PAMomsERREUR (colonne Sévérité)Territoirecarto_pro, epidemio, survie, predictifOKRapportrapportOKModules expertsexec_dash, qualite_auto, audit_trail, temporal_tests2/4 - exec_dash et audit_trail en erreurModules avancésadvanced_forecasting, advanced_geolocation, advanced_nlp, advanced_benchmarkingOKBases de donnéesdb_sql, db_dhis2, db_odk, db_redcap (chargement différé)UI OK ; un observer ODK crasheÀ proposaboutOKTableau 2 - Résultat du passage systématique sur les 40 onglets (données démo chargées, session admin)
-4. Anomalies détectées - diagnostic et corrections
-Chaque anomalie ci-dessous a été reproduite pendant l'audit et sa cause racine identifiée dans le code. Les corrections proposées sont volontairement minimales et immédiatement applicables.
-#AnomalieLocalisationCause racineA 1Onglet Univariée : la table de statistiques des variables numériques affiche " could not find function stats_complete "app_v2_final.R:8754La fonction stats_complete() est appelée mais n'est définie nulle part dans le projet#AnomalieLocalisationCause racineA 2Onglet Indicateurs OMS/PAM : tableau complet en erreur " You specified the columns: Sévérité... "app_v2_final.R:1420 7formatStyle("Sévérité") appliqué à une table dont les colonnes sont 
-Stratification/Groupe/Indicateur/N/n_p os/Prév.(%)/IC95A 3Onglet Dashboard Exécutif : panneau en erreur " Invalid status: navy "mod_dashboard_ex ec.R:86box(status="navy") - statuts valides shinydashboard : primary, success, info, warning, dangerA 4Onglet Audit Trail : 4 blocs KPI en erreur " could not find function render_kpi_card "mod_audit_trail.R:2 76, 283, 288, 297Le projet définit make_kpi_card 
-(utils.R:377) mais audit_trail appelle render_kpi_card - renommage non propagéA 5Badge utilisateur + bouton Déconnexion jamais affichés dans l'en-têteapp_v2_final.R:4008 et 4538output$header_status assigné deux fois : la version " statut des données " écrase la version " badge utilisateur "A 6Bouton du chatbot IA masqué pour tous les rôlesapp_v2_final.R:4025Test u$perms$can_ia sur une liste ROLE_PERMISSIONS qui ne contient pas ce champ ? NULL ? hide() systématiqueA 7Sélecteur géographique 
-(sidebar) jamais visible sur l'onglet cartographieapp_v2_final.R:1123conditionalPanel(condition = 
-"input.menu == 'carto'") alors que le tabName réel est carto_proA 8Ouverture de l'onglet ODK : 
-crash serveur " Error in switch: EXPR must be a length 1 vector "mod_odk_central.R: 406-415switch(input$server_type) avec sel = NULL au premier rendu (input non 
-encore défini)A 9Erreur " Operation not allowed without an active reactive context " (journal)modules chargés en différéCode de module exécutant des opérations réactives hors contexte réactif lors du lazy loadingA
-1
-0~19 avertissements " non-HTML 
-value was provided to icon " à chaque démarrageapp_v2_final.R (patch icon)Le wrapper icon() sécurisé capture les erreurs mais pas les avertissements shiny ; appels avec valeurs invalides persistantsA
-1
-1Avertissements ggplot " No shared levels found between names(values) of the manual scale... "graphiques (échelles manuelles)scale_color_manual avec des noms de valeurs qui ne correspondent pas aux 
-niveaux des donnéesTableau 3 - Registre des anomalies reproduites (fichier:ligne vérifiés dans le code source)
-4.1 Corrections immédiates (extraits prêts à appliquer)
-A1 - Univariée. Créer la fonction manquante dans utils.R (ou renommer l'appel vers un helper existant) :
-# utils.R - statistiques descriptives complètes d'une variable numérique stats_complete <- function(x, digits = 2) {
-  xx <- x[!is.na(x)]
-  if (!length(xx)) return(NULL)
-  data.frame(
-    Statistique = c("N observé", "Manquantes", "Moyenne", "Écart-type",
-                    "CV (%)", "Min", "Q1", "Médiane", "Q3", "Max"),
-    Valeur = c(length(xx), sum(is.na(x)),                round(mean(xx), digits), round(sd(xx), digits),                round(sd(xx)/mean(xx)*100, 1) * (mean(xx) != 0),                min(xx), quantile(xx, .25), median(xx),                quantile(xx, .75), max(xx)),     row.names = NULL)
-}A2 - Indicateurs OMS/PAM. Conditionner le formatStyle à l'existence réelle de la colonne :
-res <- ... |> datatable(rownames = FALSE, filter = "top", ...) |>   formatStyle("Prév. (%)", background = styleColorBar(c(0, 100), C$bleu), ...) # Remplacer la dernière ligne : if ("Sévérité" %in% names(res_x)) res <- res |> formatStyle("Sévérité", fontWeight = "bold")
-# (ou ajouter une colonne Sévérité lors du calcul :
-#  mutate(Sévérité = cut(`Prév. (%)`, c(0,5,10,15,100),
-#         c("Acceptable","Alerte","Serieux","Critique"))))
-A3 - Dashboard Exécutif. Un simple remplacement de chaîne suffit :
-mod_dashboard_exec.R:86 - remplacer :   status = "navy"     ?     status = "primary"
-A4 - Audit Trail. Aligner les appels sur le helper existant make_kpi_card (utils.R:377) :
-# Avant :  render_kpi_card("list", tr("total_actions", lang), format_n(n), "...")
-# Après :  make_kpi_card(tr("total_actions", lang), format_n(n),
-#          subtitle = "...", color = "#2c3e50")
-# ? adapter la signature (title, value, subtitle, color) aux 4 sites.
-# NB : mod_advanced_benchmarking.R:306-315 appelle aussi render_kpi_card #     (non déclenché sans données, mais à corriger pour cohérence).
-A5 - En-tête. Renommer la seconde définition et son point d'affichage :
-# app_v2_final.R:4538 - renommer l'output : output$data_status <- renderUI({ ... })   # au lieu de header_status # Dans l'UI header : remplacer le uiOutput("header_status") du bloc
-# statut données par uiOutput("data_status"),
-# et ajouter uiOutput("user_status") pour le badge utilisateur/Déconnexion.A6 - Bouton IA. Renseigner les métadonnées de rôle attendues par le serveur :
-# auth_config.R - ajouter après ROLE_PERMISSIONS :
-ROLE_INFO <- list(   admin    = list(color = "#0077B6", label = "Administrateur", can_ia = TRUE),   analyste = list(color = "#2E86AB", label = "Analyste",       can_ia = TRUE),   lecteur  = list(color = "#6C757D", label = "Lecteur",        can_ia = FALSE)
-)
-# app_v2_final.R current_user() :
-#   perms = list(levels = ROLE_PERMISSIONS[[role]], info = ROLE_INFO[[role]])
-# puis : u$perms$info$can_ia, u$perms$info$color, u$perms$info$labelA7 - Sélecteur géographique. Aligner la condition sur le vrai tabName :
-app_v2_final.R:1123 - remplacer :   condition = "input.menu == 'carto'"   ?   "input.menu == 'carto_pro'"
-A8 - Observer ODK. Blinder le switch contre l'input NULL :
-observe({
-  sel <- input$server_type
-  req(sel)                                   # ? garde anti-NULL
-  updateTextInput(session, "kobo_url",
-    value = switch(sel,
-      kobo_ocha   = "https://kobo.humanitarianresponse.info",       kobo_global = "https://kf.kobotoolbox.org",
-      ""))
-})
-5. Sécurité et contrôle d'accès
-5.1 Points solides (confirmés)
-? Aucun mot de passe en dur, aucune clé API (Gemini/OpenAI) en dur dans le code : tout passe par des variables d'environnement (NUTRI_*_PASSWORD_HASH, NUTRI_GEMINI_API_KEY).
-? Hachage sodium + fallback SHA-256 salé, comptes désactivés sans empreinte - " sécurisé par défaut ", message explicite sur l'écran de connexion.
-? Le code R libre n'est plus exécuté depuis l'interface (opérations prédéfinies + safe_eval.R), conformément au SECURITY_SETUP.md du projet.
-? Les données ne sont plus restaurées depuis cache/session_data.rds ; elles vivent dans les réactifs de la session.
-5.2 Faiblesses à corriger avant tout déploiement
-La matrice de permissions est décorative. ROLE_PERMISSIONS définit minutieusement 39 onglets × 3 rôles (none/read/write/admin), current_user() l'expose... et rien ne la consomme : aucun tabItem n'est masqué selon le rôle, aucun renderX ne commence par req(permission(...)). Un compte " lecteur " (lecture seule) peut donc, une fois connecté, importer des données, lancer les analyses et modifier tout ce qu'un admin modifie. La correction demande : (1) un observer qui masque/affiche les onglets du menu selon les permissions du rôle ; (2) une garde serveur req() en tête des outputs sensibles ; (3) de vérifier les actions d'écriture (imports, connexions API) côté serveur, jamais seulement côté UI.
-La matrice est en outre désynchronisée : .ALL_TABS (auth_config.R) référence un onglet " carto " qui n'existe pas (le vrai tabName est " carto_pro "), et l'onglet about/audit_trail y figure sous des noms qui ne correspondent pas tous aux tabItems réels.
-Impossible de se déconnecter proprement (anomalie A5) : le bouton de déconnexion est écrasé par le statut des données. En production, un poste partagé resterait ouvert sur la session du précédent utilisateur jusqu'à expiration.
-Dépendance internet au premier usage cartographique : gadm_loader.R télécharge les fonds GADM à la demande (seul le Cameroun niveau 1 est pré-cache dans gadm_cache/). Prévoir le prétéléchargement des pays cibles (le script gadm_predownload_all.R existe déjà) ou un mode dégradé explicite.
-6. Architecture et dette technique
-6.1 Un monolithe de 15 000 lignes
-app_v2_final.R concentre à lui seul : le patch icon(), le chargement des ~50 modules, la CSS, l'UI complète du dashboard (environ 2 800 lignes), le serveur complet (10 500 lignes) et un moduleServer inline. Toute modification impose de recharger l'application entière ; les risques de collision d'identifiants (cf. A5) croissent avec le fichier ; les temps de reprise par un tiers aussi. Le découpage naturel existe déjà dans le code : les frontières " UI du bloc / serveur du bloc / helpers " sont visibles ligne par ligne.
-6.2 Onze modules morts (~25 000 lignes)
-Onze fichiers de modules ne sont sourcés par personne et référencés par personne - dont certains très volumineux :
-Module mortLignesSujet (non câblé)mod_securite_avancee.R2 607Sécurité renforcéemod_digital_twin.R2 589Jumeau numériquemod_explainable_ai.R2 570IA explicablemod_offline_manager.R2 215Gestion hors-lignemod_interoperabilite.R2 159Interopérabilitémod_collaboration.R2 064Collaboration multi-utilisateursmod_federated_learning.R-Apprentissage fédérémod_geospatial_avance.R-Géospatial avancémod_scalabilite.R-Scalabilitémod_accessibilite.R-Accessibilitémod_design_system.R-Design system (create_kpi_card y est défini)Tableau 4 - Modules présents dans le dossier mais jamais chargés (supprimables ou à câbler)
-S'y ajoutent des doublons historiques jamais sourcés : module_cartographie.R (remplacé par module_carto_v2.R / module_carto_pro.R), module_epidemio.R (remplacé par mod_epidemio.R), module_predictif.R (remplacé par mod_predictif.R). La cartographie vivante reste elle-même fragmentée : 3 modules UI + 3 serveurs + 5 moteurs.
-6.3 Blocages de déploiement
-? renv n'est pas portable : renv/library ne contient que des binaires Windows R-4.5 ; renv::status() signale un projet " out-of-sync " (journaux du développeur). Sur Linux, l'installation a dû être refaite intégralement (comme pour cet audit). Consolider le lockfile et documenter l'installation multi-OS.
-? Pas de app.R : le lancement repose sur runApp("app_v2_final.R") en session locale. Shiny Server, shinyapps.io et Posit Connect exigent un app.R (ou ui.R/server.R) à la racine. Un app.R de deux lignes suffit :
-# app.R - à la racine du projet
-source("app_v2_final.R")   # définit ui, server, charge les modules shinyApp(ui, server)
-? Pollution du répertoire de projet : .RData de 7 Mo (rechargé par R à chaque démarrage dans ce dossier - ralentissement systématique), Rplots.pdf, journaux txt, caches - à exclure du dépôt (.gitignore) et à déplacer.
-? Historique de chargement : .Rhistory montre des runApp répétés et des install.packages("rnaturalearth") faits en session - normal en exploration, mais dont il faut sortir pour industrialiser (script d'installation vérifié = install_packages.R, déjà présent).
-7. Plan d'action priorisé
-Le plan est ordonné par priorité : P0 (bloquants utilisateurs, quelques heures), P1 (sécurité/robustesse, une semaine), P2 (structure et déploiement, deux à trois semaines), P3 (qualité durable, un à deux mois). Les efforts sont estimés pour un développeur connaissant le code.
-7.1 P0 - Corrections immédiates (effort total ˜ 0,5 à 1 jour)
-ActionRéf.EffortEffetRenommer le 2e output$header_status en output$data_status (+ UI)A530 minBadge utilisateur + Déconnexion rétablisAjouter stats_complete() dans utils.R (ou renommer l'appel)A130 minOnglet Univariée réparéRemplacer les render_kpi_card par make_kpi_card (audit_trail + benchmarking)A445 min4 KPI Audit Trail réparésstatus = "navy" ? "primary" (mod_dashboard_exec.R:86)A35 minDashboard Exécutif réparéConditionner formatStyle("Sévérité") à la présence de la colonneA220 minTableau OMS/PAM réparéconditionalPanel 'carto' ? 'carto_pro'A72 minSélecteur pays visible en cartographieActionRéf.EffortEffetreq(sel) dans l'observer ODK (switch NULL)A85 minFin du crash serveur à l'ouverture ODKROLE_INFO (color/label/can_ia) et branchement current_user()A61 hBouton IA visible admin/analysteTableau 5 - P0 : huit corrections de quelques minutes à une heure chacune
-7.2 P1 - Sécurité et robustesse (semaine 1)
-ActionDétailEffortAppliquer réellement les permissionsObserver masquant les onglets interdits au rôle + req(permission(tab)) en tête des outputs serveur + vérifications côté serveur pour toute action d'écriture2-3 jtryCatch systématique sur observers fragilesWrappers de journalisation ; isoler les modules lazy pour éviter " reactive context " hors observer (A9)1 jPurger les avertissements d'icônes (A10)Passer les appels icon(NULL) / vecteurs noncaractères au crible ; compléter le wrapper pour couvrir les warnings, pas seulement les erreurs0,5 jAligner les échelles manuelles ggplot (A11)Vérifier la correspondance noms(values)/niveaux de facteurs ; factor() explicite avant scale_*_manual0,5-1 jRe-synchroniser .ALL_TABSRemplacer " carto " par " carto_pro ", aligner les 39 entrées aux 40 tabItems réels0,5 jSession : expiration + 
-DéconnexionLe bouton réapparaît après P0 ; tester le parcours logout/login et le timeout de session (8 h configuré)0,5 jTableau 6 - P1 : ce qui doit être fait avant toute mise en ligne
-7.3 P2 - Structure et déploiement (semaines 2-3)
-ActionDétailEffortCréer app.R à la racine2 lignes (source + shinyApp) - débloque Shiny 
-Server / shinyapps.io15 minÉvacuer le code mortgit rm des 11 modules morts + 3 doublons (ou attic/ pour archivage) ; mesurer le gain (˜25 000 lignes)0,5 jNettoyer le répertoireSupprimer .RData (7 Mo), Rplots.pdf, *.txt de logs ; compléter .gitignore (cache/, gadm_cache/, Rplots.pdf)0,5 jConsolider renvrenv::snapshot() propre après corrections ; vérifier l'installation depuis zéro sur Linux ; documenter la procédure multi-OS1 jPré-télécharger GADMExécuter gadm_predownload_all.R pour les pays d'intervention ; documenter le cache0,5 jActionDétailEffortAmorcer le découpage du monolitheExtraire d'abord les blocs les plus isolés (onglet 
-Import, onglet Rapport, chatbot) vers des modules Shiny standards ; ui.R/server.R intermédiaire ; viser golem ensuite2-4 jTableau 7 - P2 : débloquer le déploiement et réduire la dette
-7.4 P3 - Qualité durable (mois 1-2)
-ActionDétailTests automatiséstestthat sur les fonctions statistiques critiques (calc_prev_wilson, z-scores, DEFF) ; shinytest2 pour un passage E2E sur les 40 onglets - le présent audit en est le premier prototypeIntégration continueGitHub Actions : R CMD check, lint (lintr), lancement shinytest2 headless sur données démoi18n complète919 clés existantes, mais de nombreux libellés restent codés en dur en français 
-(titres d'onglets " Sévérité ", boutons d'action, colonnes de tables) ; les externaliserPerformanceProfilage profvis du démarrage (~20 s) et des recalculs df_f() ; différer le chargement des packages secondaires ; mettre en cache les réactifs coûteuxDocumentationCompléter NUTRITION_METHODS.md (excellent socle) par un README d'installation, une DESCRIPTION + renv et des vignettes par moduleJournalisationCentraliser le journal (option shiny.error existante) avec rotation ; tracer les actions utilisateur (l'Audit Trail interne existe - le réparer en P0)Cohérence " À propos "L'onglet annonce 37 onglets, l'application en compte 40 ; mettre à jour et vérifier les dépendances listéesTableau 8 - P3 : consolidation à moyen terme
-8. Évolutions recommandées (au-delà du corrective)
-? Unifier la cartographie : trois couches (v2, pro, expert) et cinq moteurs se recouvrent ; définir UN pipeline carto (données ? agrégation ? fond GADM ? Leaflet ? export) et déprécier les autres.
-? Mode démonstration intégré : le CSV démo existe (demo_smart_data.csv) mais aucun bouton " charger les données de démonstration " n'est câblé dans l'UI ; l'ajouter améliorerait radicalement l'onboarding (et les tests automatisés).
-? Assistant IA : une fois le bouton réaffiché (A6), prévoir le mode dégradé sans clé API (message déjà présent) ; tester le chemin fallback OpenAI et le cache RAG (64 entrées chargées au démarrage).
-? Gouvernance des 40 onglets : regrouper visuellement (favoris par profil d'utilisateur), la sidebar est déjà longue ; envisager un mode " Simplifié / Expert ".
-9. Annexes
-9.1 Environnement de test de l'audit
-? Serveur Linux Debian 13 (conteneur isolé), R 4.5.3 " Reassured Assimilator " (2026-03-11), installé via conda-forge + CRAN ; ~60 packages (shiny 1.14, shinydashboard, sf, leaflet, plotly, tidyverse, sodium, shinyauthr, FactoMineR, spdep, etc.).
-? Lancement : shiny::runApp("app_v2_final.R", port = 4567) depuis le dossier projet, sans renv (binaires Windows non utilisables), sans .RData ni .Rprofile.
-? Comptes de test activés par NUTRI_ADMIN_PASSWORD_HASH / 
-NUTRI_ANALYSTE_PASSWORD_HASH / NUTRI_LECTEUR_PASSWORD_HASH (empreintes sodium générées pour l'audit).
-? Navigation automatisée par navigateur headless (Chromium) ; inspection DOM, comptage .shiny-output-error visibles, journal serveur analysé après chaque étape.
-9.2 Scénario de reproduction du diagnostic
-1. Lancer : Rscript -e 'shiny::runApp("app_v2_final.R", port=4567)'
-2. Ouvrir http://127.0.0.1:4567 - écran de connexion (comptes à activer avant)
-3. Se connecter en admin ; charger demo_smart_data.csv (sidebar)
-4. Visiter les 40 onglets ; relever les .shiny-output-error visibles
-5. Comparer avec le journal serveur : grep 'Warning: Error' run_test.log
-6. Vérifier : bouton IA absent ; pas de badge utilisateur ni Déconnexion
-9.3 Registre des preuves (extraits du journal serveur)
-Warning: Error in stats_complete: could not find function "stats_complete" Warning: Error in name2int: You specified the columns: Sévérité,   but the column names of the data are Stratification, Groupe, Indicateur,
-  N, n_pos, Prév. (%), IC95 bas (%), IC95 haut (%)
-Warning: Error in validateStatus: Invalid status: navy. Valid statuses are:   primary, success, info, warning, danger.
-Warning: Error in render_kpi_card: could not find function "render_kpi_card"  (x4)
-Warning: Error in switch: EXPR must be a length 1 vector  (observer ODK) Warning: Error in .getReactiveEnvironment()$currentContext: Operation not   allowed without an active reactive context.
-[api] ? Aucune clé API configurée (attendu sans NUTRI_GEMINI_API_KEY)
-Ces lignes correspondent exactement aux anomalies A1 à A9 du registre ; les numéros de fichiers et de lignes cités tout au long du rapport ont été vérifiés dans le code source transmis.
-
-
-
-
-
-
-
-
-
-
-
-
-NutriAnalysis Pro - Audit technique et plan d'amélioration
-
-NutriAnalysis Pro - Audit technique et plan d'amélioration
-
-Page 1
-
-Page 1
-
-NutriAnalysis Pro - Audit technique et plan d'amélioration
-
-Page 1
-
