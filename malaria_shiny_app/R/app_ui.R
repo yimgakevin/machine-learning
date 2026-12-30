@@ -93,8 +93,8 @@ app_ui <- function(request) {
         .login-fields .form-control:focus { border-color: #079587; box-shadow: 0 0 0 4px rgba(7,149,135,.13); }
         .login-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 3px 0 24px; }
         .login-options .material-switch { margin: 0; color: #59707c; font-size: 13px; }
-        .login-options a, .login-access-request a { color: #087f74; font-size: 13px; font-weight: 700; text-decoration: none; }
-        .login-options a:hover, .login-access-request a:hover { color: #045f58; text-decoration: underline; }
+        .login-access-request a { color: #087f74; font-size: 13px; font-weight: 700; text-decoration: none; }
+        .login-access-request a:hover { color: #045f58; text-decoration: underline; }
         .login-submit.btn {
           width: 100%; height: 52px; border: 0; border-radius: 11px; background: #087f74; color: #fff;
           font-size: 15px; font-weight: 750; box-shadow: 0 10px 20px rgba(8,127,116,.22); transition: transform .2s, background .2s;

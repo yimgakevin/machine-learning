@@ -415,8 +415,6 @@ mod_predictions_server <- function(id, df) {
               # Tab 3 : Métriques détaillées
               shiny::tabPanel(
                 shiny::tagList(shiny::icon("list-check"), " Métriques"),
-                shiny::uiOutput(ns("performance_metrics")),
-                shiny::hr(),
                 shiny::plotOutput(
                   ns("plot_importance_senior"), height = "400px"
                 )

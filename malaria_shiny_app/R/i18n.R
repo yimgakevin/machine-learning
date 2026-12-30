@@ -67,7 +67,6 @@ I18N_EN <- c(
   "login.mot_de_passe"     = "Password",
   "login.ph_mdp"           = "Enter your password",
   "login.souvenir"         = "Remember me",
-  "login.oublie"           = "Forgot password?",
   "login.connecter"        = "Sign in",
   "login.pas_acces"        = "No account yet?",
   "login.demander"         = "Request access",
