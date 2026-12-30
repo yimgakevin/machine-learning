@@ -53,8 +53,7 @@ mod_authentification_ui <- function(id) {
             ),
             shiny::div(
               class = "login-options",
-              shinyWidgets::materialSwitch(ns("remember_me"), "Se souvenir de moi", value = FALSE, status = "primary"),
-              shiny::actionLink(ns("link_forgot"), "Mot de passe oublié ?")
+              shinyWidgets::materialSwitch(ns("remember_me"), "Se souvenir de moi", value = FALSE, status = "primary")
             ),
             shiny::actionButton(
               ns("btn_login"), shiny::tagList("Se connecter", shiny::icon("arrow-right")),
