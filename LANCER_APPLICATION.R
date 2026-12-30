@@ -69,9 +69,9 @@ cat(paste0("┌─ Étape 3/5 : Chargement des modules R ", strrep("─", 32), "
 .ordre <- c(
   "globals.R", "app_config.R", "utils.R", "utils_ux.R",
   "db_utils.R", "data_dictionary.R", "config_logging.R",
-  "agent_v4.R", "utils_metrics.R", "utils_performance.R",
+  "agent_v4.R", "utils_metrics.R",
   "utils_surveillance.R", "utils_tes_advanced.R", "utils_ts_analysis.R",
-  "utils_data_adapter.R", "utils_wcag.R", "mod_predictions.R",
+  "utils_data_adapter.R", "mod_predictions.R",
   "mod_risque.R", "mod_anomalies.R", "mod_survie.R", "mod_cox.R",
   "mod_climat.R", "mod_simulation.R", "mod_epidemio.R",
   "mod_forecast.R", "mod_indicateurs_oms.R", "mod_tes.R",

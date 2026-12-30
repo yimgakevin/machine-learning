@@ -681,17 +681,6 @@ mod_agent_ia_server <- function(id, r_data = shiny::reactive(NULL), rv_global = 
 # Helpers internes
 # =============================================================================
 
-# Badge coloré selon le score de validation
-private_score_badge <- function(score) {
-  score  <- score %||% 0
-  pct    <- round(score * 100)
-  color  <- if (score >= 0.8) "#1C9950" else if (score >= 0.6) "#D37C00" else "#c0392b"
-  shiny::span(
-    class = "score-badge",
-    style = sprintf("background:%s20; color:%s; border:1px solid %s;", color, color, color),
-    paste0("Score : ", pct, "%")
-  )
-}
 
 # Scroll automatique vers le bas du chat
 shinyjs_scroll_bottom <- function(session, container_id) {

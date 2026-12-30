@@ -67,11 +67,8 @@ reference:
     desc: Fonctions utilitaires
     contents:
       - starts_with("fmt_")
-      - starts_with("couleur_")
       - stats_desc
       - test_normalite
-      - kpis_vides
-      - palette_carte
   
   - title: Dashboard Modules
     desc: Modules du dashboard

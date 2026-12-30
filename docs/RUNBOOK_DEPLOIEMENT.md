@@ -248,4 +248,4 @@ service.
 - [ ] Sauvegarde nocturne planifiée, rotation réglée, copie hors site
 - [ ] Restauration exercée une fois sur la cible, chronométrée
 - [ ] Recette bout-en-bout sur des données réelles volumineuses, plusieurs utilisateurs simultanés
-- [ ] Décision prise sur le pilote V2 (le retirer, ou le maintenir comme présentation séparée)
+- [x] Pilote V2 retiré (code `R/v2/`, `app_v2.R`, `shiny_v2.css`, `tailwind_v2.css`) — seul le chargement Shiny principal est maintenu

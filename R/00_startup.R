@@ -19,7 +19,7 @@ packages_requis <- c(
   "DBI", "duckdb",
   # Utilitaires
   "digest", "logger", "glue", "scales", "RColorBrewer",
-  "cachem", "rlang",
+  "rlang",
   # Asynchrone
   "future", "promises",
   # Statistiques / ML (optionnels mais utilisés)
@@ -51,27 +51,23 @@ logger::log_info("=== Malaria AI Decision System — Démarrage ===")
 # ORDRE IMPÉRATIF :
 #   a) utils.R           → %||%, fmt_*, stats_desc, etc.  (aucune dépendance)
 #   b) utils_ux.R        → make_waiter, notify_*, validate_data
-#   c) utils_performance.R → cache, bench_log, calculer_kpis
-#   d) utils_metrics.R   → métriques ML (appelle calculer_metriques défini plus bas)
-#   e) utils_ts_analysis.R → fonctions TS (ACF, STL, diagnostics résidus...)
-#   f) utils_surveillance.R → Farrington, CUSUM, canal OMS, GLM Poisson/NB...
-#   g) utils_missing_functions.R → validate_data, calculer_metriques, get_config_module_defaut
-#   h) utils_etudes.R    → fonctions épidémiologiques (ic_wilson, OR, McNemar...)
-#   i) utils_data_adapter.R → adapter_donnees, harmoniser_colonnes...
-#   j) utils_tes_advanced.R → KPIs TES avancés
-#   k) utils_wcag.R      → accessibilité
-#   l) utils_notifications.R → fonctions notification complémentaires
-#   m) validation_module.R → mod_validation_status_ui/server
-#   n) data_dictionary.R → normaliser_noms_colonnes, detecter_type_donnees...
-#   o) data_profiler.R   → profiler_dataset, mod_data_profiler_*
-#   p) db_utils.R        -> open_db, initialize_schema, requeter_cas...
-#   q) agent_v4.R        -> SuperAgentV4 (Gemini)
+#   c) utils_metrics.R   → métriques ML (appelle calculer_metriques défini plus bas)
+#   d) utils_ts_analysis.R → fonctions TS (ACF, STL, diagnostics résidus...)
+#   e) utils_surveillance.R → Farrington, CUSUM, canal OMS, GLM Poisson/NB...
+#   f) utils_missing_functions.R → validate_data, calculer_metriques, get_config_module_defaut
+#   g) utils_etudes.R    → fonctions épidémiologiques (ic_wilson, OR, McNemar...)
+#   h) utils_data_adapter.R → adapter_donnees, harmoniser_colonnes...
+#   i) utils_tes_advanced.R → KPIs TES avancés
+#   j) validation_module.R → mod_validation_status_ui/server
+#   k) data_dictionary.R → normaliser_noms_colonnes, detecter_type_donnees...
+#   l) data_profiler.R   → profiler_dataset
+#   m) db_utils.R        -> open_db, initialize_schema, requeter_cas...
+#   n) agent_v4.R        -> SuperAgentV4 (Gemini)
 
 fichiers_utils <- c(
   # ── Fondations ────────────────────────────────────────────────────────────
   "utils.R",
   "utils_ux.R",
-  "utils_performance.R",
   # ── Métriques & analyses ─────────────────────────────────────────────────
   "utils_metrics.R",
   "utils_ts_analysis.R",
@@ -83,8 +79,6 @@ fichiers_utils <- c(
   "dictionnaire_donnees.R",
   "utils_data_adapter.R",
   "utils_tes_advanced.R",
-  "utils_wcag.R",
-  "utils_notifications.R",
   # ── Modules infrastructure ───────────────────────────────────────────────
   "validation_module.R",
   "data_dictionary.R",
@@ -114,32 +108,13 @@ for (f in fichiers_utils) {
   }
 }
 
-# ── 4. Chargement des modules Shiny ───────────────────────────────────────────
-charger_modules <- function(dossier = "R") {
-  fichiers <- list.files(
-    path       = dossier,
-    pattern    = "^mod_.*\\.R$",
-    full.names = TRUE
-  )
-  for (f in fichiers) {
-    tryCatch(
-      source(f, encoding = "UTF-8", local = FALSE),
-      error = function(e) logger::log_error("Erreur module {basename(f)}: {e$message}")
-    )
-    logger::log_info("✓ Module : {basename(f)}")
-  }
-  invisible(NULL)
-}
-
-# ── 5. Vérification post-chargement ──────────────────────────────────────────
+# ── 4. Vérification post-chargement ──────────────────────────────────────────
 fonctions_critiques <- c(
   # UX
   "make_waiter", "notify_ok", "notify_warn", "notify_error",
   "%||%", "validate_data",
   # Métriques
   "calculer_metriques", "calculer_metriques_classification",
-  # Cache
-  "vider_cache", "with_cache",
   # DB
   "open_db", "initialize_schema", "requeter_cas",
   # Validation modules

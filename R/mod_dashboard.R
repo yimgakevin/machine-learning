@@ -708,7 +708,7 @@ mod_dashboard_server <- function(id, df, alertes = NULL, rv_global = NULL, con =
     }, server = TRUE)
 
     # ── Bouton Imprimer / PDF (impression navigateur de la vue courante) ───
-    shiny::observeEvent(input$btn_print, shiny::runjs("window.print();"))
+    shiny::observeEvent(input$btn_print, shinyjs::runjs("window.print();"))
 
     # ── EXPORTS CSV / EXCEL ─────────────────────────────────────────────────
     output$dl_csv <- shiny::downloadHandler(

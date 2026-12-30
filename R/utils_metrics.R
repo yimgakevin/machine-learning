@@ -4,30 +4,6 @@
 # Malaria AI Decision System — "Senior Data Scientist Level"
 # =============================================================================
 
-#' Calcule l'ensemble des métriques de régression (incluant Inférence)
-#' @param model Objet modèle (lm, glm) — Optionnel si y_actual/y_pred fournis
-#' @return data.frame
-#' @export
-calculer_metriques_regression <- function(y_actual, y_pred, y_train = NULL, freq = 1L, n_params = NULL, model = NULL) {
-  # (Logique existante enrichie avec AIC/BIC si model fourni)
-  df_base <- calculer_metriques(y_actual, y_pred, y_train, freq, n_params)
-  
-  if (!is.null(model)) {
-    perf <- performance::model_performance(model)
-    df_expert <- data.frame(
-      metrique = c("AIC", "BIC", "Log-Likelihood", "Deviance", "RMSE (Train)"),
-      valeur = round(c(perf$AIC %||% NA, perf$BIC %||% NA, perf$Log_Lik %||% NA, perf$Deviance %||% NA, perf$RMSE %||% NA), 4),
-      categorie = "Inférence / Expert",
-      sens = "↓ min",
-      stringsAsFactors = FALSE
-    )
-    df_base <- rbind(df_base, df_base[0,]) # ensure structure
-    # On merge ou bind proprement
-    df_res <- dplyr::bind_rows(df_base, df_expert)
-    return(df_res)
-  }
-  df_base
-}
 
 #' Calcule les métriques de CLASSIFICATION (Binaire) — Senior Level
 #' @param y_actual Vecteur binaire (0/1)
@@ -93,20 +69,6 @@ plot_roc_senior <- function(y_actual, y_prob) {
                   x = "Spécificité", y = "Sensibilité")
 }
 
-#' Matrice de Confusion interactive stylisée
-#' @export
-plot_confusion_senior <- function(y_actual, y_prob, threshold = 0.5) {
-  y_pred <- factor(as.numeric(y_prob > threshold), levels = c(0, 1))
-  y_actual_f <- factor(y_actual, levels = c(0, 1))
-  cm <- as.data.frame(table(Real = y_actual_f, Predit = y_pred))
-  
-  ggplot2::ggplot(cm, ggplot2::aes(x = Predit, y = Real, fill = Freq)) +
-    ggplot2::geom_tile(color = "white") +
-    ggplot2::geom_text(ggplot2::aes(label = Freq), size = 8, color = "white", fontface = "bold") +
-    ggplot2::scale_fill_gradient(low = "#95a5a6", high = "#2c3e50") +
-    ggplot2::theme_minimal() +
-    ggplot2::labs(title = "Matrice de Confusion", subtitle = paste0("Seuil de décision : ", threshold))
-}
 
 #' Graphique de Calibration (Senior requirement)
 #' Vérifie si les probabilités prédites correspondent aux fréquences observées
@@ -126,7 +88,7 @@ plot_calibration_senior <- function(y_actual, y_prob) {
   
   ggplot2::ggplot(calib_df, ggplot2::aes(x = p_mean, y = y_rate)) +
     ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey") +
-    ggplot2::geom_line(color = "#2980b9", size = 1) +
+    ggplot2::geom_line(color = "#2980b9", linewidth = 1) +
     ggplot2::geom_point(ggplot2::aes(size = n), color = "#2980b9") +
     ggplot2::theme_minimal() +
     ggplot2::labs(title = "Courbe de Calibration",

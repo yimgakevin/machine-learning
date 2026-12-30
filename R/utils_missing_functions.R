@@ -1,7 +1,7 @@
 # =============================================================================
 # R/utils_missing_functions.R
 # Fonctions manquantes identifiées lors de l'audit du projet
-# À sourcer APRÈS utils_ux.R et utils_performance.R
+# À sourcer APRÈS utils_ux.R
 # Malaria AI Decision System
 # =============================================================================
 # Fonctions définies ici :
@@ -57,8 +57,7 @@ validate_data <- function(df,
 #' Calcule un ensemble complet de métriques de prévision
 #'
 #' Retourne un data.frame standardisé compatible avec \code{backtester()} dans
-#' \code{mod_forecast.R} et avec \code{calculer_metriques_regression()} dans
-#' \code{utils_metrics.R}.
+#' \code{mod_forecast.R}.
 #'
 #' Métriques calculées :
 #' \itemize{

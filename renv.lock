@@ -1471,6 +1471,11 @@
       "Maintainer": "Emil Hvitfeldt <emil.hvitfeldt@posit.co>",
       "Repository": "CRAN"
     },
+    "broom.helpers": {
+      "Package": "broom.helpers",
+      "Version": "1.23.0",
+      "Source": "Repository"
+    },
     "bs4Dash": {
       "Package": "bs4Dash",
       "Version": "2.3.5",
@@ -4422,6 +4427,11 @@
       "Maintainer": "Constantin Ahlmann-Eltze <artjom31415@googlemail.com>",
       "Repository": "CRAN"
     },
+    "ggstats": {
+      "Package": "ggstats",
+      "Version": "0.14.0",
+      "Source": "Repository"
+    },
     "ggtext": {
       "Package": "ggtext",
       "Version": "0.1.2",
@@ -5936,6 +5946,11 @@
         "graphics"
       ],
       "Repository": "CRAN"
+    },
+    "labelled": {
+      "Package": "labelled",
+      "Version": "2.16.1",
+      "Source": "Repository"
     },
     "later": {
       "Package": "later",

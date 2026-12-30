@@ -1497,29 +1497,3 @@ detecter_type_donnees <- function(df) {
 }
 
 
-#' Génère un rapport de mapping des colonnes
-#' @param df_original Dataframe original
-#' @param df_normalise Dataframe normalisé
-#' @return Dataframe de rapport
-#' @export
-generer_rapport_mapping <- function(df_original, df_normalise) {
-  noms_orig <- names(df_original)
-  noms_norm <- names(df_normalise)
-  dict <- get_malaria_data_dictionary()
-
-  data.frame(
-    colonne_originale    = noms_orig,
-    colonne_standardisee = noms_norm,
-    a_ete_reconnue = noms_orig != noms_norm |
-      noms_norm %in% sapply(dict, function(x) x$standard),
-    description = sapply(noms_norm, function(nom) {
-      for (v in dict) if (v$standard == nom) return(v$description)
-      NA_character_
-    }),
-    source = sapply(noms_norm, function(nom) {
-      for (v in dict) if (v$standard == nom) return(v$source)
-      NA_character_
-    }),
-    stringsAsFactors = FALSE
-  )
-}

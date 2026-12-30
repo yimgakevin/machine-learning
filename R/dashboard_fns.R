@@ -176,14 +176,6 @@ dash_deces <- function(v) {
   res
 }
 
-#' Compte des valeurs égales à `val` : NA_integer_ si absent ou tout NA
-#' @noRd
-dash_compte_bin <- function(x, val = 1) {
-  if (is.null(x)) return(NA_integer_)
-  v <- suppressWarnings(as.numeric(x))
-  if (length(v) == 0 || all(is.na(v))) return(NA_integer_)
-  as.integer(sum(!is.na(v) & v == val))
-}
 
 #' Classe d'âge OMS mutuellement exclusives (0-11m, 12-23m, 24-59m, 5-14, 15-24, 25-49, 50+)
 #' @noRd
@@ -247,15 +239,6 @@ dash_kpi_card <- function(valeur, intitule, icone, couleur,
   )
 }
 
-#' Graphique vide élégant (données absentes / filtres sans résultat)
-#' @noRd
-dash_vide <- function(message = "Aucune donnée pour les filtres sélectionnés") {
-  shiny::div(
-    class = "dsk-vide",
-    shiny::icon("chart-simple", style = "font-size:34px;color:#b0bec5;"),
-    shiny::p(message, style = "color:#78909c;margin:8px 0 0;")
-  )
-}
 
 #' Graphique plotly vide (message explicite) pour les sorties renderPlotly
 #' @noRd
@@ -280,32 +263,3 @@ dash_fmt <- function(x, digits = 0) {
           digits = digits)
 }
 
-# ── Résolution des fonctions de transformation bslib ──────────────────────
-# shiny::tabsetPanel (shiny >= 1.8, basé bslib) insère des FONCTIONS dans les
-# enfants des tags (transformations différées selon le thème). Dans un
-# renderUI, la sérialisation Shiny ne les résout pas toujours, ce qui
-# provoque « cannot coerce type 'closure' to character » et un output figé.
-# Ce résolveur appelle ces fonctions avec le tag parent et remplace le
-# résultat dans l'arbre.
-#' @noRd
-dash_resoudre_transforms <- function(x) {
-  if (inherits(x, "shiny.tag.list") || (is.list(x) && !inherits(x, "shiny.tag"))) {
-    res <- lapply(x, dash_resoudre_transforms)
-    attrs <- attributes(x)
-    for (nm in setdiff(names(attrs), "names")) attr(res, nm) <- attrs[[nm]]
-    return(res)
-  }
-  if (inherits(x, "shiny.tag")) {
-    if (length(x$children) > 0) {
-      enfants <- lapply(x$children, function(ch) {
-        if (is.function(ch)) {
-          tryCatch(ch(x), error = function(e) NULL)
-        } else dash_resoudre_transforms(ch)
-      })
-      enfants <- Filter(function(e) !is.null(e), enfants)
-      x$children <- enfants
-    }
-    return(x)
-  }
-  x
-}

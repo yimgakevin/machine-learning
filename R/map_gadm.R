@@ -90,20 +90,6 @@ gadm_polygones <- function(gid0, niveau = "admin1", simplifier = 0.01) {
   x
 }
 
-#' Version non simplifiée (pour export GeoJSON haute fidélité)
-#' @export
-gadm_polygones_bruts <- function(gid0, niveau = "admin1") {
-  lv <- switch(niveau, admin1 = 1, admin2 = 2, admin3 = 3, admin4 = 4, 1)
-  cle <- paste0(gid0, "_L", lv, "_raw")
-  if (!is.null(.gadm_hi_env[[cle]])) return(.gadm_hi_env[[cle]])
-  f <- file.path("gadm_cache", paste0(gid0, "_L", lv, ".rds"))
-  if (!file.exists(f)) return(NULL)
-  x <- tryCatch(readRDS(f), error = function(e) NULL)
-  if (is.null(x)) return(NULL)
-  rownames(x) <- NULL
-  .gadm_hi_env[[cle]] <- x
-  x
-}
 
 #' Nom de la colonne d'identifiant/nom selon le niveau
 #' @export
@@ -166,11 +152,3 @@ attribuer_districts_polygones <- function(districts, polygone, cle_unite) {
 
 
 
-# clé position → district_id
-dd_key <- function(districts) {
-  dd <- districts[!is.na(districts$latitude) & !is.na(districts$longitude), ]
-  dd$cle_pos <- paste(round(dd$longitude, 2), round(dd$latitude, 2))
-  # dernier district par position (arbitraire mais stable)
-  u <- !duplicated(dd$cle_pos, fromLast = TRUE)
-  stats::setNames(dd$district_id[u], dd$cle_pos[u])
-}
