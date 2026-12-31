@@ -1,7 +1,8 @@
 # Exporte les données DuckDB en JSON statiques pour le frontend React
 # Usage: Rscript api/export_json.R
-.libPaths(c("renv/library/windows/R-4.5/x86_64-w64-mingw32", .libPaths()))
-setwd("C:/Users/Yimga kevin/Documents/malaria_shiny")
+.args <- commandArgs(trailingOnly = FALSE)
+.script <- sub("^--file=", "", .args[grep("^--file=", .args)])
+if (length(.script)) setwd(normalizePath(file.path(dirname(.script), "..")))
 library(jsonlite)
 library(dplyr)
 library(duckdb)
@@ -91,7 +92,7 @@ dist <- DBI::dbGetQuery(con, "
   FROM cas_paludisme c
   LEFT JOIN ref_districts r ON c.district_id = r.district_id
   WHERE c.valide = TRUE
-  GROUP BY c.district_nom, region_nom
+  GROUP BY c.district_nom, COALESCE(c.region_nom, r.region_nom)
   ORDER BY cas DESC")
 to_json_file(dist, "districts.json")
 

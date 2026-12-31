@@ -62,7 +62,7 @@ DOCUMENTATION CRÉÉE
    → Hiérarchie namespace expliquée
    → Points à surveiller
 
-4. GUIDE_LANCEMENT_V2.md
+4. docs/RUNBOOK_DEPLOIEMENT.md
    → Comment lancer l'application
    → Identifiants de test
    → Checklist post-lancement
@@ -79,20 +79,14 @@ DOCUMENTATION CRÉÉE
 SCRIPTS DE VALIDATION
 ================================================================================
 
-1. VALIDATION_ARCHITECTURE.R
+1. tests/testthat
    • Vérifie la cohérence de l'architecture
-   • Contrôle les appels de modules
-   • Résultat: ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
-
-2. TEST_MODULES.R
-   • Charge tous les modules
-   • Vérifie UI/Server pour chaque module
+   • Charge tous les modules et vérifie UI/Server pour chacun
    • Teste les appels dans app_server.R et mod_authentification.R
-   • Résultat: ✓✓✓ TOUS LES TESTS PASSÉS ✓✓✓
+   • Résultat: tous les tests passent (0 échec)
 
 EXÉCUTION:
-   source("VALIDATION_ARCHITECTURE.R")
-   source("TEST_MODULES.R")
+   pkgload::load_all("."); testthat::test_dir("tests/testthat")
 
 ================================================================================
 HIÉRARCHIE D'IDS AVANT/APRÈS
@@ -142,8 +136,7 @@ Infrastructure:
   [✓] Bloc observe() implémenté
 
 Validation:
-  [✓] VALIDATION_ARCHITECTURE.R passe
-  [✓] TEST_MODULES.R passe
+  [✓] tests/testthat passe
   [✓] Aucun appel de module au mauvais niveau
   [✓] Tous les modules ont UI et Server
 
@@ -151,27 +144,21 @@ Documentation:
   [✓] START_HERE.md créé
   [✓] RESUME_RESTRUCTURATION.md créé
   [✓] ARCHITECTURE_RESTRUCTUREE.md créé
-  [✓] GUIDE_LANCEMENT_V2.md créé
+  [✓] docs/RUNBOOK_DEPLOIEMENT.md créé
   [✓] COMPARAISON_AVANT_APRES.md créé
 
 ================================================================================
 PROCHAINES ÉTAPES
 ================================================================================
 
-1. VALIDER
+1. VALIDER ET TESTER
    $ R
-   > source("VALIDATION_ARCHITECTURE.R")
-   Attendu: ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
+   > pkgload::load_all("."); testthat::test_dir("tests/testthat")
+   Attendu: tous les tests passent (0 échec)
 
-2. TESTER
+2. LANCER
    $ R
-   > source("TEST_MODULES.R")
-   Attendu: ✓✓✓ TOUS LES TESTS PASSÉS ✓✓✓
-
-3. LANCER
-   $ R
-   > library(malaria_shiny)
-   > run_app()
+   > shiny::runApp("app.R")
    
    Attendu:
    • Page login s'affiche
@@ -180,12 +167,12 @@ PROCHAINES ÉTAPES
    • "Données" → "Import multi-sources" visible et fonctionnel
    • Tous les onglets accessibles
 
-4. TESTER L'IMPORT
+3. TESTER L'IMPORT
    • Aller dans "Données" → "Import multi-sources"
    • Vérifier tous les onglets (Fichier, KoBoToolbox, etc.)
    • Essayer d'importer un fichier CSV test
 
-5. DÉPLOYER
+4. DÉPLOYER
    • Après validation complète
    • Commiter les changements: git commit -m "Restructuration Shiny complète"
    • Déployer en production
@@ -227,7 +214,7 @@ Module n'apparaît pas après login
 → Vérifier que mod_xxx_server() est appelé dans le bloc observe()
 
 App ne démarre pas
-→ Lancer: source("VALIDATION_ARCHITECTURE.R")
+→ Lancer: pkgload::load_all("."); testthat::test_dir("tests/testthat")
 
 Erreur de connexion BD
 → Vérifier que con est passé en paramètre
@@ -263,7 +250,7 @@ RESSOURCES
 3. COMPARAISON_AVANT_APRES.md
    → Tableaux et code complet avant/après
 
-4. GUIDE_LANCEMENT_V2.md
+4. docs/RUNBOOK_DEPLOIEMENT.md
    → Comment tester et lancer l'application
 
 5. RESUME_RESTRUCTURATION.md

@@ -19,23 +19,17 @@ Lire dans cet ordre:
 1. **Ce fichier** — Vue d'ensemble (vous êtes ici)
 2. **RESUME_RESTRUCTURATION.md** — Explique les changements techniques
 3. **ARCHITECTURE_RESTRUCTUREE.md** — Guide complet de la nouvelle architecture
-4. **GUIDE_LANCEMENT_V2.md** — Comment lancer et tester l'app
+4. **docs/RUNBOOK_DEPLOIEMENT.md** — Comment lancer et tester l'app
 
 ---
 
 ## 🧪 Tests
 
-### Validation automatique
+### Validation et tests des modules
 ```r
-source("VALIDATION_ARCHITECTURE.R")
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 ```
-**Attendu:** ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
-
-### Test des modules
-```r
-source("TEST_MODULES.R")
-```
-**Attendu:** ✓✓✓ TOUS LES TESTS PASSÉS ✓✓✓
+**Attendu:** tous les tests passent (0 échec)
 
 ---
 
@@ -43,13 +37,12 @@ source("TEST_MODULES.R")
 
 ### Étape 1: Valider
 ```r
-source("VALIDATION_ARCHITECTURE.R")
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 ```
 
 ### Étape 2: Lancer
 ```r
-library(malaria_shiny)
-run_app()
+shiny::runApp("app.R")
 ```
 
 ### Étape 3: Tester
@@ -64,8 +57,7 @@ run_app()
 
 Avant de considérer la restructuration comme complète, vérifiez:
 
-- [ ] `VALIDATION_ARCHITECTURE.R` passe avec succès
-- [ ] `TEST_MODULES.R` passe avec succès
+- [ ] `tests/testthat` passe avec succès
 - [ ] L'app démarre sans erreur
 - [ ] Login fonctionne
 - [ ] Dashboard s'affiche après connexion
@@ -128,10 +120,10 @@ app_server                          (Initialization)
 
 ```r
 # 1. Valider
-source("VALIDATION_ARCHITECTURE.R")
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 
 # 2. Si erreur, voir le message
-# 3. Consulter GUIDE_LANCEMENT_V2.md section "Dépannage"
+# 3. Consulter docs/RUNBOOK_DEPLOIEMENT.md section "Dépannage"
 ```
 
 ### Module n'apparaît pas
@@ -214,9 +206,8 @@ malaria_shiny/
 ├── START_HERE.md                       ← Vous êtes ici
 ├── RESUME_RESTRUCTURATION.md           ← Détails techniques
 ├── ARCHITECTURE_RESTRUCTUREE.md        ← Guide complet
-├── GUIDE_LANCEMENT_V2.md              ← Comment lancer
-├── VALIDATION_ARCHITECTURE.R           ← Auto-validation
-└── TEST_MODULES.R                      ← Test complet
+├── docs/RUNBOOK_DEPLOIEMENT.md          ← Comment lancer
+└── tests/testthat/                     ← Auto-validation et tests des modules
 ```
 
 ---
@@ -225,7 +216,7 @@ malaria_shiny/
 
 - Modifiez `mod_authentification.R` → Rechargez le code
 - Hésitant? Lisez `ARCHITECTURE_RESTRUCTUREE.md`
-- Besoin de dépanner? Consultez `GUIDE_LANCEMENT_V2.md`
+- Besoin de dépanner? Consultez `docs/RUNBOOK_DEPLOIEMENT.md`
 - Curieux? Regardez les lignes 250+ de `mod_authentification.R`
 
 ---
@@ -252,6 +243,6 @@ malaria_shiny/
 
 ---
 
-**👉 Commencez par:** Lancer `VALIDATION_ARCHITECTURE.R`
+**👉 Commencez par:** exécuter `tests/testthat`
 
 Bonne chance! 🎉

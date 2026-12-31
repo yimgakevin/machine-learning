@@ -29,10 +29,10 @@ Contenu :
 
 Copiez cette commande dans la console R et exécutez-la :
 
-    source("LANCER_APPLICATION.R")
+    shiny::runApp("app.R")
 
 OU directement depuis le menu RStudio :
-    • Code → Source → LANCER_APPLICATION.R
+    • Code → Source → app.R
 
 
 ⏱️ TEMPS ATTENDUS
@@ -83,7 +83,7 @@ Si tous les points passent : ✓ APPLICATION FONCTIONNELLE
 
 Si vous avez besoin de relancer sans recharger tous les packages :
 
-    runApp(run_app(), host = "127.0.0.1", port = 5898, launch.browser = TRUE)
+    shiny::runApp("app.R", host = "127.0.0.1", port = 5898, launch.browser = TRUE)
 
 Pour arrêter l'application :
     • Cliquez sur le bouton STOP dans RStudio
@@ -99,7 +99,7 @@ Si vous rencontrez une erreur, d'abord :
 1. Vérifiez les logs dans la console R
 2. Lancez le script de validation :
    
-   source("VALIDATE_SETUP.R")
+   pkgload::load_all("."); testthat::test_dir("tests/testthat")
 
 3. Vérifiez la base de données manuellement :
 
@@ -121,6 +121,6 @@ Pour plus de détails, consultez :
 
                     👉 PRÊT ? Collez et exécutez :
 
-                        source("LANCER_APPLICATION.R")
+                        shiny::runApp("app.R")
 
 ═══════════════════════════════════════════════════════════════════════════

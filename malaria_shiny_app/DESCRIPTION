@@ -127,6 +127,7 @@ Suggests:
     bench (>= 1.1.0),
     surveillance (>= 1.22.0),
     INLA,
-    mailR
+    mailR,
+    plumber (>= 1.2.0)
 VignetteBuilder: knitr
 Language: fr

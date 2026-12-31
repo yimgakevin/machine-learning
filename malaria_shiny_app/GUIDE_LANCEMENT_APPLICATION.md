@@ -11,7 +11,7 @@
 ### Option 1 : Lancement Direct (Recommandé)
 
 ```r
-source("LANCER_APPLICATION.R")
+shiny::runApp("app.R")
 ```
 
 **Durée estimée** : 30-60 secondes  
@@ -94,7 +94,7 @@ Après le lancement, explorez les fonctionnalités principales :
 **Solution 1 :** Vérifiez les erreurs de module
 ```r
 # Rerun avec détail des erreurs
-source("LANCER_APPLICATION.R")
+shiny::runApp("app.R")
 ```
 
 **Solution 2 :** Testez la BD manuellement
@@ -116,7 +116,7 @@ install.packages("plotly")
 **Cause probable** : Cache applicatif vide ou requête non optimisée
 ```r
 # Relancer le script de lancement
-source("LANCER_APPLICATION.R")
+shiny::runApp("app.R")
 ```
 
 ### Problème : Erreur DuckDB
@@ -238,7 +238,7 @@ cache_models <- TRUE
 
 - **Documentation** : Voir `README.md` et guides dans le repo
 - **Issues** : Consultez les logs dans le dossier `logs/`
-- **Tests** : Lancez `VALIDATE_SETUP.R` pour un diagnostic complet
+- **Tests** : Lancez `tests/testthat` pour un diagnostic complet
 
 ---
 

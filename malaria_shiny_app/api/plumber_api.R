@@ -12,28 +12,41 @@ library(lubridate)
 library(duckdb)
 library(DBI)
 
+# Racine du projet (plumber peut changer le répertoire courant vers api/)
+.find_project_root <- function(start = getwd()) {
+  d <- normalizePath(start, winslash = "/", mustWork = FALSE)
+  repeat {
+    if (file.exists(file.path(d, "R", "mod_epidemio.R"))) return(d)
+    parent <- dirname(d)
+    if (identical(parent, d)) break
+    d <- parent
+  }
+  stop("Racine du projet introuvable depuis : ", start)
+}
+.app_root <- .find_project_root()
+
 # Sourcing des algorithmes épidémiologiques (réutilisés depuis les modules)
-source('C:/Users/Yimga kevin/Documents/malaria_shiny/R/mod_epidemio.R', local = FALSE)
+source(file.path(.app_root, "R", "mod_epidemio.R"), local = FALSE)
 
 # ── Connexion DuckDB (partagée entre les requêtes) ──────────────────────────
 .app_con <- NULL
 
 #* @filter cors
 function(req, res) {
-  res('Access-Control-Allow-Origin', '*')
-  if (req == 'OPTIONS') {
-    res('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    res('Access-Control-Allow-Headers', 'Content-Type')
-    res <- 200
+  res$setHeader("Access-Control-Allow-Origin", "*")
+  if (identical(req$REQUEST_METHOD, "OPTIONS")) {
+    res$setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+    res$setHeader("Access-Control-Allow-Headers", "Content-Type")
+    res$status <- 200L
     return(list())
   }
   plumber::forward()
 }
 
-#* @filter
+#* @filter db
 function(req, res) {
   if (is.null(.app_con) || !DBI::dbIsValid(.app_con)) {
-    db_path <- file.path("data", "malaria.duckdb")
+    db_path <- file.path(.app_root, "data", "malaria.duckdb")
     dir.create(dirname(db_path), showWarnings = FALSE, recursive = TRUE)
     .app_con <<- DBI::dbConnect(duckdb::duckdb(), db_path, read_only = TRUE)
   }
@@ -47,7 +60,7 @@ to_json <- function(d) {
   for (col in date_cols) {
     d[[col]] <- as.character(d[[col]])
   }
-  jsonlite::toJSON(d, na = "null", auto_unbox = FALSE, digits = NA)
+  jsonlite::toJSON(d, na = "null", auto_unbox = TRUE, digits = NA)
 }
 
 # ── Helper : parsing des dates depuis query params ──────────────────────────
@@ -85,12 +98,16 @@ function(req, res) {
 #* @serializer contentType list(type="application/json; charset=utf-8")
 #* @get /api/cas
 function(req, res,
-         date_debut = NULL, date_fin = NULL, district = NULL) {
+         date_debut = "", date_fin = "", district = "") {
   d <- DBI::dbGetQuery(.app_con,
-    "SELECT c.*, COALESCE(c.region_nom, r.region_nom) AS region_nom,
+    "SELECT c.id, c.date, c.district_id, c.district_nom,
+            COALESCE(c.region_nom, r.region_nom) AS region_nom,
             COALESCE(c.latitude, r.latitude) AS latitude,
             COALESCE(c.longitude, r.longitude) AS longitude,
-            COALESCE(c.population_totale, r.population_totale) AS population_totale
+            COALESCE(c.population_totale, r.population_totale) AS population_totale,
+            c.cas_confirmes, c.cas_testes, c.cas_hospitalises, c.deces,
+            c.guerisons, c.tpr, c.incidence_pour_1000, c.sexe, c.age_groupe,
+            c.espece_plasmodium, c.date_import, c.source, c.valide
      FROM cas_paludisme c
      LEFT JOIN ref_districts r ON c.district_id = r.district_id
      WHERE c.valide = TRUE")
@@ -116,6 +133,8 @@ function(req, res,
 #* @serializer contentType list(type="application/json; charset=utf-8")
 #* @get /api/epidemio/incidence
 function(req, res, granularite = "week", var = "cas_confirmes") {
+  var <- match.arg(var, c("cas_confirmes", "cas_testes", "deces",
+                          "cas_hospitalises", "tpr"))
   d <- DBI::dbGetQuery(.app_con,
     "SELECT date, cas_confirmes, cas_testes, deces, cas_hospitalises, tpr
      FROM cas_paludisme WHERE valide = TRUE")
@@ -124,11 +143,13 @@ function(req, res, granularite = "week", var = "cas_confirmes") {
 
   d |>
     dplyr::mutate(
-      periode = dplyr::case_when(
-        granularite == "day"   ~ as.character(date),
-        granularite == "month" ~ format(date, "%Y-%m"),
-        TRUE                   ~ format(date, "%G-W%V")
-      )
+      periode = if (identical(granularite, "day")) {
+        as.character(date)
+      } else if (identical(granularite, "month")) {
+        format(date, "%Y-%m")
+      } else {
+        format(date, "%G-W%V")
+      }
     ) |>
     dplyr::group_by(periode) |>
     dplyr::summarise(
@@ -191,8 +212,11 @@ function(req, res) {
     FROM cas_paludisme c
     LEFT JOIN ref_districts r ON c.district_id = r.district_id
     WHERE c.valide = TRUE
-    GROUP BY c.district_id, c.district_nom, region_nom,
-             latitude, longitude, population_totale
+    GROUP BY c.district_id, c.district_nom,
+             COALESCE(c.region_nom, r.region_nom),
+             COALESCE(c.latitude, r.latitude),
+             COALESCE(c.longitude, r.longitude),
+             COALESCE(c.population_totale, r.population_totale)
     ORDER BY cas DESC")
   to_json(d)
 }

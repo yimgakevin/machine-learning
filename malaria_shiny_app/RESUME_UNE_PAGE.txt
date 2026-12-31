@@ -44,27 +44,24 @@
 │ RESUME_RESTRUCTURATION.md      Détails techniques (15 min)                │
 │ ARCHITECTURE_RESTRUCTUREE.md   Guide complet (20 min)                     │
 │ COMPARAISON_AVANT_APRES.md     Avant/Après code (15 min)                  │
-│ GUIDE_LANCEMENT_V2.md          Comment lancer (10 min)                    │
+│ docs/RUNBOOK_DEPLOIEMENT.md    Comment lancer (10 min)                    │
 │ RESTRUCTURATION_COMPLETE.txt   Synthèse finale                            │
 │ INDEX_RESTRUCTURATION.md       Navigation et index                         │
 │ RESTRUCTURATION_MANIFEST.json  Format machine-readable                     │
 └─────────────────────────────────────────────────────────────────────────────┘
 
-┌─ SCRIPTS DE VALIDATION ─────────────────────────────────────────────────────┐
-│ VALIDATION_ARCHITECTURE.R   Valide l'architecture                         │
-│ TEST_MODULES.R              Teste tous les modules                        │
+┌─ SUITE DE TESTS ────────────────────────────────────────────────────────────┐
+│ tests/testthat   Valide l'architecture et teste tous les modules          │
 │                                                                             │
 │ À exécuter avant le lancement:                                            │
-│   source("VALIDATION_ARCHITECTURE.R")     # Résultat: ✓ RÉUSSIE           │
-│   source("TEST_MODULES.R")                # Résultat: ✓ TOUS PASSÉS       │
+│   pkgload::load_all("."); testthat::test_dir("tests/testthat")            │
 └─────────────────────────────────────────────────────────────────────────────┘
 
 ┌─ LANCEMENT RAPIDE ──────────────────────────────────────────────────────────┐
-│ 1. source("VALIDATION_ARCHITECTURE.R")                                   │
-│ 2. source("TEST_MODULES.R")                                              │
-│ 3. library(malaria_shiny); run_app()                                     │
-│ 4. Login: admin / admin123                                               │
-│ 5. Vérifier: "Données" → "Import multi-sources" visible                 │
+│ 1. pkgload::load_all("."); testthat::test_dir("tests/testthat")          │
+│ 2. shiny::runApp("app.R")                                                 │
+│ 3. Login: admin / admin123                                                │
+│ 4. Vérifier: "Données" → "Import multi-sources" visible                  │
 └─────────────────────────────────────────────────────────────────────────────┘
 
 ┌─ HIÉRARCHIE AVANT/APRÈS ────────────────────────────────────────────────────┐
@@ -89,7 +86,7 @@
 
 ┌─ PROCHAINES ÉTAPES ─────────────────────────────────────────────────────────┐
 │ 1. Lire LISEZMOI_DABORD.txt                                              │
-│ 2. Exécuter les scripts de validation                                     │
+│ 2. Exécuter la suite tests/testthat                                       │
 │ 3. Lancer l'application                                                   │
 │ 4. Vérifier que module Import est visible                                │
 │ 5. Déployer en production                                                 │

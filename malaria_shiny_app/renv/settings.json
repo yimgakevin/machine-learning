@@ -3,7 +3,6 @@
   "external.libraries": [],
   "ignored.packages": [
     "devtools",
-    "plumber",
     "malaria.shiny",
     "INLA",
     "malariaAISystem"

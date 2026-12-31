@@ -20,20 +20,6 @@ export interface Summary {
   n_observations: number;
 }
 
-export interface CasRow {
-  date: string;
-  district_id: string;
-  district_nom: string;
-  region_nom: string;
-  cas_confirmes: number;
-  cas_testes: number;
-  cas_hospitalises: number;
-  deces: number;
-  tpr: number | null;
-  sexe: string;
-  age_groupe: string;
-}
-
 export interface IncidencePoint {
   periode: string;
   valeur: number;
@@ -94,7 +80,6 @@ export interface Alerte {
 
 export const api = {
   summary: () => fetchJson<Summary>("/summary.json"),
-  cas: () => fetchJson<CasRow[]>("/cas.json"),
   incidence: () => fetchJson<IncidencePoint[]>("/incidence.json"),
   rt: () => fetchJson<RtPoint[]>("/rt.json"),
   farrington: () => fetchJson<FarringtonPoint[]>("/farrington.json"),

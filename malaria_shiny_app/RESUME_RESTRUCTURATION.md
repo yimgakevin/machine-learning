@@ -143,7 +143,7 @@ Le module import était **déjà bien codé**, il fallait juste le rendre visibl
 
 ## 🧪 Validation
 
-Le script `VALIDATION_ARCHITECTURE.R` vérifie automatiquement:
+La suite `tests/testthat` vérifie automatiquement:
 
 1. ✅ Les fichiers existent
 2. ✅ Les fonctions critiques sont exportées
@@ -175,13 +175,12 @@ git commit -am "Backup avant restructuration"
 
 ### Étape 4: Validation
 ```r
-source("VALIDATION_ARCHITECTURE.R")
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 ```
 
 ### Étape 5: Test
 ```r
-library(malaria_shiny)
-run_app()
+shiny::runApp("app.R")
 ```
 
 ---
@@ -221,8 +220,8 @@ run_app()
 ## 📝 Documentation générée
 
 1. **ARCHITECTURE_RESTRUCTUREE.md** — Guide complet de la nouvelle architecture
-2. **GUIDE_LANCEMENT_V2.md** — Comment lancer l'app et dépanner
-3. **VALIDATION_ARCHITECTURE.R** — Script de validation automatique
+2. **docs/RUNBOOK_DEPLOIEMENT.md** — Comment lancer l'app et dépanner
+3. **tests/testthat** — Script de validation automatique
 4. **RESUME_RESTRUCTURATION.md** — Ce document (résumé des changements)
 
 ---
@@ -287,8 +286,8 @@ malaria_shiny/
 │   ├── mod_import.R              ✓ Aucun changement
 │   └── mod_*.R (autres)          ✓ Aucun changement
 ├── ARCHITECTURE_RESTRUCTUREE.md  ✨ NOUVEAU
-├── GUIDE_LANCEMENT_V2.md         ✨ NOUVEAU
-├── VALIDATION_ARCHITECTURE.R     ✨ NOUVEAU
+├── docs/RUNBOOK_DEPLOIEMENT.md         ✨ NOUVEAU
+├── tests/testthat     ✨ NOUVEAU
 └── RESUME_RESTRUCTURATION.md     ✨ NOUVEAU (ce document)
 ```
 

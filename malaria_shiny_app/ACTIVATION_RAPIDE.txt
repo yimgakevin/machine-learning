@@ -23,13 +23,7 @@ FICHIERS CRÉÉS AVEC SUCCÈS ✅
    → Formules mathématiques détaillées
    → 450 lignes
 
-4. INTEGRATION_EXEMPLE.R
-   → 7 sections pratiques avec code exécutable
-   → Exemple complet d'analyse (example_analysis())
-   → Fonction de génération données test
-   → 500 lignes
-
-5. IMPLEMENTATION_SUMMARY.md
+4. IMPLEMENTATION_SUMMARY.md
    → Vue d'ensemble architecture
    → Tableau des 5 onglets détaillés
    → Checklist déploiement
@@ -93,13 +87,9 @@ Optionnels (pour toute la puissance) :
 ÉTAPE 4 : Tester localement
 ────────────────────────────
 
-Ouvrir R/tests_tes_kpis.R et exécuter :
+Charger les utilitaires (voir TES_KPIS_AVANCES_GUIDE.md pour les exemples) :
 
     source("R/utils_tes_advanced.R")
-    source("INTEGRATION_EXEMPLE.R")
-    
-    # Lance l'analyse complète
-    example_analysis()
 
 
 ================================================================================
@@ -160,23 +150,12 @@ TESTS RAPIDES (SANS DONNÉES RÉELLES)
 Pour vérifier que tout fonctionne, run dans R Console :
 
 ```r
-# Charger modules
+# Charger les utilitaires
 source("R/utils_tes_advanced.R")
-source("INTEGRATION_EXEMPLE.R")
 
-# Générer données test
-test_data <- generate_test_tes_data(n_patients = 200)
-
-# Valider
-validate_tes_data(test_data)
-# → Message OK si tout est bon
-
-# Lancer analyse
-result <- example_analysis()
-# → Affiche tous les résultats en console
-
-# Ou utiliser fonction wrapper
-summary <- summarize_tes_study(test_data)
+# Appliquer les fonctions à un data.frame TES validé
+# (colonnes requises et exemples : voir TES_KPIS_AVANCES_GUIDE.md)
+summary <- summarize_tes_study(vos_donnees_tes)
 summary$baseline$balance  # Voir équilibre
 summary$efficacy$rrr      # Voir RRR
 ```
@@ -243,7 +222,6 @@ RESOURCES
 ================================================================================
 
 📄 Documentation complète    : TES_KPIS_AVANCES_GUIDE.md
-🎬 Exemples exécutables     : INTEGRATION_EXEMPLE.R
 📊 Vue d'ensemble           : IMPLEMENTATION_SUMMARY.md
 🔧 Configuration détaillée  : Consultez les commentaires dans les fichiers R
 
@@ -258,7 +236,7 @@ SUPPORT
 Pour modifications/questions :
   1. Lire TES_KPIS_AVANCES_GUIDE.md (section Formules clés)
   2. Consulter commentaires dans R/utils_tes_advanced.R
-  3. Exécuter example_analysis() pour voir tous les calculs
+  3. Consulter les exemples dans TES_KPIS_AVANCES_GUIDE.md
   4. Adapter le code aux besoins spécifiques
 
 

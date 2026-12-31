@@ -78,22 +78,16 @@ Fonctions exportées (18 total) :
 
 ---
 
-### 4. **INTEGRATION_EXEMPLE.R** (500 lignes)
-**Exemples complets et reproductibles**
+### 4. **TES_KPIS_AVANCES_GUIDE.md** — guide d'intégration
+**Guide pratique et formules**
 
-**7 sections pratiques :**
-1. **Modifier mod_tes_ui()** — Ajouter onglet KPIs
-2. **Modifier mod_tes_server()** — Appel module + reactive_data
-3. **Charger utilitaires** — source() et vérifier dépendances
-4. **Préparer données** — Colonnes obligatoires/optionnelles
-5. **Validation données** — validate_tes_data()
-6. **Générer données test** — generate_test_tes_data()
-7. **Exemple d'analyse** — example_analysis() exécutable
+- Vue d'ensemble des 5 onglets et de leurs KPIs
+- Intégration dans l'application (UI, server, données)
+- Utilisation directe des utilitaires (baseline, efficacité, observance, attrition, clinique)
+- Formules et références OMS
 
-**Code immédiatement exécutable :**
 ```r
-source("INTEGRATION_EXEMPLE.R")
-example_analysis()  # Voir résultats directs
+# Exemples d'utilisation : voir TES_KPIS_AVANCES_GUIDE.md
 ```
 
 ---
@@ -130,7 +124,6 @@ Malaria Shiny Application
 │
 └── Documentation
     ├── TES_KPIS_AVANCES_GUIDE.md
-    ├── INTEGRATION_EXEMPLE.R
     └── IMPLEMENTATION_SUMMARY.md
 ```
 
@@ -308,11 +301,9 @@ required_cols <- c(
 ```r
 # Console R
 source("R/utils_tes_advanced.R")
-source("INTEGRATION_EXEMPLE.R")
 
-# Lancer exemple complet
-test_data <- generate_test_tes_data(n_patients = 200)
-summary <- summarize_tes_study(test_data)
+# Exemples et données de test : voir TES_KPIS_AVANCES_GUIDE.md
+summary <- summarize_tes_study(vos_donnees_tes)
 ```
 
 ---
@@ -387,7 +378,7 @@ install.packages(required_packages)
 - [ ] Fichiers copiés (mod + utils)
 - [ ] mod_tes.R modifié (UI + server)
 - [ ] Données TES validées (colonnes OK)
-- [ ] Tests locaux (example_analysis())
+- [ ] Tests locaux avec des données TES validées
 - [ ] Graphiques plotly affichés correctement
 - [ ] Tableaux réactifs mis à jour
 - [ ] KPIs calculés sans erreurs
@@ -414,10 +405,9 @@ install.packages(required_packages)
 ## 🎓 Ressources Complémentaires
 
 **Documents fournis :**
-1. **TES_KPIS_AVANCES_GUIDE.md** — Documentation complète (détails toutes formules)
-2. **INTEGRATION_EXEMPLE.R** — Code exécutable avec 7 sections
-3. **mod_tes_kpis_avances.R** — 1100 lignes UI + Server
-4. **utils_tes_advanced.R** — 850 lignes calculs statistiques
+1. **TES_KPIS_AVANCES_GUIDE.md** - Documentation complète (formules et intégration)
+2. **mod_tes_kpis_avances.R** - 1100 lignes UI + Server
+3. **utils_tes_advanced.R** - 850 lignes calculs statistiques
 
 **Lectures recommandées :**
 - WHO/HTM/GMP/2009.3 — Protocole TES officiel OMS
