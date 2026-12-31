@@ -2262,5 +2262,17 @@ I18N_DOM_FR_EN <- c(
   "Critère d'échec précoce (ETF) non classé :" =
     "Unclassified early treatment failure (ETF) criterion:",
   " Aucun échec précoce (ETF) signalé dans la cohorte." =
-    "No early treatment failure (ETF) reported in the cohort."
+    "No early treatment failure (ETF) reported in the cohort.",
+
+  # ── Envoi de rapports et résultats par e-mail (SMTP) ──
+  "Configuration SMTP" = "SMTP configuration",
+  "Aucune (relais local)" = "None (local relay)",
+  "Expéditeur (From)" = "Sender (From)",
+  "par défaut : utilisateur SMTP" = "default: SMTP user",
+  "Envoi par e-mail" = "Send by e-mail",
+  "Objet (optionnel)" = "Subject (optional)",
+  "par défaut : titre du rapport" = "default: report title",
+  "Envoyer le rapport par e-mail" = "Send the report by e-mail",
+  "Envoyer les résultats par e-mail" = "Send the results by e-mail",
+  "SMTP non configuré." = "SMTP not configured."
 )

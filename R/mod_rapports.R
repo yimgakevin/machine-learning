@@ -75,7 +75,52 @@ mod_rapports_ui <- function(id) {
             class = "btn-success btn-block"
           ),
           shiny::br(),
-          shiny::uiOutput(ns("statut"))
+          shiny::uiOutput(ns("statut")),
+
+          shiny::hr(),
+          shiny::strong(shiny::tagList(shiny::icon("envelope"), " Envoi par e-mail")),
+          shiny::tags$details(
+            style = "margin-bottom:10px;",
+            shiny::tags$summary(
+              style = "cursor:pointer; color:#0d6efd; font-weight:600;",
+              shiny::tagList(shiny::icon("server"), " Configuration SMTP")),
+            shiny::textInput(ns("email_smtp_host"), "Serveur SMTP",
+                             value = "", placeholder = "smtp.gmail.com"),
+            shiny::numericInput(ns("email_smtp_port"), "Port", 587,
+                                min = 1, max = 65535),
+            shiny::selectInput(
+              ns("email_smtp_securite"), "Sécurité",
+              choices = c(
+                "STARTTLS (port 587)" = "starttls",
+                "SSL/TLS (port 465)"  = "ssl",
+                "Aucune (relais local)" = "aucune"),
+              selected = "starttls"),
+            shiny::textInput(ns("email_smtp_user"), "Utilisateur SMTP"),
+            shiny::passwordInput(ns("email_smtp_pass"), "Mot de passe"),
+            shiny::textInput(ns("email_smtp_from"), "Expéditeur (From)",
+                             placeholder = "par défaut : utilisateur SMTP"),
+            shiny::uiOutput(ns("email_smtp_etat"))
+          ),
+          shiny::textAreaInput(
+            ns("email_dest"), "Destinataires (un par ligne)",
+            rows = 2,
+            placeholder = "dr.responsable@sante.gov\ncoordonnateur@pnlp.org"
+          ),
+          shiny::textInput(ns("email_objet"), "Objet (optionnel)",
+                           value = "",
+                           placeholder = "par défaut : titre du rapport"),
+          shiny::actionButton(
+            ns("btn_envoyer_rapport"),
+            shiny::tagList(shiny::icon("paper-plane"), " Envoyer le rapport par e-mail"),
+            class = "btn-info btn-block"
+          ),
+          shiny::br(),
+          shiny::actionButton(
+            ns("btn_envoyer_resultats"),
+            shiny::tagList(shiny::icon("chart-bar"), " Envoyer les résultats par e-mail"),
+            class = "btn-secondary btn-block"
+          ),
+          shiny::uiOutput(ns("statut_email"))
         )
       ),
 
@@ -174,6 +219,54 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
     # « Préparer le rapport ». Sans lui, Shiny 1.13 laisse la sortie
     # « statut » dans un état .recalculating permanent.
     output$statut <- shiny::renderUI({ NULL })
+    output$statut_email <- shiny::renderUI({ NULL })
+
+    # ── Configuration SMTP : partagée via rv_global, repli env ────────────
+    config_smtp_saisie_rapports <- function() {
+      list(
+        host = trimws(input$email_smtp_host %||% ""),
+        port = suppressWarnings(as.integer(input$email_smtp_port %||% 587)),
+        user = input$email_smtp_user %||% "",
+        pass = input$email_smtp_pass %||% "",
+        from = trimws(input$email_smtp_from %||% ""),
+        securite = input$email_smtp_securite %||% "starttls",
+        source = "rapports"
+      )
+    }
+    cfg0 <- config_smtp_effective(rv_global)
+    if (!is.null(cfg0)) {
+      shiny::updateTextInput(session, "email_smtp_host", value = cfg0$host)
+      shiny::updateNumericInput(session, "email_smtp_port", value = cfg0$port)
+      shiny::updateSelectInput(session, "email_smtp_securite",
+                               selected = cfg0$securite)
+      if (nzchar(cfg0$user)) {
+        shiny::updateTextInput(session, "email_smtp_user", value = cfg0$user)
+      }
+      if (nzchar(cfg0$pass)) {
+        shiny::updateTextInput(session, "email_smtp_pass", value = cfg0$pass)
+      }
+      if (nzchar(cfg0$from)) {
+        shiny::updateTextInput(session, "email_smtp_from", value = cfg0$from)
+      }
+    }
+    shiny::observeEvent(input$email_smtp_securite, {
+      port <- switch(input$email_smtp_securite %||% "starttls",
+                     ssl = 465, aucune = 25, 587)
+      shiny::updateNumericInput(session, "email_smtp_port", value = port)
+    }, ignoreInit = TRUE)
+    shiny::observe({
+      cfg <- config_smtp_saisie_rapports()
+      if (!is.null(rv_global)) rv_global$smtp_config <- cfg
+    })
+    output$email_smtp_etat <- shiny::renderUI({
+      cfg <- config_smtp_effective(
+        list(smtp_config = config_smtp_saisie_rapports()))
+      if (is.null(cfg)) {
+        return(shiny::span(class = "text-muted", "SMTP non configuré."))
+      }
+      shiny::span(class = "text-success",
+        paste0("SMTP : ", cfg$host, ":", cfg$port, " (", cfg$securite, ")"))
+    })
 
     # ── Modèles de rapports : pré-configuration ───────────────────────────
     shiny::observeEvent(input$modele, sans_erreur(function() {
@@ -614,12 +707,14 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
                error = function(e) NULL)
     }
     js_btn("btn_telecharger", FALSE)
+    js_btn("btn_envoyer_rapport", FALSE)
 
     # Changer de format invalide le rapport préparé
     shiny::observeEvent(input$format, {
       prep_path(NULL)
       prep_nom(NULL)
       js_btn("btn_telecharger", FALSE)
+      js_btn("btn_envoyer_rapport", FALSE)
     }, ignoreInit = TRUE)
 
     shiny::observeEvent(input$btn_preparer, sans_erreur(function() {
@@ -660,6 +755,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
       prep_nom(NULL)
       js_btn("btn_preparer", FALSE)
       js_btn("btn_telecharger", FALSE)
+      js_btn("btn_envoyer_rapport", FALSE)
       output$statut <- shiny::renderUI(
         shiny::div(class = "text-info",
           shiny::icon("spinner", class = "fa-spin"), " Génération en cours…"))
@@ -694,6 +790,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
             prep_path(res$path)
             prep_nom(nom_fichier)
             js_btn("btn_telecharger", TRUE)
+            js_btn("btn_envoyer_rapport", TRUE)
             rapports_historique(dplyr::bind_rows(rapports_historique(),
               tibble::tibble(
                 Horodatage = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -706,7 +803,7 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
             output$statut <- shiny::renderUI(
               shiny::div(class = "text-success",
                 shiny::icon("check-circle"),
-                " Rapport prêt — cliquez sur « Télécharger le rapport »."))
+                " Rapport prêt — téléchargez-le ou envoyez-le par e-mail."))
           }),
           onRejected = promises_sans_risque(function(e) {
             prep_running(FALSE)
@@ -728,6 +825,141 @@ mod_rapports_server <- function(id, df, alertes, date_debut, date_fin, rv_global
         file.copy(prep_path(), file, overwrite = TRUE)
       }
     )
+
+    # ── Envoi par e-mail : rapport (pièce jointe) et résultats (corps) ────
+    contexte_envoi_email <- function(avec_rapport) {
+      d <- tryCatch(df(), error = function(e) NULL)
+      if (is.null(d) || nrow(d) == 0) {
+        shinyWidgets::sendSweetAlert(session, "Aucune donnée",
+          "Importez d'abord des données avant d'envoyer un e-mail.", "warning")
+        return(NULL)
+      }
+      dest <- tryCatch(valider_destinataires(input$email_dest %||% ""),
+        error = function(e) {
+          shinyWidgets::sendSweetAlert(session, "Destinataires invalides",
+            conditionMessage(e), "warning")
+          NULL
+        })
+      if (is.null(dest)) return(NULL)
+      cfg <- config_smtp_effective(
+        list(smtp_config = config_smtp_saisie_rapports()))
+      if (is.null(cfg)) {
+        shinyWidgets::sendSweetAlert(session, "SMTP non configuré",
+          paste("Renseignez le serveur SMTP dans « Configuration SMTP » ci-contre",
+                "(ou les variables MALARIA_SMTP_HOST / MALARIA_SMTP_USER / MALARIA_SMTP_PASS)."),
+          "warning")
+        return(NULL)
+      }
+      if (isTRUE(avec_rapport)) {
+        path <- prep_path()
+        if (is.null(path) || !file.exists(path)) {
+          shinyWidgets::sendSweetAlert(session, "Rapport non prêt",
+            "Cliquez d'abord sur « Préparer le rapport » avant l'envoi.", "warning")
+          return(NULL)
+        }
+      }
+      list(dest = dest, cfg = cfg, d = d)
+    }
+
+    corps_resultats_html <- function(note = NULL) {
+      d <- tryCatch(df(), error = function(e) NULL)
+      al <- tryCatch(alertes(), error = function(e) NULL)
+      kp0 <- tryCatch(kpis(), error = function(e) NULL)
+      cd0 <- tryCatch(comparaison_data(), error = function(e) NULL)
+      bornes <- .bornes_periode_donnees(
+        d,
+        tryCatch(date_debut(), error = function(e) NULL),
+        tryCatch(date_fin(), error = function(e) NULL))
+      .construire_corps_resultats(
+        titre = input$titre %||% "Rapport de surveillance du paludisme",
+        institution = input$institution %||% "",
+        auteur = input$auteur %||% "",
+        dd = bornes$debut, df_ = bornes$fin,
+        kp = kp0, comparaison = cd0, d = d, al = al,
+        col_cas = input$col_cas %||% "cas_confirmes",
+        col_dec = input$col_deces %||% "deces",
+        col_tpr = input$col_tpr %||% "tpr",
+        col_dist = input$col_district %||% "district_nom",
+        note = note)
+    }
+
+    afficher_statut_email <- function(ok, texte) {
+      output$statut_email <- shiny::renderUI(
+        shiny::div(class = if (isTRUE(ok)) "text-success" else "text-danger",
+          shiny::icon(if (isTRUE(ok)) "check-circle" else "times-circle"),
+          " ", texte))
+    }
+
+    shiny::observeEvent(input$btn_envoyer_rapport, sans_erreur(function() {
+      ctx <- contexte_envoi_email(TRUE)
+      if (is.null(ctx)) return()
+      titre <- input$titre %||% "Rapport de surveillance du paludisme"
+      objet <- trimws(input$email_objet %||% "")
+      if (!nzchar(objet)) {
+        objet <- paste0(titre, " — ", format(Sys.Date(), "%d/%m/%Y"))
+      }
+      nom <- prep_nom() %||% basename(prep_path())
+      corps <- corps_resultats_html(note = paste0(
+        "Le rapport « ", nom, " » est joint à cet e-mail."))
+      js_btn("btn_envoyer_rapport", FALSE)
+      res <- tryCatch({
+        envoyer_email(ctx$dest, objet, corps,
+                      ctx$cfg$host, ctx$cfg$port,
+                      ctx$cfg$user, ctx$cfg$pass,
+                      from = ctx$cfg$from,
+                      pieces_jointes = prep_path(),
+                      securite = ctx$cfg$securite,
+                      timeout = 30000)
+        TRUE
+      }, error = function(e) conditionMessage(e))
+      js_btn("btn_envoyer_rapport", TRUE)
+      if (isTRUE(res)) {
+        txt <- paste0("Rapport envoyé à ", length(ctx$dest),
+                      " destinataire(s) via ", ctx$cfg$host, ":", ctx$cfg$port, ".")
+        afficher_statut_email(TRUE, txt)
+        shinyWidgets::sendSweetAlert(session, "Rapport envoyé", txt, "success")
+      } else {
+        logger::log_error("[RAPPORTS] envoi e-mail rapport : {res}")
+        afficher_statut_email(FALSE, paste0("Échec de l'envoi : ", res))
+        shinyWidgets::sendSweetAlert(session, "Échec de l'envoi",
+          as.character(res), "error")
+      }
+    }, session, titre = "Envoi du rapport impossible",
+      contexte = "[RAPPORTS] e-mail rapport"))
+
+    shiny::observeEvent(input$btn_envoyer_resultats, sans_erreur(function() {
+      ctx <- contexte_envoi_email(FALSE)
+      if (is.null(ctx)) return()
+      titre <- input$titre %||% "Rapport de surveillance du paludisme"
+      objet <- trimws(input$email_objet %||% "")
+      if (!nzchar(objet)) {
+        objet <- paste0("Résultats — ", titre, " — ", format(Sys.Date(), "%d/%m/%Y"))
+      }
+      corps <- corps_resultats_html()
+      js_btn("btn_envoyer_resultats", FALSE)
+      res <- tryCatch({
+        envoyer_email(ctx$dest, objet, corps,
+                      ctx$cfg$host, ctx$cfg$port,
+                      ctx$cfg$user, ctx$cfg$pass,
+                      from = ctx$cfg$from,
+                      securite = ctx$cfg$securite,
+                      timeout = 30000)
+        TRUE
+      }, error = function(e) conditionMessage(e))
+      js_btn("btn_envoyer_resultats", TRUE)
+      if (isTRUE(res)) {
+        txt <- paste0("Résultats envoyés à ", length(ctx$dest),
+                      " destinataire(s) via ", ctx$cfg$host, ":", ctx$cfg$port, ".")
+        afficher_statut_email(TRUE, txt)
+        shinyWidgets::sendSweetAlert(session, "Résultats envoyés", txt, "success")
+      } else {
+        logger::log_error("[RAPPORTS] envoi e-mail résultats : {res}")
+        afficher_statut_email(FALSE, paste0("Échec de l'envoi : ", res))
+        shinyWidgets::sendSweetAlert(session, "Échec de l'envoi",
+          as.character(res), "error")
+      }
+    }, session, titre = "Envoi des résultats impossible",
+      contexte = "[RAPPORTS] e-mail résultats"))
 
   })
 }

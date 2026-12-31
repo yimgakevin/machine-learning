@@ -22,7 +22,9 @@ app_server <- function(input, output, session) {
     lang         = "fr",
     active_tab   = "import",
     visited_tabs = c("import"),
-    data_imported = FALSE
+    data_imported = FALSE,
+    # Configuration SMTP partagée entre Notifications et Rapports
+    smtp_config  = config_smtp_env()
   )
   # Jeton de mémorisation HttpOnly : lu dans l'en-tête Cookie de la session
   rv_global$remember_cookie_token <- cookie_depuis_requete(
