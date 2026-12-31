@@ -37,6 +37,11 @@ utilisateurs (`docs/AUDIT_EXPERT.md`, §11.4, D1).
 | `MALARIA_DEMO_AUTOLOAD=1` | précharge les CSV de démonstration au démarrage (`R/app_server.R:48`) | **ne pas définir** |
 | `GOLEM_CONFIG_ACTIVE` | section lue dans `inst/golem-config.yml` | laisser par défaut |
 | `APP_USER` | identifiant porté dans le journal serveur | optionnel |
+| `MALARIA_SMTP_HOST` | serveur SMTP (repli si la configuration de session est vide) | optionnel |
+| `MALARIA_SMTP_PORT` | port SMTP (587 par défaut ; 465 imposé en mode SSL) | optionnel |
+| `MALARIA_SMTP_USER` / `MALARIA_SMTP_PASS` | identifiants SMTP (laisser vides pour un relais local sans authentification) | optionnel |
+| `MALARIA_SMTP_FROM` | expéditeur (par défaut : utilisateur SMTP) | optionnel |
+| `MALARIA_SMTP_SECURITE` | `starttls` (défaut), `ssl` ou `aucune` | optionnel |
 
 ## 3. Installation et vérification avant mise en service
 
@@ -90,13 +95,36 @@ Rscript api/run_api.R   # http://127.0.0.1:8080 — documentation Swagger : /__d
   reverse proxy ni authentification.
 - Prérequis `plumber` (>= 1.2.0), `swagger` et `webutils`, présents dans `renv.lock`.
 
-### 4.2 Notifications e-mail (`mailR` / Java)
+### 4.2 Envoi d'e-mails : notifications, rapports et résultats (`mailR` / Java)
 
-`R/mod_notifications.R` envoie les e-mails via `mailR`, qui requiert Java (`rJava`).
-Sur le poste de développement : JRE Temurin 21 installé et `JAVA_HOME` défini (repli
-`~/.Renviron`). En production, installer un JRE 21 et définir `JAVA_HOME` dans
-l'environnement du service ; sans Java, seule la messagerie e-mail est indisponible,
-le reste de l'application fonctionne.
+Tous les e-mails passent par `envoyer_email()` (`R/utils_email.R`), qui s'appuie sur
+`mailR` et requiert Java (`rJava`). Sur le poste de développement : JRE Temurin 21
+installé et `JAVA_HOME` défini (repli `~/.Renviron`). En production, installer un
+JRE 21 et définir `JAVA_HOME` dans l'environnement du service ; sans Java, seule la
+messagerie e-mail est indisponible, le reste de l'application fonctionne.
+
+- **Où configurer le SMTP** : onglet « Alertes & Notifications » (Email) ou section
+  « Configuration SMTP » de l'onglet « Rapports ». La configuration est partagée
+  pour la session (`rv_global$smtp_config`) ; à défaut, les variables
+  `MALARIA_SMTP_*` du §2 sont utilisées. Le mot de passe n'est pas persisté.
+- **Sécurité** : `STARTTLS` (port 587, défaut), `SSL/TLS` (port 465 imposé) ou
+  `Aucune` (relais local). L'authentification est activée automatiquement si un
+  utilisateur/mot de passe est renseigné ; un relais local sans authentification
+  fonctionne avec les deux champs vides.
+- **Envoi direct depuis « Rapports »** : renseigner les destinataires (un par ligne
+  ou séparés par des virgules), puis « Envoyer le rapport par e-mail » (le rapport
+  `docx`/`html`/`pptx` doit d'abord être préparé ; il part en pièce jointe avec un
+  récapitulatif HTML) ou « Envoyer les résultats par e-mail » (corps HTML : KPI,
+  comparaison de périodes, top districts, alertes ; les valeurs manquantes restent
+  « N/D »). Les destinataires et le choix du format sont validés avant tout envoi.
+- **Alertes** : « Envoyer les alertes maintenant » envoie l'e-mail d'alerte en
+  arrière-plan (worker) et journalise le statut par canal. « Tester l'email » envoie
+  un vrai message de test aux destinataires saisis et affiche succès ou erreur SMTP.
+- **Vérifié sur ce poste** : envoi réel contre un serveur SMTP local de test
+  (`127.0.0.1:2525`, avec et sans authentification) : message HTML UTF-8, accents,
+  pièce jointe, multi-destinataires, erreurs de connexion explicites ; envoi
+  `SSL/TLS` contrôlé sur port 465. L'envoi vers un fournisseur externe
+  (Gmail/Outlook) reste à confirmer avec vos identifiants et votre réseau.
 
 ## 5. Supervision et redémarrage automatique
 

@@ -72,6 +72,8 @@ fichiers_utils <- c(
   "utils_metrics.R",
   "utils_ts_analysis.R",
   "utils_surveillance.R",
+  # ── E-mail / SMTP (envoyer_email, corps HTML des résultats) ──────────────
+  "utils_email.R",
   # ── CRITIQUE : définit validate_data, calculer_metriques, get_config_module_defaut
   "utils_missing_functions.R",
   # ── Épidémiologie & études ───────────────────────────────────────────────

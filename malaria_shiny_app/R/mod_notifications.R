@@ -7,27 +7,7 @@
 # ---------------------------------------------------------------------------
 # MOTEUR D'ENVOI
 # ---------------------------------------------------------------------------
-
-#' Envoyer un email via SMTP (mailR / sendmailR)
-envoyer_email <- function(destinataires, sujet, corps,
-                           smtp_host, smtp_port, smtp_user, smtp_pass,
-                           from = smtp_user) {
-  if (!requireNamespace("mailR", quietly = TRUE)) {
-    stop("Installez mailR : install.packages('mailR')")
-  }
-  mailR::send.mail(
-    from        = from,
-    to          = destinataires,
-    subject     = sujet,
-    body        = corps,
-    html        = TRUE,
-    smtp        = list(host.name = smtp_host, port = smtp_port,
-                       user.name = smtp_user, passwd = smtp_pass,
-                       ssl = TRUE),
-    authenticate = TRUE,
-    send         = TRUE
-  )
-}
+# envoyer_email() et la configuration SMTP sont définies dans R/utils_email.R
 
 #' Envoyer un SMS via Twilio REST API
 envoyer_sms <- function(numero, message,
@@ -122,8 +102,17 @@ mod_notifications_ui <- function(id) {
               shiny::textInput(ns("smtp_host"), "Serveur SMTP",
                                "smtp.gmail.com"),
               shiny::numericInput(ns("smtp_port"), "Port", 587),
+              shiny::selectInput(
+                ns("smtp_securite"), "Sécurité",
+                choices = c(
+                  "STARTTLS (port 587)" = "starttls",
+                  "SSL/TLS (port 465)"  = "ssl",
+                  "Aucune (relais local)" = "aucune"),
+                selected = "starttls"),
               shiny::textInput(ns("smtp_user"), "Utilisateur SMTP"),
               shiny::passwordInput(ns("smtp_pass"), "Mot de passe"),
+              shiny::textInput(ns("smtp_from"), "Expéditeur (From)",
+                               placeholder = "par défaut : utilisateur SMTP"),
               shiny::actionButton(ns("btn_test_email"),
                 "Tester l'email", class = "btn-info btn-sm")
             ),
@@ -225,9 +214,49 @@ mod_notifications_ui <- function(id) {
 #' @param rv_global ReactiveValues global
 #' @param con Connexion DBI
 #' @export
-mod_notifications_server <- function(id, df, alertes, rv_global, con) {
+mod_notifications_server <- function(id, df, alertes, rv_global = NULL, con) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # ── Configuration SMTP : partagée (rv_global) puis variables d'env ────
+    config_smtp_saisie <- function() {
+      list(
+        host = trimws(input$smtp_host %||% ""),
+        port = suppressWarnings(as.integer(input$smtp_port %||% 587)),
+        user = input$smtp_user %||% "",
+        pass = input$smtp_pass %||% "",
+        from = trimws(input$smtp_from %||% ""),
+        securite = input$smtp_securite %||% "starttls",
+        source = "notifications"
+      )
+    }
+
+    # Pré-remplissage : configuration partagée déjà saisie (Rapports) ou env
+    cfg_rv <- if (!is.null(rv_global)) {
+      tryCatch(config_smtp_normaliser(rv_global$smtp_config),
+               error = function(e) NULL)
+    } else NULL
+    cfg_init <- cfg_rv %||% config_smtp_env()
+    if (nzchar(cfg_init$host)) {
+      shiny::updateTextInput(session, "smtp_host", value = cfg_init$host)
+      shiny::updateNumericInput(session, "smtp_port", value = cfg_init$port)
+      shiny::updateSelectInput(session, "smtp_securite", selected = cfg_init$securite)
+      if (nzchar(cfg_init$user)) shiny::updateTextInput(session, "smtp_user", value = cfg_init$user)
+      if (nzchar(cfg_init$pass)) shiny::updateTextInput(session, "smtp_pass", value = cfg_init$pass)
+      if (nzchar(cfg_init$from)) shiny::updateTextInput(session, "smtp_from", value = cfg_init$from)
+    }
+
+    shiny::observeEvent(input$smtp_securite, {
+      port <- switch(input$smtp_securite %||% "starttls",
+                     ssl = 465, aucune = 25, 587)
+      shiny::updateNumericInput(session, "smtp_port", value = port)
+    }, ignoreInit = TRUE)
+
+    shiny::observe({
+      if (!is.null(rv_global)) {
+        rv_global$smtp_config <- config_smtp_saisie()
+      }
+    })
 
     # Journal local
     journal <- shiny::reactiveVal(tibble::tibble(
@@ -329,10 +358,11 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
       cond <- conditions_alerte()
       d    <- df()
 
-      if (!cond$alerte && !shiny::isTruthy(TRUE)) {
+      if (!isTRUE(cond$alerte)) {
         shinyWidgets::sendSweetAlert(
           session, "Aucune alerte",
-          "Tous les indicateurs sont sous les seuils.", "info")
+          "Tous les indicateurs mesurables sont sous les seuils (ou non évaluables) : aucun envoi effectué.",
+          "info")
         return()
       }
 
@@ -360,14 +390,12 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
 
       # Captures pour le worker (valeurs ordinaires uniquement)
       dests_email <- character(0)
-      if (isTRUE(input$notif_email) && nzchar(input$smtp_host %||% "")) {
-        dests_email <- trimws(strsplit(input$email_dest %||% "", "\n")[[1]])
-        dests_email <- dests_email[nzchar(dests_email)]
+      if (isTRUE(input$notif_email)) {
+        dests_email <- parser_destinataires(input$email_dest %||% "")
       }
-      cfg_email <- list(host = input$smtp_host %||% "",
-                        port = input$smtp_port %||% 587,
-                        user = input$smtp_user %||% "",
-                        pass = input$smtp_pass %||% "")
+      cfg_email <- config_smtp_effective(
+        list(smtp_config = config_smtp_saisie())) %||%
+        config_smtp_saisie()
       tpr_moyen <- if ("tpr" %in% names(d) && any(!is.na(d$tpr)))
         mean(suppressWarnings(as.numeric(d$tpr)), na.rm = TRUE) else NA_real_
       seuil_txt <- input$seuil_tpr %||% 25
@@ -412,7 +440,9 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
                   "Activer les équipes d'intervention rapide"))
               envoyer_email(dests_email, titre, corps,
                             cfg_email$host, cfg_email$port,
-                            cfg_email$user, cfg_email$pass)
+                            cfg_email$user, cfg_email$pass,
+                            from = cfg_email$from,
+                            securite = cfg_email$securite)
               TRUE
             }
           }, error = function(e) conditionMessage(e))
@@ -488,14 +518,53 @@ mod_notifications_server <- function(id, df, alertes, rv_global, con) {
     }, session, titre = "Envoi des notifications impossible",
       contexte = "[NOTIF] envoi (async)"))
 
-    # ── Tests unitaires ────────────────────────────────────────────────────
+    # ── Test réel de la configuration e-mail ──────────────────────────────
     shiny::observeEvent(input$btn_test_email, sans_erreur(function() {
-      shinyWidgets::sendSweetAlert(
-        session, "Test email",
-        glue::glue("Configuration : {input$smtp_host}:{input$smtp_port}",
-                   " — Fonctionnalité disponible avec mailR."),
-        "info"
+      dest <- tryCatch(valider_destinataires(input$email_dest %||% ""),
+        error = function(e) {
+          shinyWidgets::sendSweetAlert(session, "Test email impossible",
+            conditionMessage(e), "warning")
+          NULL
+        })
+      if (is.null(dest)) return()
+
+      cfg <- config_smtp_effective(list(smtp_config = config_smtp_saisie()))
+      if (is.null(cfg)) {
+        shinyWidgets::sendSweetAlert(session, "SMTP non configuré",
+          paste("Renseignez le serveur SMTP (ou MALARIA_SMTP_HOST / USER / PASS)",
+                "avant de tester l'envoi."), "warning")
+        return()
+      }
+      sujet <- "Test de configuration e-mail — Malaria AI Decision System"
+      corps <- paste0(
+        "<html><body style='font-family:Arial,sans-serif;'>",
+        "<h3>Test de configuration SMTP</h3>",
+        "<p>Cet e-mail confirme que l'envoi fonctionne depuis Malaria AI Decision System.</p>",
+        "<ul><li>Serveur : ", .html_echapper(cfg$host), ":", cfg$port, "</li>",
+        "<li>Sécurité : ", .html_echapper(cfg$securite), "</li>",
+        "<li>Envoyé le : ", format(Sys.time(), "%d/%m/%Y %H:%M:%S"), "</li></ul>",
+        "</body></html>"
       )
+
+      shinyjs::disable("btn_test_email")
+      res <- tryCatch({
+        envoyer_email(dest, sujet, corps, cfg$host, cfg$port,
+                      cfg$user, cfg$pass, from = cfg$from,
+                      securite = cfg$securite, timeout = 20000)
+        TRUE
+      }, error = function(e) conditionMessage(e))
+      shinyjs::enable("btn_test_email")
+
+      if (isTRUE(res)) {
+        shinyWidgets::sendSweetAlert(
+          session, "E-mail de test envoyé",
+          paste0("Message envoyé à ", paste(dest, collapse = ", "),
+                 " via ", cfg$host, ":", cfg$port, "."),
+          "success")
+      } else {
+        shinyWidgets::sendSweetAlert(session, "Échec de l'envoi",
+          as.character(res), "error")
+      }
     }, session, titre = "Test email impossible", contexte = "[NOTIF] test email"))
 
     shiny::observeEvent(input$btn_test_sms, sans_erreur(function() {

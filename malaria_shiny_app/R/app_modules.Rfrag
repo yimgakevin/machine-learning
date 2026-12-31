@@ -241,7 +241,8 @@
       },
       notifications = function() {
         mod_notifications_server(
-          "notifications", df = df, alertes = alertes, con = con
+          "notifications", df = df, alertes = alertes,
+          rv_global = rv_global, con = con
         )
       },
 
