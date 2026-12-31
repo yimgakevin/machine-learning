@@ -35,29 +35,21 @@ correctement. C'EST MAINTENANT RÉGLÉ! ✓
                      🚀 QUOI FAIRE MAINTENANT
 ================================================================================
 
-ÉTAPE 1: VALIDATION (1 minute)
-   Ouvrir R et exécuter:
+ÉTAPE 1: VALIDATION ET TESTS (2 minutes)
+   Ouvrir R (depuis la racine du projet) et exécuter:
    
-   source("VALIDATION_ARCHITECTURE.R")
+   pkgload::load_all("."); testthat::test_dir("tests/testthat")
    
-   Attendu: ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
+   Attendu: tous les tests passent (0 échec)
 
-ÉTAPE 2: TESTS (1 minute)
+ÉTAPE 2: LANCER L'APP (10 minutes)
    Exécuter:
    
-   source("TEST_MODULES.R")
-   
-   Attendu: ✓✓✓ TOUS LES TESTS PASSÉS ✓✓✓
-
-ÉTAPE 3: LANCER L'APP (10 minutes)
-   Exécuter:
-   
-   library(malaria_shiny)
-   run_app()
+   shiny::runApp("app.R")
    
    La page de login doit apparaître
 
-ÉTAPE 4: TESTER
+ÉTAPE 3: TESTER
    Connexion:
    • Identifiant: admin
    • Mot de passe: admin123
@@ -88,7 +80,7 @@ ENSUITE, LISEZ (dans cet ordre):
    3. ARCHITECTURE_RESTRUCTUREE.md (optionnel)
       → Guide technique complet
    
-   4. GUIDE_LANCEMENT_V2.md (optionnel)
+   4. docs/RUNBOOK_DEPLOIEMENT.md (optionnel)
       → Comment lancer et dépanner
 
 DOCUMENTS TECHNIQUES:
@@ -97,8 +89,8 @@ DOCUMENTS TECHNIQUES:
    • INDEX_RESTRUCTURATION.md
 
 SCRIPTS À EXÉCUTER:
-   • VALIDATION_ARCHITECTURE.R (validation auto)
-   • TEST_MODULES.R (test des modules)
+   • tests/testthat (validation auto)
+   • tests/testthat (test des modules)
 
 ================================================================================
                       ✨ LES CHANGEMENTS
@@ -148,9 +140,8 @@ R: Les modules sont maintenant appelés au bon niveau namespace.
 ================================================================================
 
 IMMÉDIAT (Maintenant):
-   1. Exécuter VALIDATION_ARCHITECTURE.R
-   2. Exécuter TEST_MODULES.R
-   3. Lancer l'app avec run_app()
+   1. Exécuter tests/testthat
+   2. Lancer l'app avec shiny::runApp("app.R")
 
 COURT TERME (Aujourd'hui):
    1. Vérifier tous les modules
@@ -167,9 +158,9 @@ MOYEN TERME (Cette semaine):
 ================================================================================
 
 SI L'APP NE DÉMARRE PAS:
-   1. Exécuter: source("VALIDATION_ARCHITECTURE.R")
+   1. Exécuter: pkgload::load_all("."); testthat::test_dir("tests/testthat")
    2. Vérifier le message d'erreur
-   3. Consulter: GUIDE_LANCEMENT_V2.md → Dépannage
+   3. Consulter: docs/RUNBOOK_DEPLOIEMENT.md → Dépannage
 
 SI UN MODULE N'APPARAÎT PAS:
    → C'est normal que ça n'existe plus. On a restructuré!
@@ -177,8 +168,8 @@ SI UN MODULE N'APPARAÎT PAS:
 
 SI VOUS AVEZ UNE ERREUR:
    → Consulter la console R pour le détail
-   → Exécuter les scripts de validation
-   → Lire GUIDE_LANCEMENT_V2.md section "Dépannage"
+   → Exécuter la suite tests/testthat
+   → Lire docs/RUNBOOK_DEPLOIEMENT.md section "Dépannage"
 
 ================================================================================
                       📞 RESSOURCES
@@ -188,14 +179,13 @@ Documentation:
    ├── START_HERE.md (commencez par celui-ci!)
    ├── RESUME_RESTRUCTURATION.md
    ├── ARCHITECTURE_RESTRUCTUREE.md
-   ├── GUIDE_LANCEMENT_V2.md
+   ├── docs/RUNBOOK_DEPLOIEMENT.md
    ├── COMPARAISON_AVANT_APRES.md
    ├── INDEX_RESTRUCTURATION.md
    └── RESTRUCTURATION_COMPLETE.txt
 
-Scripts:
-   ├── VALIDATION_ARCHITECTURE.R
-   └── TEST_MODULES.R
+Tests:
+   └── tests/testthat
 
 ================================================================================
                       ✅ RÉSUMÉ
@@ -222,14 +212,14 @@ Vous êtes prêt à commencer!
 
 PROCHAINE ACTION:
    1. Ouvrir R
-   2. Exécuter: source("VALIDATION_ARCHITECTURE.R")
+   2. Exécuter: pkgload::load_all("."); testthat::test_dir("tests/testthat")
    3. Vérifier: ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
    4. Ensuite: Lire START_HERE.md
 
 BESOIN D'AIDE?
    → Consultez le document demandé
    → Exécutez les scripts de validation
-   → Lisez GUIDE_LANCEMENT_V2.md
+   → Lisez docs/RUNBOOK_DEPLOIEMENT.md
 
 MERCI ET BON TRAVAIL! 👍
 

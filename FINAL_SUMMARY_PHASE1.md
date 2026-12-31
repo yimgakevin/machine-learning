@@ -62,7 +62,7 @@ R/config_logging.R
 - What to verify
 - Next steps
 
-**VALIDATE_SETUP.R** (200 lines)
+**tests/testthat** (200 lines)
 - Automated validation
 - Database check
 - Logging verification
@@ -92,13 +92,13 @@ R/config_logging.R
 
 ### Test Infrastructure (3 files)
 
-**LAUNCH_APP_TEST.R**
+**app.R**
 - Automated app launch with test data
 - 4-step validation
 - Logging initialization
 - Database population
 
-**VALIDATE_SETUP.R**
+**tests/testthat**
 - 7-point verification
 - Database integrity check
 - Logging system test
@@ -136,7 +136,7 @@ R/config_logging.R
 
 ```r
 setwd("C:/Users/Yimga kevin/Documents/malaria_shiny")
-source("VALIDATE_SETUP.R")
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 ```
 
 This will:
@@ -166,11 +166,11 @@ This will:
 ## 🔄 HOW IT ALL WORKS TOGETHER
 
 ```
-VALIDATE_SETUP.R (2 min)
+tests/testthat (2 min)
     ↓
     Checks database, logging, test files
     ↓
-LAUNCH_APP_TEST.R (5 min)
+app.R (5 min)
     ↓
     Populates test data, initializes logging
     ↓
@@ -242,8 +242,8 @@ view_logs() (1 sec)
 | PHASE1_IMMEDIATE_ACTIONS.md | Detailed walkthrough | 30 min | Want to understand how |
 | PHASE1_STATUS.md | Checklist & metrics | 10 min | Want quick reference |
 | EXPERT_PROGRESSION_ROADMAP.md | Full 12-month plan | 45 min | Want strategy |
-| VALIDATE_SETUP.R | Automated check | 2 min | Want verification |
-| LAUNCH_APP_TEST.R | App launcher | 5 min | Want to run app |
+| tests/testthat | Automated check | 2 min | Want verification |
+| app.R | App launcher | 5 min | Want to run app |
 
 ---
 
@@ -319,10 +319,10 @@ Ready to see it work?
 ```r
 # In RStudio console (right now):
 setwd("C:/Users/Yimga kevin/Documents/malaria_shiny")
-source("VALIDATE_SETUP.R")
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 
 # Then:
-source("LAUNCH_APP_TEST.R")
+shiny::runApp("app.R")
 
 # Then:
 devtools::test()

@@ -34,7 +34,7 @@ FICHIERS DE DOCUMENTATION (à lire dans cet ordre)
    └─ Tableaux comparatifs
    └─ Chiffres de l'amélioration
 
-6. GUIDE_LANCEMENT_V2.md
+6. docs/RUNBOOK_DEPLOIEMENT.md
    └─ Comment lancer l'app (10 min)
    └─ Identifiants de test
    └─ Dépannage détaillé
@@ -60,15 +60,10 @@ DOCUMENTS DE SYNTHÈSE ET INDEX
 SCRIPTS DE VALIDATION
 ═════════════════════════════════════════════════════════════════════════════
 
-10. VALIDATION_ARCHITECTURE.R
-    └─ Valide l'architecture
-    └─ À exécuter avant le lancement
-    └─ Résultat: ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
-
-11. TEST_MODULES.R
-    └─ Teste tous les modules
+10. tests/testthat
+    └─ Valide l'architecture et teste tous les modules
     └─ Vérifie UI/Server de chaque module
-    └─ Résultat: ✓✓✓ TOUS LES TESTS PASSÉS ✓✓✓
+    └─ À exécuter avant le lancement
 
 FICHIERS MODIFIÉS (code source)
 ═════════════════════════════════════════════════════════════════════════════
@@ -107,16 +102,14 @@ POUR LES DÉVELOPPEURS:
    → Total: 35 minutes pour maîtriser
 
 POUR LES TESTEURS:
-   1. Exécuter VALIDATION_ARCHITECTURE.R
-   2. Exécuter TEST_MODULES.R
-   3. Consulter GUIDE_LANCEMENT_V2.md pour le déploiement
+   1. Exécuter tests/testthat
+   2. Consulter docs/RUNBOOK_DEPLOIEMENT.md pour le déploiement
    → Total: 5 minutes pour les tests
 
 POUR LE DÉPLOIEMENT:
-   1. Lancer VALIDATION_ARCHITECTURE.R
-   2. Lancer TEST_MODULES.R
-   3. Suivre GUIDE_LANCEMENT_V2.md
-   4. Utiliser la checklist dans RESTRUCTURATION_COMPLETE.txt
+   1. Lancer tests/testthat
+   2. Suivre docs/RUNBOOK_DEPLOIEMENT.md
+   3. Utiliser la checklist dans RESTRUCTURATION_COMPLETE.txt
 
 ================================================================================
                          RÉSUMÉ DES CHANGEMENTS
@@ -142,17 +135,13 @@ STATUS: ✅ PRÊT POUR PRODUCTION
                           LANCEMENT RAPIDE
 ================================================================================
 
-ÉTAPE 1: VALIDATION (1 min)
-   source("VALIDATION_ARCHITECTURE.R")
+ÉTAPE 1: VALIDATION ET TESTS (2 min)
+   pkgload::load_all("."); testthat::test_dir("tests/testthat")
 
-ÉTAPE 2: TESTS (1 min)
-   source("TEST_MODULES.R")
+ÉTAPE 2: LANCEMENT (10 min)
+   shiny::runApp("app.R")
 
-ÉTAPE 3: LANCEMENT (10 min)
-   library(malaria_shiny)
-   run_app()
-
-ÉTAPE 4: VÉRIFICATION (5 min)
+ÉTAPE 3: VÉRIFICATION (5 min)
    Identifiant: admin
    Mot de passe: admin123
    Vérifier module Import dans "Données" → "Import multi-sources"
@@ -163,12 +152,12 @@ STATUS: ✅ PRÊT POUR PRODUCTION
 
 1. Commencez par LISEZMOI_DABORD.txt
 2. Puis lire START_HERE.md
-3. Exécuter VALIDATION_ARCHITECTURE.R
-4. Lancer l'app avec run_app()
+3. Exécuter tests/testthat
+4. Lancer l'app avec shiny::runApp("app.R")
 5. Vérifier que module Import est visible
 
 Si besoin:
-   • Dépannage: GUIDE_LANCEMENT_V2.md
+   • Dépannage: docs/RUNBOOK_DEPLOIEMENT.md
    • Technique: ARCHITECTURE_RESTRUCTUREE.md
    • Questions: INDEX_RESTRUCTURATION.md
 
@@ -187,12 +176,11 @@ DOCUMENTATION TECHNIQUE:
    • COMPARAISON_AVANT_APRES.md
 
 GUIDES PRATIQUES:
-   • GUIDE_LANCEMENT_V2.md
+   • docs/RUNBOOK_DEPLOIEMENT.md
    • INDEX_RESTRUCTURATION.md
 
-SCRIPTS:
-   • VALIDATION_ARCHITECTURE.R
-   • TEST_MODULES.R
+TESTS:
+   • tests/testthat
 
 MANIFEST:
    • RESTRUCTURATION_MANIFEST.json

@@ -8297,6 +8297,63 @@
       "Maintainer": "Carson Sievert <cpsievert1@gmail.com>",
       "Repository": "CRAN"
     },
+    "plumber": {
+      "Package": "plumber",
+      "Version": "1.3.3",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Title": "An API Generator for R",
+      "Description": "Gives the ability to automatically generate and serve an HTTP API from R functions using the annotations in the R documentation around your functions.",
+      "Author": "Barret Schloerke [cre, aut] (ORCID: <https://orcid.org/0000-0001-9986-114X>), Jeff Allen [aut, ccp], Bruno Tremblay [ctb], Frans van Dunné [ctb], Sebastiaan Vandewoude [ctb], Posit Software, PBC [cph, fnd] (ROR: <https://ror.org/03wc8by49>)",
+      "Maintainer": "Barret Schloerke <barret@posit.co>",
+      "License": "MIT + file LICENSE",
+      "Depends": [
+        "R (>= 3.0.0)"
+      ],
+      "Imports": [
+        "crayon",
+        "httpuv (>= 1.5.5)",
+        "jsonlite (>= 0.9.16)",
+        "lifecycle (>= 1.0.0)",
+        "magrittr",
+        "mime",
+        "promises (>= 1.1.0)",
+        "R6 (>= 2.0.0)",
+        "rlang (>= 1.0.0)",
+        "sodium",
+        "stringi (>= 0.3.0)",
+        "swagger (>= 3.33.0)",
+        "webutils (>= 1.1)"
+      ],
+      "Suggests": [
+        "arrow",
+        "base64enc",
+        "coro",
+        "future",
+        "geojsonsf",
+        "htmlwidgets",
+        "later",
+        "ragg",
+        "rapidoc",
+        "readr",
+        "readxl",
+        "redoc",
+        "rmarkdown",
+        "rstudioapi",
+        "sf",
+        "spelling",
+        "svglite",
+        "testthat (>= 0.11.0)",
+        "utils",
+        "visNetwork",
+        "withr",
+        "writexl",
+        "yaml"
+      ],
+      "URL": "https://www.rplumber.io, https://github.com/rstudio/plumber",
+      "Encoding": "UTF-8",
+      "NeedsCompilation": "no"
+    },
     "png": {
       "Package": "png",
       "Version": "0.1-8",
@@ -11206,6 +11263,25 @@
       "Maintainer": "Alboukadel Kassambara <alboukadel.kassambara@gmail.com>",
       "Repository": "CRAN"
     },
+    "swagger": {
+      "Package": "swagger",
+      "Version": "5.36.0",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Title": "Dynamically Generates Documentation from a 'Swagger' Compliant API",
+      "Description": "A collection of 'HTML', 'JavaScript', and 'CSS' assets that dynamically generate beautiful documentation from a 'Swagger' compliant API: <https://swagger.io/specification/>.",
+      "Author": "Barret Schloerke [aut] (ORCID: <https://orcid.org/0000-0001-9986-114X>), Javier Luraschi [aut], Bruno Tremblay [cre, ctb], RStudio [cph], SmartBear Software [aut, cph]",
+      "Maintainer": "Bruno Tremblay <cran@neoxone.com>",
+      "License": "Apache License 2.0 | file LICENSE",
+      "Suggests": [
+        "jsonlite",
+        "plumber",
+        "testthat"
+      ],
+      "URL": "https://rstudio.github.io/swagger/, https://github.com/rstudio/swagger",
+      "Encoding": "UTF-8",
+      "NeedsCompilation": "no"
+    },
     "sys": {
       "Package": "sys",
       "Version": "3.4.3",
@@ -12249,6 +12325,28 @@
       "Author": "Davis Vaughan [aut, cre], Posit Software, PBC [cph, fnd] (ROR: <https://ror.org/03wc8by49>)",
       "Maintainer": "Davis Vaughan <davis@posit.co>",
       "Repository": "CRAN"
+    },
+    "webutils": {
+      "Package": "webutils",
+      "Version": "1.2.3",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Title": "Utility Functions for Developing Web Applications",
+      "Description": "Parses http request data in application/json, multipart/form-data, or application/x-www-form-urlencoded format. Includes example of hosting and parsing html form data in R using either 'httpuv' or 'Rhttpd'.",
+      "Author": "Jeroen Ooms [aut, cre] (ORCID: <https://orcid.org/0000-0002-4035-0289>)",
+      "Maintainer": "Jeroen Ooms <jeroenooms@gmail.com>",
+      "License": "MIT + file LICENSE",
+      "Imports": [
+        "curl (>= 2.5)",
+        "jsonlite"
+      ],
+      "Suggests": [
+        "httpuv",
+        "testthat"
+      ],
+      "URL": "https://jeroen.r-universe.dev/webutils",
+      "Encoding": "UTF-8",
+      "NeedsCompilation": "yes"
     },
     "whisker": {
       "Package": "whisker",

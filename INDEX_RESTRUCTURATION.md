@@ -35,7 +35,7 @@
    - Code avant/après complet
    - Améliorations chiffrées
 
-5. **GUIDE_LANCEMENT_V2.md**
+5. **docs/RUNBOOK_DEPLOIEMENT.md**
    - Comment lancer l'app
    - Identifiants de test
    - Dépannage détaillé
@@ -47,13 +47,8 @@
 ### Pour vérifier que tout fonctionne
 
 ```r
-# Validation automatique
-source("VALIDATION_ARCHITECTURE.R")
-# Attendu: ✓✓✓ VALIDATION RÉUSSIE ✓✓✓
-
-# Test des modules
-source("TEST_MODULES.R")
-# Attendu: ✓✓✓ TOUS LES TESTS PASSÉS ✓✓✓
+# Validation et tests des modules
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
 ```
 
 ---
@@ -86,13 +81,13 @@ source("TEST_MODULES.R")
 - Apprendre les bonnes pratiques Shiny
 
 #### 🧪 Pour les testeurs
-→ Exécuter: **VALIDATION_ARCHITECTURE.R** → **TEST_MODULES.R**
+→ Exécuter la suite **tests/testthat**
 - Valider l'architecture
 - Tester tous les modules
 - Vérifier que tout passe
 
 #### 🚀 Pour le déploiement
-→ Lire: **GUIDE_LANCEMENT_V2.md**
+→ Lire: **docs/RUNBOOK_DEPLOIEMENT.md**
 - Checklist de lancement
 - Identifiants de test
 - Dépannage
@@ -105,14 +100,13 @@ source("TEST_MODULES.R")
 - `START_HERE.md` — Point d'entrée
 - `RESUME_RESTRUCTURATION.md` — Explication technique
 - `ARCHITECTURE_RESTRUCTUREE.md` — Guide complet
-- `GUIDE_LANCEMENT_V2.md` — Comment lancer
+- `docs/RUNBOOK_DEPLOIEMENT.md` — Comment lancer
 - `COMPARAISON_AVANT_APRES.md` — Avant vs Après
 - `RESTRUCTURATION_COMPLETE.txt` — Synthèse finale
 - `INDEX_RESTRUCTURATION.md` — Ce fichier
 
-### Scripts de validation
-- `VALIDATION_ARCHITECTURE.R` — Validation auto
-- `TEST_MODULES.R` — Test des modules
+### Suite de tests
+- `tests/testthat` — Validation de l'architecture et tests des modules
 
 ### Code source (modifié)
 - `R/app_server.R` — Simplifié
@@ -123,12 +117,11 @@ source("TEST_MODULES.R")
 ## ✅ Checklist de démarrage
 
 - [ ] Lire `START_HERE.md` (5 min)
-- [ ] Exécuter `VALIDATION_ARCHITECTURE.R`
-- [ ] Exécuter `TEST_MODULES.R`
-- [ ] Lancer l'app avec `run_app()`
+- [ ] Exécuter `tests/testthat`
+- [ ] Lancer l'app avec `shiny::runApp("app.R")`
 - [ ] Vérifier que module Import est visible
 - [ ] Tester au moins 3 modules
-- [ ] Consulter `GUIDE_LANCEMENT_V2.md` si problèmes
+- [ ] Consulter `docs/RUNBOOK_DEPLOIEMENT.md` si problèmes
 
 ---
 
@@ -154,7 +147,7 @@ source("TEST_MODULES.R")
 - Quelles sont les améliorations?
 - Combien de lignes ont été supprimées?
 
-### Dans GUIDE_LANCEMENT_V2.md
+### Dans docs/RUNBOOK_DEPLOIEMENT.md
 - Comment tester le module import?
 - Quels sont les identifiants de test?
 - Que faire si ça ne marche pas?
@@ -185,10 +178,10 @@ source("TEST_MODULES.R")
 → **ARCHITECTURE_RESTRUCTUREE.md** - Section "Hiérarchie UI/Server (Cohérente)"
 
 ### "Comment lancer et tester?"
-→ **GUIDE_LANCEMENT_V2.md** - Section "Lancer l'application"
+→ **docs/RUNBOOK_DEPLOIEMENT.md** - Section "Lancer l'application"
 
 ### "Je dois dépanner, par où commencer?"
-→ **GUIDE_LANCEMENT_V2.md** - Section "Dépannage"
+→ **docs/RUNBOOK_DEPLOIEMENT.md** - Section "Dépannage"
 
 ### "Montrez-moi les chiffres de l'amélioration"
 → **COMPARAISON_AVANT_APRES.md** - Section "📈 Métriques"
@@ -201,16 +194,16 @@ source("TEST_MODULES.R")
 Jour 1: Compréhension
 ├── Lire START_HERE.md (5 min)
 ├── Lire RESUME_RESTRUCTURATION.md (15 min)
-└── Exécuter VALIDATION_ARCHITECTURE.R (1 min)
+└── Exécuter tests/testthat (1 min)
 
 Jour 2: Approfondissement
 ├── Lire ARCHITECTURE_RESTRUCTUREE.md (20 min)
 ├── Lire COMPARAISON_AVANT_APRES.md (15 min)
-└── Exécuter TEST_MODULES.R (1 min)
+└── Exécuter tests/testthat (1 min)
 
 Jour 3: Mise en pratique
-├── Lire GUIDE_LANCEMENT_V2.md (10 min)
-├── Lancer l'app (run_app())
+├── Lire docs/RUNBOOK_DEPLOIEMENT.md (10 min)
+├── Lancer l'app (shiny::runApp("app.R"))
 ├── Tester le module Import
 └── Consulter dépannage si besoin
 ```
@@ -225,7 +218,7 @@ Jour 3: Mise en pratique
 | RESUME_RESTRUCTURATION.md | Comprendre le "pourquoi" et le "comment" |
 | ARCHITECTURE_RESTRUCTUREE.md | Maîtriser la nouvelle architecture |
 | COMPARAISON_AVANT_APRES.md | Voir les détails techniques et les chiffres |
-| GUIDE_LANCEMENT_V2.md | Lancer et tester l'application |
+| docs/RUNBOOK_DEPLOIEMENT.md | Lancer et tester l'application |
 | RESTRUCTURATION_COMPLETE.txt | Avoir un aperçu complet en format texte |
 | INDEX_RESTRUCTURATION.md | Naviguer dans toute la documentation (ce fichier) |
 
@@ -242,9 +235,8 @@ Jour 3: Mise en pratique
 
 **Lancer:**
 ```r
-source("VALIDATION_ARCHITECTURE.R")
-library(malaria_shiny)
-run_app()
+pkgload::load_all("."); testthat::test_dir("tests/testthat")
+shiny::runApp("app.R")
 ```
 
 ---
@@ -252,10 +244,9 @@ run_app()
 ## 📞 Support
 
 ### Si vous ne trouvez pas réponse:
-1. Chercher dans **GUIDE_LANCEMENT_V2.md** section "Dépannage"
-2. Exécuter **VALIDATION_ARCHITECTURE.R** pour obtenir des messages
-3. Exécuter **TEST_MODULES.R** pour tester les modules
-4. Consulter la console R pour les erreurs détaillées
+1. Chercher dans **docs/RUNBOOK_DEPLOIEMENT.md** section "Dépannage"
+2. Exécuter **tests/testthat** pour valider l'architecture et tester les modules
+3. Consulter la console R pour les erreurs détaillées
 
 ### Erreur commune:
 "Output 'xxx' n'existe pas" → Vérifier ARCHITECTURE_RESTRUCTUREE.md section "Hiérarchie"
@@ -270,7 +261,7 @@ run_app()
 | RESUME_RESTRUCTURATION.md | 1.0 | 29/03/2026 | ✅ |
 | ARCHITECTURE_RESTRUCTUREE.md | 1.0 | 29/03/2026 | ✅ |
 | COMPARAISON_AVANT_APRES.md | 1.0 | 29/03/2026 | ✅ |
-| GUIDE_LANCEMENT_V2.md | 1.0 | 29/03/2026 | ✅ |
+| docs/RUNBOOK_DEPLOIEMENT.md | 1.0 | 29/03/2026 | ✅ |
 | RESTRUCTURATION_COMPLETE.txt | 1.0 | 29/03/2026 | ✅ |
 | INDEX_RESTRUCTURATION.md | 1.0 | 29/03/2026 | ✅ |
 

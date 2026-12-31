@@ -17,6 +17,7 @@ elle reste **à valider** sur la cible de déploiement.
 | Calculs lourds | 2 workers `future` par processus (`R/run_app.R:116`) ; limite DuckDB 512 Mo (`R/db_utils.R:29`) |
 | Journal | sortie standard uniquement (`logger::log_*`) : à rediriger vers un fichier par le lanceur |
 | Port | fixé au lancement — aucune valeur codée dans l'application |
+| API JSON (optionnelle) | `api/plumber_api.R`, lancée par `Rscript api/run_api.R` sur `127.0.0.1:8080` ; CORS `*` pour le frontend React (`frontend/`) |
 
 `app.R` lit `DESCRIPTION`, `R/` et `www/` **relativement au répertoire courant** : le
 lancement se fait toujours depuis la racine du projet.
@@ -73,6 +74,29 @@ Rscript -e "shiny::runApp('app.R', port = 3839, host = '127.0.0.1', launch.brows
 - Rediriger la sortie : `... >> logs/shiny.log 2>&1`. Le journal de sécurité est en
   mémoire (200 événements, perdus au redémarrage) — les accès, refus et créations de
   comptes ne se lisent que dans ce flux.
+
+### 4.1 API JSON Plumber (optionnelle)
+
+```bash
+cd <racine du projet>
+Rscript api/run_api.R   # http://127.0.0.1:8080 — documentation Swagger : /__docs__/
+```
+
+- Lit la même base DuckDB (`MALARIA_DB_PATH` ou `data/malaria.duckdb`).
+- Endpoints : `/api/health`, `/api/summary`, `/api/cas`, `/api/epidemio/incidence`,
+  `/api/epidemio/rt`, `/api/epidemio/farrington`, `/api/districts`, `/api/alertes`,
+  `/api/etudes/tes`, `/api/comparaison`, `/api/inter_annees`.
+- Répond avec `Access-Control-Allow-Origin: *` : ne pas l'exposer publiquement sans
+  reverse proxy ni authentification.
+- Prérequis `plumber` (>= 1.2.0), `swagger` et `webutils`, présents dans `renv.lock`.
+
+### 4.2 Notifications e-mail (`mailR` / Java)
+
+`R/mod_notifications.R` envoie les e-mails via `mailR`, qui requiert Java (`rJava`).
+Sur le poste de développement : JRE Temurin 21 installé et `JAVA_HOME` défini (repli
+`~/.Renviron`). En production, installer un JRE 21 et définir `JAVA_HOME` dans
+l'environnement du service ; sans Java, seule la messagerie e-mail est indisponible,
+le reste de l'application fonctionne.
 
 ## 5. Supervision et redémarrage automatique
 

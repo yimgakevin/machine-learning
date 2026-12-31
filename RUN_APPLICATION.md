@@ -11,7 +11,7 @@
 Copy-paste in RStudio console:
 
 ```r
-source("LAUNCH_APP_TEST.R")
+shiny::runApp("app.R")
 ```
 
 That's it! The application will:
@@ -79,12 +79,12 @@ Application opens at `http://localhost:3838` with:
 
 ## Troubleshooting
 
-### Issue: "Cannot find file LAUNCH_APP_TEST.R"
+### Issue: "Cannot find file app.R"
 
 **Solution**: Make sure you're in the correct directory
 ```r
 setwd("C:/Users/Yimga kevin/Documents/malaria_shiny")
-source("LAUNCH_APP_TEST.R")
+shiny::runApp("app.R")
 ```
 
 ### Issue: "Package 'xyz' not found"
@@ -92,7 +92,7 @@ source("LAUNCH_APP_TEST.R")
 **Solution**: Install missing package
 ```r
 install.packages("xyz")
-source("LAUNCH_APP_TEST.R")
+shiny::runApp("app.R")
 ```
 
 ### Issue: "DuckDB lock file present"
@@ -100,14 +100,14 @@ source("LAUNCH_APP_TEST.R")
 **Solution**: The script automatically cleans this up. If it persists:
 ```r
 file.remove("data/malaria.duckdb.lock")
-source("LAUNCH_APP_TEST.R")
+shiny::runApp("app.R")
 ```
 
 ### Issue: Port 3838 already in use
 
 **Solution**: Change the port
 ```r
-source("LAUNCH_APP_TEST.R")
+shiny::runApp("app.R")
 # Then when app launches, change port manually or wait for previous session to close
 ```
 

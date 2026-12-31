@@ -18,12 +18,9 @@ CODE R (2 fichiers)
      └─ 18 fonctions statistiques spécialisées (Efficacité, Attrition, etc)
 
 
-DOCUMENTATION (5 fichiers)
+DOCUMENTATION (4 fichiers)
   📄 TES_KPIS_AVANCES_GUIDE.md             (12 KB)
      └─ Documentation complète : Formules OMS, intégration step-by-step
-  
-  📄 INTEGRATION_EXEMPLE.R                 (18 KB)
-     └─ Code exécutable : 7 sections, données test, analyse complète
   
   📄 IMPLEMENTATION_SUMMARY.md             (13 KB)
      └─ Vue d'ensemble : Architecture, 5 onglets détaillés, checklist
@@ -140,8 +137,7 @@ TECHNOLOGIE SHINY
   → 9 optionnelles (parasitémie, Hb, doses, etc)
 
 ÉTAPE 4 : Tester
-  → source("INTEGRATION_EXEMPLE.R")
-  → example_analysis()
+  → Voir les exemples dans TES_KPIS_AVANCES_GUIDE.md
 
 
 ═════════════════════════════════════════════════════════════════════════════
@@ -216,21 +212,17 @@ CONFORMITÉ:
 
 2. 📖 TES_KPIS_AVANCES_GUIDE.md
    └─ Documentation complète (15-30 minutes)
-      Formules détaillées, examples, ressources
+      Formules détaillées, exemples, intégration
 
-3. 💻 INTEGRATION_EXEMPLE.R
-   └─ Code à exécuter (10 minutes)
-      Tests données, analyse complète
-
-4. 📊 IMPLEMENTATION_SUMMARY.md
+3. 📊 IMPLEMENTATION_SUMMARY.md
    └─ Vue d'ensemble architecture (20 minutes)
       5 onglets détaillés, checklists
 
-5. 💾 R/mod_tes_kpis_avances.R
+4. 💾 R/mod_tes_kpis_avances.R
    └─ Code Shiny (consultation)
       Architecture UI + Server
 
-6. ⚙️  R/utils_tes_advanced.R
+5. ⚙️  R/utils_tes_advanced.R
    └─ Fonctions utilitaires (consultation)
       18 fonctions statistiques
 
@@ -241,7 +233,7 @@ CONFORMITÉ:
 
 COURT TERME (1-2 jours):
   □ Lire ACTIVATION_RAPIDE.txt
-  □ Exécuter INTEGRATION_EXEMPLE.R
+  □ Consulter TES_KPIS_AVANCES_GUIDE.md
   □ Modifier R/mod_tes.R
   □ Tester localement
 
